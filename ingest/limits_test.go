@@ -24,6 +24,18 @@ func TestRequestLimitsClamp(t *testing.T) {
 	}
 }
 
+func TestNormalizeRequestLimitsTreatsZeroAsDefault(t *testing.T) {
+	got := normalizeRequestLimits(RequestLimits{})
+	want := RequestLimits{MaxAssets: 0, MaxBlocks: defaultMaxBlocks, TimeoutMS: defaultTimeoutMS, MaxResponseBytes: defaultMaxResponseBytes}
+	if got != want {
+		t.Fatalf("normalizeRequestLimits(zero) = %+v, want %+v", got, want)
+	}
+	explicit := RequestLimits{MaxAssets: 3, MaxBlocks: 7, TimeoutMS: 10, MaxResponseBytes: 9}
+	if got := normalizeRequestLimits(explicit); got != (RequestLimits{MaxAssets: 3, MaxBlocks: 7, TimeoutMS: 1000, MaxResponseBytes: 9}) {
+		t.Fatalf("normalizeRequestLimits(explicit) = %+v", got)
+	}
+}
+
 func TestParseIntValueRejectsOutOfRangeAndNonFinite(t *testing.T) {
 	tests := []struct {
 		name  string

@@ -29,11 +29,13 @@ type DefaultLimits struct {
 
 // RequestLimits holds the effective limits applied to a single FetchSnapshot
 // call after defaults and per-request overrides have been resolved and clamped.
+// Build them with RequestLimitsForRequest and DefaultLimitsFromEnv; zero
+// fields of a literal value fall back to the built-in defaults noted below.
 type RequestLimits struct {
-	MaxAssets        int // maximum assets returned in the snapshot
-	MaxBlocks        int // maximum blocks allowed before the fetch fails
-	TimeoutMS        int // page-fetch timeout in milliseconds
-	MaxResponseBytes int // maximum accepted Notion response size in bytes
+	MaxAssets        int // maximum assets returned in the snapshot; 0 returns none
+	MaxBlocks        int // maximum blocks allowed before the fetch fails; 0 selects 5000
+	TimeoutMS        int // page-fetch timeout in milliseconds, clamped to 1-300 s; 0 selects 60 s
+	MaxResponseBytes int // maximum accepted Notion response size in bytes; 0 selects 15 MiB
 }
 
 // Snapshot is the self-contained result of fetching and normalizing a single
