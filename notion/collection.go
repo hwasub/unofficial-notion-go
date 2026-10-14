@@ -283,6 +283,9 @@ func renderCollectionTable(out *strings.Builder, rm recordMap, coll collection, 
 		if !ok {
 			continue
 		}
+		if !rm.spendRowBudget() {
+			break
+		}
 		out.WriteString(`<tr>`)
 		for _, spec := range properties {
 			wrap := defaultWrap
@@ -382,6 +385,9 @@ func renderCollectionGroupedCards(out *strings.Builder, rm recordMap, coll colle
 }
 
 func renderCollectionCard(out *strings.Builder, rm recordMap, row block, coll collection, properties []string, viewType string, input RenderInput, covers ...map[string]any) {
+	if !rm.spendRowBudget() {
+		return
+	}
 	out.WriteString(`<article class="notion-collection-card notion-collection-card--`)
 	out.WriteString(html.EscapeString(viewType))
 	out.WriteString(`">`)
@@ -642,6 +648,9 @@ func renderCollectionList(out *strings.Builder, rm recordMap, coll collection, r
 		row, ok := rm.Block[NormalizeID(id)]
 		if !ok {
 			continue
+		}
+		if !rm.spendRowBudget() {
+			break
 		}
 		out.WriteString(`<article class="notion-collection-list__item">`)
 		title := collectionPropertyHTML(rm, row, coll, "title", input)

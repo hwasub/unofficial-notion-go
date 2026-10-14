@@ -492,10 +492,27 @@ func renderEquation(out *strings.Builder, blk block) {
 	out.WriteString(`</div>`)
 }
 
+// renderTableOfContents writes the page's heading outline. The outline is
+// built once per RenderPage call and reused by every table_of_contents block,
+// and it skips headings deeper than the renderer's depth cap, which are never
+// rendered and so have no anchor.
 func renderTableOfContents(out *strings.Builder, rm recordMap, input RenderInput) {
+	if rm.state != nil && rm.state.tocBuilt {
+		out.WriteString(rm.state.tocHTML)
+		return
+	}
+	toc := tableOfContentsHTML(rm, input)
+	if rm.state != nil {
+		rm.state.tocBuilt = true
+		rm.state.tocHTML = toc
+	}
+	out.WriteString(toc)
+}
+
+func tableOfContentsHTML(rm recordMap, input RenderInput) string {
 	root, ok := rm.Block[NormalizeID(input.PageID)]
 	if !ok {
-		return
+		return ""
 	}
 	type item struct {
 		level int
@@ -504,13 +521,15 @@ func renderTableOfContents(out *strings.Builder, rm recordMap, input RenderInput
 	}
 	items := make([]item, 0)
 	seen := map[string]struct{}{}
-	var walk func([]string)
-	walk = func(ids []string) {
+	var walk func([]string, int)
+	walk = func(ids []string, depth int) {
+		if depth > maxRenderDepth {
+			return
+		}
 		for _, rawID := range ids {
 			id := NormalizeID(rawID)
-			// Guard against block-content cycles, which would otherwise drive
-			// walk into unbounded recursion (the page renderer has a depth cap,
-			// but this traversal does not).
+			// Guard against block-content cycles and blocks shared by
+			// several parents.
 			if _, ok := seen[id]; ok {
 				continue
 			}
@@ -531,24 +550,26 @@ func renderTableOfContents(out *strings.Builder, rm recordMap, input RenderInput
 				// from the table of contents.
 				continue
 			}
-			walk(blk.Content)
+			walk(blk.Content, depth+1)
 		}
 	}
-	walk(root.Content)
+	walk(root.Content, 0)
 	if len(items) == 0 {
-		return
+		return ""
 	}
-	out.WriteString(`<nav class="notion-toc"><ol>`)
+	var b strings.Builder
+	b.WriteString(`<nav class="notion-toc"><ol>`)
 	for _, item := range items {
-		out.WriteString(`<li class="notion-toc__item notion-toc__item--level-`)
-		out.WriteString(fmt.Sprint(item.level))
-		out.WriteString(`"><a`)
-		out.WriteString(attr("href", "#"+item.id))
-		out.WriteString(`>`)
-		out.WriteString(html.EscapeString(item.title))
-		out.WriteString(`</a></li>`)
+		b.WriteString(`<li class="notion-toc__item notion-toc__item--level-`)
+		b.WriteString(strconv.Itoa(item.level))
+		b.WriteString(`"><a`)
+		b.WriteString(attr("href", "#"+item.id))
+		b.WriteString(`>`)
+		b.WriteString(html.EscapeString(item.title))
+		b.WriteString(`</a></li>`)
 	}
-	out.WriteString(`</ol></nav>`)
+	b.WriteString(`</ol></nav>`)
+	return b.String()
 }
 
 func headingLevel(blockType string) int {
