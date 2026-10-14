@@ -78,18 +78,22 @@ func notionBreadcrumbItems(rm recordMap, input RenderInput) []notionBreadcrumbIt
 
 func renderLinkedPageBlock(out *strings.Builder, rm recordMap, blk block, input RenderInput, text string) {
 	pageID, ok := linkedPageID(blk)
-	title := firstNonEmpty(text, linkedPageTitle(rm, pageID), escapeText(input.t("notion.untitled", "Untitled")))
+	untitled := escapeText(input.t("notion.untitled", "Untitled"))
 	if ok {
 		if href := notionPageHrefForInput(input, pageID); href != "" {
+			// The title sits inside the link, so its page mentions must not
+			// become links of their own.
+			linkTitle := richTextWithResolver(blk.Properties["title"], userMentionResolver(rm))
 			out.WriteString(`<p class="notion-subpage"><a`)
 			out.WriteString(attr("href", href))
 			out.WriteString(`>`)
 			renderLinkedPageIcon(out, rm, blk, pageID, input)
-			out.WriteString(title)
+			out.WriteString(firstNonEmpty(linkTitle, linkedPageTitle(rm, pageID), untitled))
 			out.WriteString(`</a></p>`)
 			return
 		}
 	}
+	title := firstNonEmpty(text, linkedPageTitle(rm, pageID), untitled)
 	if title != "" {
 		out.WriteString(`<p class="notion-alias">`)
 		renderLinkedPageIcon(out, rm, blk, pageID, input)
@@ -111,7 +115,7 @@ func linkedPageTitle(rm recordMap, pageID string) string {
 	if !ok || page.Type != "page" {
 		return ""
 	}
-	return richText(page.Properties["title"])
+	return richTextWithResolver(page.Properties["title"], userMentionResolver(rm))
 }
 
 func linkedPageID(blk block) (string, bool) {

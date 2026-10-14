@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"html"
+	"regexp"
+	"strconv"
 	"strings"
 )
 
@@ -109,10 +111,38 @@ type recordMap struct {
 	// up exponentially (~b^32 visits) from a few hundred bytes of JSON. nil
 	// (e.g. in direct test constructions) means unlimited.
 	budget *renderBudget
+
+	// scratch holds per-render caches, shared like budget; nil in direct test
+	// constructions.
+	scratch *renderScratch
 }
 
 type renderBudget struct {
 	remaining int
+}
+
+// renderScratch caches work within one RenderPage call. It is dropped with
+// the render, so page data cannot pin memory across renders.
+type renderScratch struct {
+	formulaRegexps map[string]*regexp.Regexp
+	elementIDs     map[string]int
+}
+
+// uniqueElementID returns base, or base with a numeric suffix when the same
+// block is rendered more than once (synced blocks, transclusions), so element
+// IDs stay unique within the page.
+func (rm recordMap) uniqueElementID(base string) string {
+	if rm.scratch == nil {
+		return base
+	}
+	if rm.scratch.elementIDs == nil {
+		rm.scratch.elementIDs = map[string]int{}
+	}
+	rm.scratch.elementIDs[base]++
+	if n := rm.scratch.elementIDs[base]; n > 1 {
+		return base + "-" + strconv.Itoa(n)
+	}
+	return base
 }
 
 // spendRenderBudget reports whether one more block may be rendered, consuming
@@ -403,6 +433,7 @@ func RenderPage(input RenderInput) (string, error) {
 		return "", fmt.Errorf("%w: %d > %d blocks", ErrTooManyBlocks, len(rm.Block), limit)
 	}
 	rm.budget = &renderBudget{remaining: blockRenderBudget(len(rm.Block))}
+	rm.scratch = &renderScratch{}
 	rootID := NormalizeID(input.PageID)
 	root, ok := rm.Block[rootID]
 	if !ok {
@@ -697,12 +728,12 @@ func renderSyncedBlock(out *strings.Builder, rm recordMap, blk block, input Rend
 func renderTodoBlock(out *strings.Builder, rm recordMap, blk block, input RenderInput, depth int, text string) bool {
 	if len(blk.Content) > 0 {
 		out.WriteString(`<div class="notion-block-with-children notion-block-with-children--todo">`)
-		renderTodoLine(out, blk, input, text)
+		renderTodoLine(out, rm, blk, input, text)
 		renderChildBlockGroup(out, rm, blk, input, depth)
 		out.WriteString(`</div>`)
 		return true
 	}
-	renderTodoLine(out, blk, input, text)
+	renderTodoLine(out, rm, blk, input, text)
 	return false
 }
 
@@ -844,9 +875,9 @@ func renderDefaultBlock(out *strings.Builder, rm recordMap, blk block, input Ren
 
 // renderTodoLine emits the checkbox and text of a to-do. The checkbox takes its
 // accessible name from the text span; an empty to-do gets a generic label.
-func renderTodoLine(out *strings.Builder, blk block, input RenderInput, text string) {
+func renderTodoLine(out *strings.Builder, rm recordMap, blk block, input RenderInput, text string) {
 	checked := todoChecked(blk)
-	labelID := "notion-todo-" + strings.ReplaceAll(NormalizeID(blk.ID), "-", "")
+	labelID := rm.uniqueElementID("notion-todo-" + strings.ReplaceAll(NormalizeID(blk.ID), "-", ""))
 	out.WriteString(`<p`)
 	if checked {
 		out.WriteString(blockClassAttr(blk, "notion-todo", "notion-todo--checked"))

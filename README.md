@@ -326,7 +326,8 @@ The intended asset flow is:
 
 ### Referenced users
 
-User mentions and person properties render the user's display name.
+User mentions, person properties, and user mentions in database row and
+linked page titles render the user's display name.
 `ingest.FetchSnapshot` loads the users a page refers to and keeps only their ID
 and display name in `NormalizedRecordMap.NotionUser`; email addresses, profile
 photos, and account fields are dropped before the snapshot is returned. A user
@@ -468,15 +469,19 @@ the complete code history.
   column. Those databases were previously queried without their view and
   rendered as a placeholder.
 - Load the users that mentions and person properties refer to, and render their
-  display names instead of `@Person`. Snapshots keep only each user's ID and
-  name.
+  display names instead of `@Person`, including in database row and linked page
+  titles. Snapshots keep only each user's ID and name.
 - Load the page content that gallery and board cards need when their cover
   comes from the row's page content and the first image lies beyond the short
-  prefix the collection query returns. Up to 32 blocks are requested per row,
-  within `MaxBlocks`.
+  prefix the collection query returns. The search covers each row's first 32
+  content blocks and loads at most 256 blocks per call, using no more than a
+  quarter of the room `MaxBlocks` leaves.
 - Give to-do checkboxes an accessible name: the checkbox references its text
   through `aria-labelledby`, and an empty to-do uses the localized
-  `notion.todo` label.
+  `notion.todo` label. A to-do rendered more than once, as in a synced block,
+  gets a numbered ID so IDs stay unique.
+- Render the title of a linked subpage without turning its page mentions into
+  links nested inside the subpage link.
 - Add `notionapi.Client.LoadReferencedRecords`, which loads the collection,
   view, cover, and user records a record map lacks. `ingest.FetchSnapshot`
   calls it after collection repair, so repaired rows also show user names and
@@ -487,8 +492,8 @@ the complete code history.
 - Treat zero `ingest.RequestLimits` fields as defaults: `MaxBlocks` 0 selects
   5000 and `TimeoutMS` 0 selects 60 seconds, instead of failing almost every
   fetch. `MaxAssets` 0 still returns no assets.
-- Compile each formula `replace`/`replaceAll` pattern once instead of once per
-  row.
+- Compile each formula `replace`/`replaceAll` pattern once per render instead
+  of once per row.
 - Pin the development toolchain to Go 1.27.2 for its `net/http` security
   fixes.
 - Invalidate older disk-rendered HTML by advancing the render-cache version.
@@ -496,9 +501,10 @@ the complete code history.
 **Upgrade notes:** Existing signatures are unchanged; `LoadReferencedRecords`
 is new. `FetchMissingBlocks` and
 `FetchCollections` now also load the referenced collection, view, user, and
-cover records; `ThrowOnCollectionErrors` decides whether a failure there aborts
-`GetPage`. Requests to `syncRecordValuesMain` increase only for pages that need
-those records. `NormalizedRecordMap` gains an optional `notion_user` field; the
+cover records. A failure to load collection or view records aborts `GetPage`
+only under `ThrowOnCollectionErrors` or a cancelled context; cover and user
+records are cosmetic and never fail a page unless `ThrowOnCollectionErrors` is
+set. Pages that already hold these records send no extra requests. `NormalizedRecordMap` gains an optional `notion_user` field; the
 snapshot schema version is unchanged and readers of earlier snapshots are
 unaffected. To-do markup adds `aria-labelledby`/`aria-label` and an `id` on
 the text span, so HTML sanitizers must allow those attributes. Refetch stored
