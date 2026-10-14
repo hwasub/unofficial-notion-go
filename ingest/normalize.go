@@ -356,10 +356,10 @@ func PageContentIDs(recordMap NormalizedRecordMap, pageID string) []string {
 	rootID := notionid.NormalizeBlockID(pageID)
 	seen := map[string]struct{}{}
 	out := []string{}
-	var walk func(any)
-	walk = func(value any) {
+	var walk func(any, int)
+	walk = func(value any, depth int) {
 		id := notionid.NormalizeBlockID(value)
-		if id == "" {
+		if id == "" || depth > notionrecordmap.MaxContentDepth {
 			return
 		}
 		if _, ok := seen[id]; ok {
@@ -372,11 +372,11 @@ func PageContentIDs(recordMap NormalizedRecordMap, pageID string) []string {
 		}
 		out = append(out, id)
 		for _, child := range notionrecordmap.AsSlice(block["content"]) {
-			walk(child)
+			walk(child, depth+1)
 		}
 	}
 	if blocks[rootID] != nil {
-		walk(rootID)
+		walk(rootID, 0)
 	}
 	return out
 }
