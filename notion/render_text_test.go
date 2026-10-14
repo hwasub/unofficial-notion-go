@@ -59,7 +59,7 @@ func TestRenderPageRendersTodoCheckedPropertyAndTableHeaders(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	assertContains(t, html, `<p class="notion-todo notion-todo--checked"><input type="checkbox" disabled checked> <span class="notion-todo__text">Ship renderer</span></p>`)
+	assertContains(t, html, `<p class="notion-todo notion-todo--checked"><input type="checkbox" disabled checked aria-labelledby="notion-todo-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"> <span class="notion-todo__text" id="notion-todo-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb">Ship renderer</span></p>`)
 	assertContains(t, html, `<table class="notion-simple-table"><colgroup><col><col></colgroup><tbody><tr><th scope="col">Name</th><th scope="col">Value</th></tr>`)
 	assertContains(t, html, `<tr><th scope="row">Status</th><td>Ready</td></tr>`)
 }
@@ -209,7 +209,7 @@ func TestRenderPageKeepsTextTodoAndQuoteChildrenAttached(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertContains(t, html, `<div class="notion-block-with-children notion-block-with-children--text"><p>Parent text</p><div class="notion-block-children"><p>Child text</p></div></div>`)
-	assertContains(t, html, `<div class="notion-block-with-children notion-block-with-children--todo"><p class="notion-todo notion-todo--checked"><input type="checkbox" disabled checked> <span class="notion-todo__text">Parent todo</span></p><div class="notion-block-children"><p>Todo detail</p></div></div>`)
+	assertContains(t, html, `<div class="notion-block-with-children notion-block-with-children--todo"><p class="notion-todo notion-todo--checked"><input type="checkbox" disabled checked aria-labelledby="notion-todo-dddddddddddddddddddddddddddddddd"> <span class="notion-todo__text" id="notion-todo-dddddddddddddddddddddddddddddddd">Parent todo</span></p><div class="notion-block-children"><p>Todo detail</p></div></div>`)
 	assertContains(t, html, `<blockquote><p>Parent quote</p><div class="notion-block-children"><p>Quote detail</p></div></blockquote>`)
 	if strings.Contains(html, `</blockquote><p>Quote detail</p>`) || strings.Contains(html, `</div><p>Todo detail</p>`) {
 		t.Fatalf("child blocks rendered as detached siblings: %s", html)

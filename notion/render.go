@@ -71,8 +71,8 @@ type RenderInput struct {
 //	Navigation:    nav.breadcrumb
 //	Blocks/UI:     notion.copy, notion.copied, notion.copy_code,
 //	               notion.download_file, notion.embed, notion.pdf,
-//	               notion.tweet, notion.tabs, notion.toggle_details,
-//	               notion.untitled
+//	               notion.todo, notion.tweet, notion.tabs,
+//	               notion.toggle_details, notion.untitled
 //	Databases:     notion.database_view, notion.database_views,
 //	               notion.no_date, notion.other, notion.result
 //	Warnings:      notion.render_warning_title, notion.warn_fetch,
@@ -99,6 +99,7 @@ type recordMap struct {
 	Automation       map[string]automation                 `json:"automation"`
 	AutomationAction map[string]automationAction           `json:"automation_action"`
 	CustomEmojis     map[string]string                     `json:"custom_emojis"`
+	NotionUser       map[string]notionUser                 `json:"notion_user"`
 	SignedURLs       map[string]string                     `json:"signed_urls"`
 
 	// budget caps the total number of block renders for one RenderPage call.
@@ -241,6 +242,11 @@ func collectionOptionColorClass(value string) string {
 		return "notion-color--" + color
 	}
 	return "notion-color--" + color + "-background"
+}
+
+type notionUser struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
 }
 
 type collectionView struct {
@@ -691,12 +697,12 @@ func renderSyncedBlock(out *strings.Builder, rm recordMap, blk block, input Rend
 func renderTodoBlock(out *strings.Builder, rm recordMap, blk block, input RenderInput, depth int, text string) bool {
 	if len(blk.Content) > 0 {
 		out.WriteString(`<div class="notion-block-with-children notion-block-with-children--todo">`)
-		renderTodoLine(out, blk, text)
+		renderTodoLine(out, blk, input, text)
 		renderChildBlockGroup(out, rm, blk, input, depth)
 		out.WriteString(`</div>`)
 		return true
 	}
-	renderTodoLine(out, blk, text)
+	renderTodoLine(out, blk, input, text)
 	return false
 }
 
@@ -836,8 +842,11 @@ func renderDefaultBlock(out *strings.Builder, rm recordMap, blk block, input Ren
 	}
 }
 
-func renderTodoLine(out *strings.Builder, blk block, text string) {
+// renderTodoLine emits the checkbox and text of a to-do. The checkbox takes its
+// accessible name from the text span; an empty to-do gets a generic label.
+func renderTodoLine(out *strings.Builder, blk block, input RenderInput, text string) {
 	checked := todoChecked(blk)
+	labelID := "notion-todo-" + strings.ReplaceAll(NormalizeID(blk.ID), "-", "")
 	out.WriteString(`<p`)
 	if checked {
 		out.WriteString(blockClassAttr(blk, "notion-todo", "notion-todo--checked"))
@@ -849,8 +858,15 @@ func renderTodoLine(out *strings.Builder, blk block, text string) {
 	if checked {
 		out.WriteString(` checked`)
 	}
+	if strings.TrimSpace(plainText(blk.Properties["title"])) != "" {
+		out.WriteString(attr("aria-labelledby", labelID))
+	} else {
+		out.WriteString(attr("aria-label", input.t("notion.todo", "To-do")))
+	}
 	out.WriteString(`> `)
-	out.WriteString(`<span class="notion-todo__text">`)
+	out.WriteString(`<span class="notion-todo__text"`)
+	out.WriteString(attr("id", labelID))
+	out.WriteString(`>`)
 	out.WriteString(text)
 	out.WriteString(`</span>`)
 	out.WriteString(`</p>`)

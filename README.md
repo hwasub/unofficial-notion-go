@@ -59,7 +59,7 @@ production deployment.
 Install the current release explicitly:
 
 ```sh
-go get github.com/hwasub/unofficial-notion-go@v0.2.0
+go get github.com/hwasub/unofficial-notion-go@v0.2.1
 ```
 
 The following program fetches one page, renders its text and external content,
@@ -323,6 +323,14 @@ The intended asset flow is:
    `notion.Snapshot`, validate it, and call `ScrubSnapshotForStorage` to remove
    ephemeral signed URLs from both `snapshot.Assets` and the record map.
 
+### Referenced users
+
+User mentions and person properties render the user's display name.
+`ingest.FetchSnapshot` loads the users a page refers to and keeps only their ID
+and display name in `NormalizedRecordMap.NotionUser`; email addresses, profile
+photos, and account fields are dropped before the snapshot is returned. A user
+whose record is unavailable renders as `@Person`.
+
 `/notion-assets/` is only an example prefix used in tests and sample render
 inputs. This library does not register an HTTP route or serve files from that
 path. A production application must implement the storage and serving behavior
@@ -451,6 +459,36 @@ Before exposing rendered pages to users:
 
 This section summarizes user-visible changes. Follow the linked comparisons for
 the complete code history.
+
+### [v0.2.1](https://github.com/hwasub/unofficial-notion-go/tree/v0.2.1) — 2026-10-14
+
+- Load the collection and view records of databases that arrive after the first
+  page chunk, such as databases late in a long page or nested in a toggle or
+  column. Those databases were previously queried without their view and
+  rendered as a placeholder.
+- Load the users that mentions and person properties refer to, and render their
+  display names instead of `@Person`. Snapshots keep only each user's ID and
+  name.
+- Load the page content that gallery and board cards need when their cover
+  comes from the row's page content and the first image lies beyond the short
+  prefix the collection query returns. Up to 32 blocks are requested per row,
+  within `MaxBlocks`.
+- Give to-do checkboxes an accessible name: the checkbox references its text
+  through `aria-labelledby`, and an empty to-do uses the localized
+  `notion.todo` label.
+- Invalidate older disk-rendered HTML by advancing the render-cache version.
+
+**Upgrade notes:** No public signatures changed. `FetchMissingBlocks` and
+`FetchCollections` now also load the referenced collection, view, user, and
+cover records; `ThrowOnCollectionErrors` decides whether a failure there aborts
+`GetPage`. Requests to `syncRecordValuesMain` increase only for pages that need
+those records. `NormalizedRecordMap` gains an optional `notion_user` field; the
+snapshot schema version is unchanged and readers of earlier snapshots are
+unaffected. To-do markup adds `aria-labelledby`/`aria-label` and an `id` on
+the text span, so HTML sanitizers must allow those attributes. Refetch stored
+snapshots to pick up the new records.
+
+[Compare v0.2.0...v0.2.1](https://github.com/hwasub/unofficial-notion-go/compare/v0.2.0...v0.2.1)
 
 ### [v0.2.0](https://github.com/hwasub/unofficial-notion-go/tree/v0.2.0) — 2026-10-05
 

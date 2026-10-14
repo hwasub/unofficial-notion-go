@@ -220,7 +220,7 @@ func TestRenderCollectionUniqueID(t *testing.T) {
 }
 
 func TestRenderCollectionPeopleComputedMap(t *testing.T) {
-	single := renderCollectionPeople(map[string]any{"name": "Alice"})
+	single := renderCollectionPeople(map[string]any{"name": "Alice"}, recordMap{}, RenderInput{})
 	if !strings.Contains(single, "Alice") || strings.Contains(single, "map[") {
 		t.Fatalf("single person map = %q, want display name without raw map text", single)
 	}
@@ -231,13 +231,13 @@ func TestRenderCollectionPeopleComputedMap(t *testing.T) {
 	list := renderCollectionPeople([]any{
 		map[string]any{"name": "Alice"},
 		map[string]any{"name": "Bob"},
-	})
+	}, recordMap{}, RenderInput{})
 	if !strings.Contains(list, "Alice") || !strings.Contains(list, "Bob") || strings.Contains(list, "map[") {
 		t.Fatalf("person list = %q, want both names without raw map text", list)
 	}
 
 	// Rich-text arrays must keep their original rendering path.
-	rich := renderCollectionPeople([]any{[]any{"Carol"}})
+	rich := renderCollectionPeople([]any{[]any{"Carol"}}, recordMap{}, RenderInput{})
 	if !strings.Contains(rich, "Carol") {
 		t.Fatalf("rich-text person = %q, want name preserved", rich)
 	}

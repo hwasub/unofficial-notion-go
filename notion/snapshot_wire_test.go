@@ -32,6 +32,7 @@ func TestIngestAndRendererSnapshotWireContract(t *testing.T) {
 				AutomationAction: map[string]map[string]any{},
 				CustomEmojis:     map[string]string{},
 				SignedURLs:       map[string]string{},
+				NotionUser:       map[string]map[string]any{"bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb": {"id": "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb", "name": "Mina"}},
 			},
 			AssetCount: 1,
 		},

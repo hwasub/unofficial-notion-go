@@ -100,6 +100,11 @@ func applyDecorations(text string, rawText string, decorations any, resolver men
 			underline = true
 		case "u":
 			text = notionMentionHTML("Person", rawText)
+			if len(item) > 1 && resolver != nil {
+				if rendered := resolver("u", item[1], rawText); rendered != "" {
+					text = rendered
+				}
+			}
 		case "p":
 			text = resolvedMentionHTML(resolver, "p", item, rawText, "Page")
 		case "eoi":
@@ -409,6 +414,12 @@ func notionMentionResolver(rm recordMap, input RenderInput) mentionResolver {
 			return linkMentionHTMLValue(value, rawText, &input, &rm)
 		case "ce":
 			return customEmojiHTML(stringValue(value), rawText, rm, input)
+		case "u":
+			user, ok := rm.NotionUser[NormalizeID(stringValue(value))]
+			if !ok || strings.TrimSpace(user.Name) == "" {
+				return ""
+			}
+			return notionMentionHTML("Person", user.Name)
 		default:
 			return ""
 		}

@@ -149,7 +149,7 @@ func collectionPropertyHTML(rm recordMap, row block, coll collection, property s
 	case "date", "created_time", "last_edited_time":
 		return renderCollectionDate(value)
 	case "person", "created_by", "last_edited_by":
-		return renderCollectionPeople(value)
+		return renderCollectionPeople(value, rm, input)
 	case "relation":
 		return renderCollectionRelation(value, rm, input)
 	case "formula":
@@ -658,14 +658,14 @@ func collectionClockLabel(value string) string {
 	return value
 }
 
-func renderCollectionPeople(value any) string {
+func renderCollectionPeople(value any, rm recordMap, input RenderInput) string {
 	// Computed/rollup people can arrive as a person object (map) or a list of
 	// them. richTextWithResolver would stringify a bare map as raw Go text
 	// ("map[...]"), so pull display names out first.
 	if names, ok := computedPersonNames(value); ok {
 		return renderPersonChips(names)
 	}
-	rendered := richTextWithResolver(value, nil)
+	rendered := richTextWithResolver(value, notionMentionResolver(rm, input))
 	if rendered != "" {
 		return rendered
 	}
