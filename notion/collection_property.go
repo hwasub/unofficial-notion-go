@@ -80,7 +80,7 @@ func collectionViewPropertyWrap(value any) *bool {
 
 func collectionViewPropertyWidth(value any, schema collectionProperty) int {
 	if width, ok := numberValue(value); ok && !math.IsNaN(width) && !math.IsInf(width, 0) {
-		return clampInt(int(math.Round(width)), 60, 600)
+		return min(max(int(math.Round(width)), 60), 600)
 	}
 	switch schema.Type {
 	case "title":
@@ -104,16 +104,6 @@ func dedupeCollectionViewProperties(specs []collectionViewProperty) []collection
 		out = append(out, spec)
 	}
 	return out
-}
-
-func clampInt(value, min, max int) int {
-	if value < min {
-		return min
-	}
-	if value > max {
-		return max
-	}
-	return value
 }
 
 func collectionPropertyHTML(rm recordMap, row block, coll collection, property string, input RenderInput) string {
@@ -737,11 +727,11 @@ func renderCollectionFiles(value any, rm recordMap, input RenderInput) string {
 	var b strings.Builder
 	b.WriteString(`<span class="notion-property-files">`)
 	for _, file := range files {
-		resolved := firstNonEmpty(
+		resolved := firstNonBlank(
 			resolvedAssetAliasURL(input, rm, file.Source),
 			resolvedAssetAliasURL(input, rm, file.Label),
 		)
-		href := safeURL(firstNonEmpty(resolved, file.Source))
+		href := safeURL(firstNonBlank(resolved, file.Source))
 		if href == "" || (resolved == "" && isNotionHostedURL(file.Source)) {
 			b.WriteString(`<span>`)
 			b.WriteString(html.EscapeString(file.DisplayLabel()))

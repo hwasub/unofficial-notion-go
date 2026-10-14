@@ -256,9 +256,9 @@ func (c *Client) GetPage(ctx context.Context, pageID string, opts PageOptions) (
 	if notionrecordmap.AsMap(recordMap["block"]) == nil {
 		return nil, pageNotFoundError(rootPageID)
 	}
-	ensureMap(recordMap, "collection")
-	ensureMap(recordMap, "collection_view")
-	ensureMap(recordMap, "notion_user")
+	notionrecordmap.EnsureMap(recordMap, "collection")
+	notionrecordmap.EnsureMap(recordMap, "collection_view")
+	notionrecordmap.EnsureMap(recordMap, "notion_user")
 	recordMap["collection_query"] = map[string]any{}
 	recordMap["signed_urls"] = map[string]any{}
 	if err := enforceMaxBlocks(recordMap, opts.MaxBlocks); err != nil {
@@ -348,11 +348,11 @@ func (c *Client) GetPage(ctx context.Context, pageID string, opts PageOptions) (
 			if err := enforceRecordMapMergeMaxBlocks(recordMap, sourceRecordMap, opts.MaxBlocks); err != nil {
 				return nil, err
 			}
-			mergeRecordMap(recordMap, sourceRecordMap)
+			notionrecordmap.MergeRecordMap(recordMap, sourceRecordMap)
 			resultMap := notionrecordmap.AsMap(result.Data["result"])
 			reducerResults := resultMap["reducerResults"]
 			if reducerResults != nil {
-				collectionQuery := ensureMap(recordMap, "collection_query")
+				collectionQuery := notionrecordmap.EnsureMap(recordMap, "collection_query")
 				byCollection := notionrecordmap.AsMap(collectionQuery[result.Instance.CollectionID])
 				if byCollection == nil {
 					byCollection = map[string]any{}
@@ -522,7 +522,7 @@ func (c *Client) GetCollectionData(ctx context.Context, collectionID string, col
 					queryValue = value
 					if isDate {
 						rng := notionrecordmap.AsMap(notionrecordmap.AsMap(value)["range"])
-						queryLabel = firstNonEmpty(notionrecordmap.StringValue(rng["start_date"]), notionrecordmap.StringValue(rng["end_date"]))
+						queryLabel = notionrecordmap.FirstNonEmpty(notionrecordmap.StringValue(rng["start_date"]), notionrecordmap.StringValue(rng["end_date"]))
 					} else if valueMap := notionrecordmap.AsMap(value); valueMap != nil && valueMap["value"] != nil {
 						queryLabel = notionrecordmap.LooseStringValue(valueMap["value"])
 						queryValue = valueMap["value"]
@@ -697,7 +697,7 @@ func (c *Client) AddSignedURLs(ctx context.Context, recordMap map[string]any, co
 			addTarget(recordID, notionrecordmap.StringValue(format["page_cover"]), recordID, recordID+":cover")
 			addTarget(recordID, notionrecordmap.StringValue(format["page_icon"]), recordID+":icon")
 		} else if signedBlockType(blockType) {
-			addTarget(recordID, firstPropertyText(notionrecordmap.AsMap(block["properties"])["source"]), recordID)
+			addTarget(recordID, notionrecordmap.FirstPropertyText(notionrecordmap.AsMap(block["properties"])["source"]), recordID)
 		}
 		switch blockType {
 		case "callout":
@@ -1006,16 +1006,6 @@ func collectionInstances(recordMap map[string]any, contentBlockIDs []string) []c
 	return out
 }
 
-func ensureMap(parent map[string]any, key string) map[string]any {
-	current := notionrecordmap.AsMap(parent[key])
-	if current != nil {
-		return current
-	}
-	current = map[string]any{}
-	parent[key] = current
-	return current
-}
-
 func mergeMap(target map[string]any, source map[string]any) {
 	for key, value := range source {
 		target[key] = value
@@ -1027,20 +1017,6 @@ func mergeCopy(a map[string]any, b map[string]any) map[string]any {
 	mergeMap(out, a)
 	mergeMap(out, b)
 	return out
-}
-
-func mergeRecordMap(target map[string]any, source map[string]any) {
-	if source == nil {
-		return
-	}
-	for _, key := range []string{"block", "collection", "collection_view", "notion_user"} {
-		sourceMap := notionrecordmap.AsMap(source[key])
-		if sourceMap == nil {
-			continue
-		}
-		targetMap := ensureMap(target, key)
-		mergeMap(targetMap, sourceMap)
-	}
 }
 
 // recordKeyIndex resolves record IDs to their keys in one record map table,
@@ -1139,14 +1115,8 @@ func enforceMapMergeMaxBlocks(target map[string]any, source map[string]any, maxB
 	if maxBlocks <= 0 || source == nil {
 		return nil
 	}
-	count := len(target)
-	for key := range source {
-		if target == nil || target[key] == nil {
-			count++
-		}
-		if count > maxBlocks {
-			return maxBlocksExceededError(maxBlocks)
-		}
+	if notionrecordmap.MergedCountExceeds(target, source, maxBlocks) {
+		return maxBlocksExceededError(maxBlocks)
 	}
 	return nil
 }
@@ -1181,15 +1151,6 @@ func collectionOperator(valueType string) string {
 	default:
 		return "is_empty"
 	}
-}
-
-func firstNonEmpty(values ...string) string {
-	for _, value := range values {
-		if value != "" {
-			return value
-		}
-	}
-	return ""
 }
 
 func signedBlockType(blockType string) bool {
@@ -1264,16 +1225,4 @@ func appendUniqueStrings(target []string, values ...string) []string {
 		}
 	}
 	return target
-}
-
-func firstPropertyText(value any) string {
-	parts := notionrecordmap.AsSlice(value)
-	if len(parts) == 0 {
-		return ""
-	}
-	first := notionrecordmap.AsSlice(parts[0])
-	if len(first) == 0 {
-		return ""
-	}
-	return notionrecordmap.StringValue(first[0])
 }

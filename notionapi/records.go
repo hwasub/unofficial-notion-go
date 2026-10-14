@@ -3,7 +3,6 @@ package notionapi
 import (
 	"context"
 	"sort"
-	"strings"
 
 	"github.com/hwasub/unofficial-notion-go/internal/notionrecordmap"
 )
@@ -101,7 +100,7 @@ func (c *Client) syncCollectionRecords(ctx context.Context, recordMap map[string
 		return nil
 	}
 
-	views := ensureMap(recordMap, "collection_view")
+	views := notionrecordmap.EnsureMap(recordMap, "collection_view")
 	knownViews := newRecordKeyIndex(views)
 	missingViews := newIDSet()
 	for _, block := range collectionBlocks {
@@ -119,7 +118,7 @@ func (c *Client) syncCollectionRecords(ctx context.Context, recordMap map[string
 		mergeMap(views, records)
 	}
 
-	collections := ensureMap(recordMap, "collection")
+	collections := notionrecordmap.EnsureMap(recordMap, "collection")
 	knownCollections := newRecordKeyIndex(collections)
 	missingCollections := newIDSet()
 	for _, block := range collectionBlocks {
@@ -145,7 +144,7 @@ func (c *Client) syncCollectionRecords(ctx context.Context, recordMap map[string
 // blocks of every such row are fetched together, capped per row and by
 // maxBlocks.
 func (c *Client) syncPageContentCovers(ctx context.Context, recordMap map[string]any, batchSize int, maxBlocks int) error {
-	blocks := ensureMap(recordMap, "block")
+	blocks := notionrecordmap.EnsureMap(recordMap, "block")
 	views := newRecordKeyIndex(notionrecordmap.AsMap(recordMap["collection_view"]))
 	queries := notionrecordmap.AsMap(recordMap["collection_query"])
 	pending := newIDSet()
@@ -155,7 +154,7 @@ func (c *Client) syncPageContentCovers(ctx context.Context, recordMap map[string
 			if !pageContentCoverView(notionrecordmap.GetBlockValue(views.records[views.key(viewID)])) {
 				continue
 			}
-			for _, rowID := range reducerRowIDs(notionrecordmap.AsMap(byView[viewID])) {
+			for _, rowID := range notionrecordmap.ReducerRowIDs(notionrecordmap.AsMap(byView[viewID])) {
 				row := notionrecordmap.GetBlockValue(blocks[rowID])
 				if row == nil {
 					continue
@@ -208,7 +207,7 @@ func (c *Client) syncPageContentCovers(ctx context.Context, recordMap map[string
 // to through the ["u", userId] rich-text decoration (user mentions and person
 // properties). loadPageChunk and queryCollection never return them.
 func (c *Client) syncReferencedUsers(ctx context.Context, recordMap map[string]any, batchSize int) error {
-	users := ensureMap(recordMap, "notion_user")
+	users := notionrecordmap.EnsureMap(recordMap, "notion_user")
 	referenced := newIDSet()
 	for _, value := range notionrecordmap.AsMap(recordMap["block"]) {
 		if block := notionrecordmap.GetBlockValue(value); block != nil {
@@ -273,26 +272,6 @@ func pageContentCoverView(view map[string]any) bool {
 	default:
 		return false
 	}
-}
-
-// reducerRowIDs returns the row IDs of a view's reducer results: the ungrouped
-// collection_group_results and every grouped "results:*" reducer.
-func reducerRowIDs(results map[string]any) []string {
-	ids := newIDSet()
-	add := func(value any) {
-		for _, rawID := range notionrecordmap.AsSlice(notionrecordmap.AsMap(value)["blockIds"]) {
-			if id := notionrecordmap.StringValue(rawID); id != "" {
-				ids.add(id)
-			}
-		}
-	}
-	add(results["collection_group_results"])
-	for _, key := range sortedKeys(results) {
-		if strings.HasPrefix(key, "results:") {
-			add(results[key])
-		}
-	}
-	return ids.ids
 }
 
 type idSet struct {

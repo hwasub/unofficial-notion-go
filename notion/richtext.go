@@ -213,7 +213,7 @@ func applyDecorations(text string, rawText string, decorations any, resolver men
 
 func externalLinkMentionHTML(value any, rawText string) string {
 	href, label := externalLinkMentionValue(value)
-	return linkMentionHTML(href, firstNonEmpty(mentionRawTextLabel(label), rawText))
+	return linkMentionHTML(href, firstNonBlank(mentionRawTextLabel(label), rawText))
 }
 
 func externalLinkMentionValue(value any) (string, string) {
@@ -242,7 +242,7 @@ func externalLinkMentionValue(value any) (string, string) {
 
 func linkMentionHTML(rawHref string, rawText string) string {
 	href := safeRichTextLinkURL(rawHref)
-	label := firstNonEmpty(mentionRawTextLabel(rawText), linkHostLabel(href), "Link")
+	label := firstNonBlank(mentionRawTextLabel(rawText), linkHostLabel(href), "Link")
 	if href == "" {
 		return notionMentionHTML("Link", label)
 	}
@@ -267,7 +267,7 @@ func linkMentionHTMLValue(value any, rawText string, input *RenderInput, rm *rec
 		return notionMentionHTML("Link", rawText)
 	}
 	href := safeRichTextLinkURL(meta.Href)
-	label := firstNonEmpty(mentionRawTextLabel(meta.Title), mentionRawTextLabel(rawText), linkHostLabel(href), mentionRawTextLabel(meta.Provider), "Link")
+	label := firstNonBlank(mentionRawTextLabel(meta.Title), mentionRawTextLabel(rawText), linkHostLabel(href), mentionRawTextLabel(meta.Provider), "Link")
 	if href == "" {
 		return notionMentionHTML("Link", label)
 	}
@@ -338,7 +338,7 @@ func customEmojiHTML(id string, rawText string, rm recordMap, input RenderInput)
 	if src == "" {
 		return ""
 	}
-	renderSrc := firstNonEmpty(
+	renderSrc := firstNonBlank(
 		resolvedAssetAliasURL(input, rm, "custom_emoji:"+id),
 		resolvedAssetAliasURL(input, rm, "custom_emoji:"+NormalizeID(id)),
 		resolvedAssetAliasURL(input, rm, src),
@@ -347,7 +347,7 @@ func customEmojiHTML(id string, rawText string, rm recordMap, input RenderInput)
 	if renderSrc == "" {
 		return ""
 	}
-	alt := firstNonEmpty(mentionRawTextLabel(rawText), "Custom emoji")
+	alt := firstNonBlank(mentionRawTextLabel(rawText), "Custom emoji")
 	return `<img class="notion-custom-emoji"` + attr("src", renderSrc) + ` loading="lazy" decoding="async"` + attr("alt", alt) + `>`
 }
 
@@ -393,7 +393,7 @@ func notionMentionResolver(rm recordMap, input RenderInput) mentionResolver {
 			if !ok || blk.Type != "external_object_instance" {
 				return ""
 			}
-			label := firstNonEmpty(externalObjectTitle(blk), "External object")
+			label := firstNonBlank(externalObjectTitle(blk), "External object")
 			href := externalObjectURL(blk)
 			if href == "" {
 				return `<span class="notion-mention">` + html.EscapeString(label) + `</span>`
@@ -405,7 +405,7 @@ func notionMentionResolver(rm recordMap, input RenderInput) mentionResolver {
 			if !ok {
 				return ""
 			}
-			label := firstNonEmpty(plainText(rm.Block[pageID].Properties["title"]), mentionRawTextLabel(rawText), "Page")
+			label := firstNonBlank(plainText(rm.Block[pageID].Properties["title"]), mentionRawTextLabel(rawText), "Page")
 			if href := notionPageHrefForInput(input, pageID); href != "" {
 				return `<a class="notion-mention notion-mention--page"` + attr("href", href) + `>` + escapeText(label) + `</a>`
 			}
@@ -446,7 +446,7 @@ func userMentionHTML(rm recordMap, value any) string {
 
 func externalObjectMentionHTML(blk block, href string, rawText string) string {
 	provider := externalObjectProvider(blk, href)
-	label := firstNonEmpty(mentionRawTextLabel(rawText), externalObjectTitle(blk), provider.DefaultTitle)
+	label := firstNonBlank(mentionRawTextLabel(rawText), externalObjectTitle(blk), provider.DefaultTitle)
 	owner := externalObjectOwner(blk)
 	var b strings.Builder
 	b.WriteString(`<a class="notion-external-object-mention notion-external-object-mention--`)
@@ -476,7 +476,7 @@ func mentionRawTextLabel(rawText string) string {
 }
 
 func externalObjectURL(blk block) string {
-	return safeURL(firstNonEmpty(
+	return safeURL(firstNonBlank(
 		stringValue(blk.Format["original_url"]),
 		stringValue(blk.Format["uri"]),
 		blockSource(blk),
@@ -512,7 +512,7 @@ func externalObjectProvider(blk block, href string) externalObjectProviderInfo {
 			DefaultTitle: "GitHub item",
 		}
 	}
-	label := firstNonEmpty(linkHostLabel(href), "External")
+	label := firstNonBlank(linkHostLabel(href), "External")
 	class := sanitizeClassToken(strings.ReplaceAll(label, ".", "-"))
 	if class == "" {
 		class = "external"

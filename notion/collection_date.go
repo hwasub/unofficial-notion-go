@@ -41,7 +41,7 @@ func collectionDateBuckets(rm recordMap, coll collection, rowIDs []string, dateP
 		}
 		bucket := byKey[key]
 		if bucket == nil {
-			bucket = &collectionDateBucket{Key: key, Label: firstNonEmpty(label, key)}
+			bucket = &collectionDateBucket{Key: key, Label: firstNonBlank(label, key)}
 			byKey[key] = bucket
 		}
 		bucket.RowIDs = append(bucket.RowIDs, id)
@@ -109,9 +109,9 @@ func collectionTimelineEntryForRow(rowID string, value any) (collectionTimelineE
 	}
 	return collectionTimelineEntry{
 		RowID:    NormalizeID(rowID),
-		Label:    firstNonEmpty(label, startKey),
+		Label:    firstNonBlank(label, startKey),
 		StartKey: startKey,
-		EndKey:   firstNonEmpty(endKey, startKey),
+		EndKey:   firstNonBlank(endKey, startKey),
 		Start:    start,
 		End:      end,
 	}, true
@@ -162,7 +162,7 @@ func collectionHiddenDateGroupKeys(view collectionView) map[string]struct{} {
 		valueObject, _ := data["value"].(map[string]any)
 		inner, _ := valueObject["value"].(map[string]any)
 		rng, _ := inner["range"].(map[string]any)
-		if key := dateKey(firstNonEmpty(stringValue(rng["start_date"]), stringValue(rng["end_date"]))); key != "" {
+		if key := dateKey(firstNonBlank(stringValue(rng["start_date"]), stringValue(rng["end_date"]))); key != "" {
 			hidden[key] = struct{}{}
 		}
 	}
@@ -212,7 +212,7 @@ func collectionFormatPropertyID(value any) string {
 		return strings.TrimSpace(property)
 	}
 	if data, ok := value.(map[string]any); ok {
-		return firstNonEmpty(stringValue(data["property"]), stringValue(data["property_id"]), stringValue(data["id"]))
+		return firstNonBlank(stringValue(data["property"]), stringValue(data["property_id"]), stringValue(data["id"]))
 	}
 	return ""
 }
@@ -253,10 +253,10 @@ func collectionDateLabelAndKey(value any) (string, string) {
 
 func collectionDateRangeLabelAndKeys(value any) (string, string, string) {
 	if label, start, end := richTextDateRangeMention(value); label != "" {
-		return label, dateKey(start), dateKey(firstNonEmpty(end, start))
+		return label, dateKey(start), dateKey(firstNonBlank(end, start))
 	}
 	if label, start, end := formatDateRangeMention(value); label != "" {
-		return label, dateKey(start), dateKey(firstNonEmpty(end, start))
+		return label, dateKey(start), dateKey(firstNonBlank(end, start))
 	}
 	text := plainText(value)
 	if text == "" {
@@ -354,13 +354,13 @@ func dateRangeFields(value any) (string, string, string, string, bool) {
 			data = payloadData
 		}
 	}
-	start := cleanDateField(firstNonEmpty(stringValue(data["start_date"]), stringValue(data["start"])))
+	start := cleanDateField(firstNonBlank(stringValue(data["start_date"]), stringValue(data["start"])))
 	if start == "" {
 		return "", "", "", "", false
 	}
-	end := cleanDateField(firstNonEmpty(stringValue(data["end_date"]), stringValue(data["end"])))
-	startTime := cleanDateField(firstNonEmpty(stringValue(data["start_time"]), stringValue(data["startTime"])))
-	endTime := cleanDateField(firstNonEmpty(stringValue(data["end_time"]), stringValue(data["endTime"])))
+	end := cleanDateField(firstNonBlank(stringValue(data["end_date"]), stringValue(data["end"])))
+	startTime := cleanDateField(firstNonBlank(stringValue(data["start_time"]), stringValue(data["startTime"])))
+	endTime := cleanDateField(firstNonBlank(stringValue(data["end_time"]), stringValue(data["endTime"])))
 	return start, end, startTime, endTime, true
 }
 

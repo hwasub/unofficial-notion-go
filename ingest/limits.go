@@ -79,9 +79,9 @@ func FetchRequestFromMap(body map[string]any) FetchRequest {
 func normalizeDefaultLimits(defaults DefaultLimits) DefaultLimits {
 	defaults.HardMaxAssets = max(defaults.HardMaxAssets, 0)
 	defaults.HardMaxBlocks = max(defaults.HardMaxBlocks, 1)
-	defaults.MaxAssets = clampInt(defaults.MaxAssets, 0, defaults.HardMaxAssets)
-	defaults.MaxBlocks = clampInt(defaults.MaxBlocks, 1, defaults.HardMaxBlocks)
-	defaults.TimeoutMS = clampInt(defaults.TimeoutMS, 1000, 300000)
+	defaults.MaxAssets = min(max(defaults.MaxAssets, 0), defaults.HardMaxAssets)
+	defaults.MaxBlocks = min(max(defaults.MaxBlocks, 1), defaults.HardMaxBlocks)
+	defaults.TimeoutMS = min(max(defaults.TimeoutMS, 1000), 300000)
 	if defaults.MaxResponseBytes <= 0 {
 		defaults.MaxResponseBytes = defaultMaxResponseBytes
 	}
@@ -96,21 +96,11 @@ func normalizeRequestLimits(limits RequestLimits) RequestLimits {
 	if limits.TimeoutMS <= 0 {
 		limits.TimeoutMS = defaultTimeoutMS
 	}
-	limits.TimeoutMS = clampInt(limits.TimeoutMS, 1000, 300000)
+	limits.TimeoutMS = min(max(limits.TimeoutMS, 1000), 300000)
 	if limits.MaxResponseBytes <= 0 {
 		limits.MaxResponseBytes = defaultMaxResponseBytes
 	}
 	return limits
-}
-
-func clampInt(value int, min int, max int) int {
-	if value < min {
-		return min
-	}
-	if value > max {
-		return max
-	}
-	return value
 }
 
 func readInt(name string, fallback int) int {

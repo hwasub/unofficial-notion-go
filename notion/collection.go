@@ -6,10 +6,12 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/hwasub/unofficial-notion-go/internal/notionrecordmap"
 )
 
 func renderCollectionView(out *strings.Builder, rm recordMap, blk block, text string, input RenderInput) {
-	collectionID := firstNonEmpty(blk.CollectionID, pointerID(blk.Format["collection_pointer"]))
+	collectionID := firstNonBlank(blk.CollectionID, pointerID(blk.Format["collection_pointer"]))
 	if collectionID == "" {
 		renderCollectionPlaceholder(out, text, input)
 		return
@@ -79,7 +81,7 @@ func collectionRenderableViews(rm recordMap, collectionID string, viewIDs []stri
 }
 
 func renderCollectionViewSection(out *strings.Builder, rm recordMap, coll collection, view collectionRenderableView, title string, showViewName bool, sourceClass string, input RenderInput) {
-	viewType := sanitizeClassToken(firstNonEmpty(view.View.Type, "list"))
+	viewType := sanitizeClassToken(firstNonBlank(view.View.Type, "list"))
 	out.WriteString(`<section class="notion-collection notion-collection--`)
 	out.WriteString(html.EscapeString(viewType))
 	out.WriteString(sourceClass)
@@ -145,7 +147,7 @@ func renderCollectionViewTabs(out *strings.Builder, rm recordMap, blk block, col
 		out.WriteString(html.EscapeString(panelID))
 		out.WriteString(`">`)
 		out.WriteString(`<span class="notion-tab-button__icon notion-tab-button__icon--`)
-		out.WriteString(html.EscapeString(sanitizeClassToken(firstNonEmpty(view.View.Type, "view"))))
+		out.WriteString(html.EscapeString(sanitizeClassToken(firstNonBlank(view.View.Type, "view"))))
 		out.WriteString(`" aria-hidden="true"></span><span class="notion-tab-button__label">`)
 		out.WriteString(html.EscapeString(collectionViewLabel(view.View, i)))
 		out.WriteString(`</span></button>`)
@@ -162,7 +164,7 @@ func renderCollectionViewTabs(out *strings.Builder, rm recordMap, blk block, col
 	}
 	for i, view := range views {
 		buttonID, panelID := notionCollectionViewTabIDs(base, i)
-		viewType := sanitizeClassToken(firstNonEmpty(view.View.Type, "list"))
+		viewType := sanitizeClassToken(firstNonBlank(view.View.Type, "list"))
 		out.WriteString(`<section class="notion-tab-panel notion-collection-view-panel notion-collection-view-panel--`)
 		out.WriteString(html.EscapeString(viewType))
 		out.WriteString(`" role="tabpanel" tabindex="0" id="`)
@@ -212,7 +214,7 @@ func renderCollectionViewBody(out *strings.Builder, rm recordMap, coll collectio
 		renderCollectionPlaceholder(out, input.t("notion.database_view", "Database view"), input)
 		return
 	}
-	viewType := sanitizeClassToken(firstNonEmpty(view.Type, "list"))
+	viewType := sanitizeClassToken(firstNonBlank(view.Type, "list"))
 	properties := visibleCollectionProperties(view, coll)
 	groupProperty := collectionGroupProperty(view)
 	groupSpecs := collectionGroupSpecs(view.Format["collection_groups"], groupProperty)
@@ -352,7 +354,7 @@ func renderCollectionPropertyHead(out *strings.Builder, coll collection, propert
 	if current, ok := coll.Schema[property]; ok {
 		schema = current
 	}
-	schemaType := firstNonEmpty(schema.Type, property)
+	schemaType := firstNonBlank(schema.Type, property)
 	out.WriteString(`<span class="notion-property-head"><span class="notion-property-head__icon notion-property-head__icon--`)
 	out.WriteString(html.EscapeString(sanitizeClassToken(schemaType)))
 	out.WriteString(`" aria-hidden="true"></span><span class="notion-property-head__label">`)
@@ -730,8 +732,8 @@ func appendCollectionAggregationConfigs(out []collectionAggregationConfig, value
 		if !ok {
 			continue
 		}
-		property := firstNonEmpty(stringValue(data["property"]), stringValue(data["property_id"]))
-		aggregator := firstNonEmpty(stringValue(data["aggregator"]), stringValue(data["aggregation_type"]), stringValue(data["id"]))
+		property := firstNonBlank(stringValue(data["property"]), stringValue(data["property_id"]))
+		aggregator := firstNonBlank(stringValue(data["aggregator"]), stringValue(data["aggregation_type"]), stringValue(data["id"]))
 		if property == "" && aggregator == "" {
 			continue
 		}
@@ -893,7 +895,7 @@ func collectionRowIDs(query collectionQuery) []string {
 			out = append(out, query.Results[key].BlockIDs...)
 		}
 	}
-	return dedupeStrings(out)
+	return notionrecordmap.DedupeStrings(out)
 }
 
 func collectionCoverConfig(view collectionView) map[string]any {

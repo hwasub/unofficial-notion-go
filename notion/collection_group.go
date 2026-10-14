@@ -6,6 +6,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/hwasub/unofficial-notion-go/internal/notionrecordmap"
 )
 
 type collectionGroup struct {
@@ -111,7 +113,7 @@ func collectionGroups(query collectionQuery, fallbackRowIDs []string, specs []co
 		label := collectionGroupLabel(key)
 		groups = append(groups, collectionGroup{
 			Key:       key,
-			Label:     firstNonEmpty(spec.Label, label),
+			Label:     firstNonBlank(spec.Label, label),
 			RowIDs:    ids,
 			Hidden:    spec.Hidden,
 			Collapsed: spec.Collapsed,
@@ -315,7 +317,7 @@ func collectionGroupSpecs(value any, fallbackProperty string) []collectionGroup 
 		if !ok {
 			continue
 		}
-		property := firstNonEmpty(stringValue(data["property"]), fallbackProperty)
+		property := firstNonBlank(stringValue(data["property"]), fallbackProperty)
 		if fallbackProperty != "" && property != "" && property != fallbackProperty {
 			continue
 		}
@@ -399,7 +401,7 @@ func normalizeRowIDs(ids []string) []string {
 			out = append(out, normalized)
 		}
 	}
-	return dedupeStrings(out)
+	return notionrecordmap.DedupeStrings(out)
 }
 
 func collectionGroupLabel(key string) string {
@@ -419,7 +421,7 @@ func collectionGroupLabel(key string) string {
 }
 
 func boardColumnLabelAndKey(column collectionBoardColumn) (string, string) {
-	valueType := firstNonEmpty(stringValue(column.Value["type"]), "select")
+	valueType := firstNonBlank(stringValue(column.Value["type"]), "select")
 	value := stringValue(column.Value["value"])
 	if value == "" {
 		return "No status", "results:" + valueType + ":uncategorized"

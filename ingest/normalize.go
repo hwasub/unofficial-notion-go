@@ -251,23 +251,10 @@ func normalizeSignedURLs(value any) map[string]string {
 	sort.Strings(keys)
 	for _, id := range keys {
 		if signed, ok := source[id].(string); ok {
-			out[normalizeAssetKey(id)] = signed
+			out[notionrecordmap.NormalizeAssetKey(id)] = signed
 		}
 	}
 	return out
-}
-
-func normalizeAssetKey(key string) string {
-	key = strings.TrimSpace(key)
-	if key == "" {
-		return ""
-	}
-	base, suffix, ok := strings.Cut(key, ":")
-	base = notionid.NormalizeBlockID(base)
-	if !ok {
-		return base
-	}
-	return base + ":" + suffix
 }
 
 func normalizeCustomEmojis(value any) map[string]string {
