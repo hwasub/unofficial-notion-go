@@ -391,7 +391,7 @@ func TestRepairProcessesCollectionViewsDiscoveredDuringRepair(t *testing.T) {
 			viewA: map[string]any{"value": map[string]any{"id": viewA, "type": "table", "format": map[string]any{}}},
 		},
 	}
-	if _, err := repairCollectionQueries(context.Background(), client, recordMap, 0, func(string, map[string]any) {}); err != nil {
+	if _, err := repairCollectionQueries(context.Background(), client, recordMap, "", 0, func(string, map[string]any) {}); err != nil {
 		t.Fatal(err)
 	}
 	want := []collectionCall{
@@ -422,7 +422,7 @@ func TestRepairPreservesExistingQueryWhenReducerResultsMalformed(t *testing.T) {
 			collectionID: map[string]any{viewID: existingQuery},
 		},
 	}
-	if _, err := repairCollectionQueries(context.Background(), client, recordMap, 0, func(string, map[string]any) {}); err != nil {
+	if _, err := repairCollectionQueries(context.Background(), client, recordMap, "", 0, func(string, map[string]any) {}); err != nil {
 		t.Fatal(err)
 	}
 	if len(client.collectionCalls) != 1 {
@@ -449,7 +449,7 @@ func TestRepairDeduplicatesViewIDs(t *testing.T) {
 			viewID: map[string]any{"value": map[string]any{"id": viewID, "type": "table", "format": map[string]any{}}},
 		},
 	}
-	if _, err := repairCollectionQueries(context.Background(), client, recordMap, 0, func(string, map[string]any) {}); err != nil {
+	if _, err := repairCollectionQueries(context.Background(), client, recordMap, "", 0, func(string, map[string]any) {}); err != nil {
 		t.Fatal(err)
 	}
 	if len(client.collectionCalls) != 1 {
@@ -477,7 +477,7 @@ func TestRepairStopsAtCallBudget(t *testing.T) {
 		"collection_view": collectionViews,
 	}
 	var budgetLogged bool
-	report, err := repairCollectionQueries(context.Background(), client, recordMap, 0, func(event string, _ map[string]any) {
+	report, err := repairCollectionQueries(context.Background(), client, recordMap, "", 0, func(event string, _ map[string]any) {
 		if event == "notion_collection_repair_budget_exhausted" {
 			budgetLogged = true
 		}
@@ -511,7 +511,7 @@ func TestRepairReportsFailedView(t *testing.T) {
 			viewID: map[string]any{"value": map[string]any{"id": viewID, "type": "table", "format": map[string]any{}}},
 		},
 	}
-	report, err := repairCollectionQueries(context.Background(), client, recordMap, 0, func(string, map[string]any) {})
+	report, err := repairCollectionQueries(context.Background(), client, recordMap, "", 0, func(string, map[string]any) {})
 	if err != nil {
 		t.Fatal(err)
 	}

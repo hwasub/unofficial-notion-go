@@ -249,12 +249,18 @@ func collectionGroupsFromView(rm recordMap, coll collection, view collectionView
 		if len(labels) == 0 {
 			labels = []string{"No value"}
 		}
+		trimmed := make([]string, 0, len(labels))
 		for _, label := range labels {
 			label = strings.TrimSpace(label)
 			if label == "" {
 				label = "No value"
 			}
-			groupRows[label] = appendUniqueString(groupRows[label], id)
+			trimmed = append(trimmed, label)
+		}
+		// Rows are already unique, so deduping a row's labels keeps each
+		// group's row list unique without searching it.
+		for _, label := range notionrecordmap.DedupeStrings(trimmed) {
+			groupRows[label] = append(groupRows[label], id)
 		}
 	}
 	if len(groupRows) == 0 {
@@ -382,15 +388,6 @@ func collectionGroupRowLabels(value any, schema collectionProperty) []string {
 		}
 		return []string{text}
 	}
-}
-
-func appendUniqueString(values []string, value string) []string {
-	for _, existing := range values {
-		if existing == value {
-			return values
-		}
-	}
-	return append(values, value)
 }
 
 func normalizeRowIDs(ids []string) []string {

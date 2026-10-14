@@ -41,10 +41,11 @@ func CollectAssets(recordMap NormalizedRecordMap, pageID string) []AssetSnapshot
 		seen[id] = struct{}{}
 		orderedBlocks = append(orderedBlocks, block)
 	}
-	for _, id := range PageContentIDs(recordMap, pageID) {
+	contentIDs := PageContentIDs(recordMap, pageID)
+	for _, id := range contentIDs {
 		addBlock(blocks[id])
 	}
-	collectionOrder := CollectionQueryBlockIDs(recordMap, pageID)
+	collectionOrder := collectionQueryBlockIDs(recordMap, contentIDs)
 	collectionOrderSet := map[string]struct{}{}
 	for _, id := range collectionOrder {
 		collectionOrderSet[id] = struct{}{}
@@ -100,8 +101,12 @@ func CollectAssets(recordMap NormalizedRecordMap, pageID string) []AssetSnapshot
 // queries report them. It is used to order collection rows consistently when
 // collecting assets.
 func CollectionQueryBlockIDs(recordMap NormalizedRecordMap, pageID string) []string {
+	return collectionQueryBlockIDs(recordMap, PageContentIDs(recordMap, pageID))
+}
+
+func collectionQueryBlockIDs(recordMap NormalizedRecordMap, contentIDs []string) []string {
 	ids := []string{}
-	for _, blockID := range PageContentIDs(recordMap, pageID) {
+	for _, blockID := range contentIDs {
 		block := recordMap.Block[blockID]
 		blockType := notionrecordmap.StringValue(block["type"])
 		if blockType != "collection_view" && blockType != "collection_view_page" {
