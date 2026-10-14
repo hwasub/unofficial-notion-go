@@ -153,8 +153,9 @@ Most applications should start with `ingest` and `notion`:
 | [`notion`](https://pkg.go.dev/github.com/hwasub/unofficial-notion-go/notion) | Rendering snapshots as sanitized HTML, building page links, validating stored snapshots, and serving the embedded CSS. |
 | [`notionapi`](https://pkg.go.dev/github.com/hwasub/unofficial-notion-go/notionapi) | Direct access to low-level internal endpoints when the high-level snapshot workflow is not enough. |
 
-Internal helpers — ID parsing, the byte-budgeted cache, and record-map
-utilities — live under `internal/` and are not part of the public API.
+Internal helpers — ID parsing, asset identities, request coalescing, and
+record-map utilities — live under `internal/` and are not part of the public
+API.
 
 This repository does not provide a snapshot HTTP endpoint. If an application
 needs a remote ingestor service, that service and its route contract are caller

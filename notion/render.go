@@ -372,11 +372,6 @@ type subpageLinkCandidate struct {
 
 type mentionResolver func(kind string, value any, rawText string) string
 
-// RenderPage renders the page identified by input.PageID from input.RecordMap
-// into a single self-contained, sanitized HTML string. Untrusted text is
-// escaped and only URLs that pass the package's safety checks are emitted. It
-// returns an error if the record map cannot be parsed or the root page is not
-// present.
 // resolveLimit maps a configured RenderInput limit to an effective ceiling: 0
 // selects def, a negative value disables the limit (returns 0, meaning "no
 // limit"), and any positive value is used as-is.
@@ -391,6 +386,11 @@ func resolveLimit(configured, def int) int {
 	}
 }
 
+// RenderPage renders the page identified by input.PageID from input.RecordMap
+// into a single self-contained, sanitized HTML string. Untrusted text is
+// escaped and only URLs that pass the package's safety checks are emitted. It
+// returns an error if the record map cannot be parsed or the root page is not
+// present.
 func RenderPage(input RenderInput) (string, error) {
 	if limit := resolveLimit(input.MaxRecordMapBytes, DefaultMaxRecordMapBytes); limit > 0 && len(input.RecordMap) > limit {
 		return "", fmt.Errorf("%w: %d > %d bytes", ErrRecordMapTooLarge, len(input.RecordMap), limit)
