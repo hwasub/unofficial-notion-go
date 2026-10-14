@@ -50,7 +50,21 @@ type DiskRenderCache struct {
 	hits      atomic.Int64
 	misses    atomic.Int64
 	evictions atomic.Int64
+
+	// pruneMu serializes directory scans. usedBytes estimates the cache size
+	// between scans: puts add their size, and a scan replaces the estimate
+	// with the measured total, so a put only scans the directory when the
+	// estimate passes the budget, on the first put, or every
+	// renderCacheRescanPuts puts to account for other writers.
+	pruneMu       sync.Mutex
+	scanned       bool
+	usedBytes     int64
+	putsSinceScan int
 }
+
+// renderCacheRescanPuts bounds how many puts may pass between directory scans,
+// so files written by other processes sharing the directory are counted.
+const renderCacheRescanPuts = 64
 
 // InitRenderCache enables the Notion render cache using os.TempDir. Passing a
 // non-positive budget disables the cache.
@@ -125,7 +139,7 @@ func RenderCacheKey(input RenderInput, locale string) string {
 	writeHashPart(h, strconv.Itoa(resolveLimit(input.MaxRecordMapBytes, DefaultMaxRecordMapBytes)))
 	writeHashPart(h, strconv.Itoa(resolveLimit(input.MaxBlocks, DefaultMaxBlocks)))
 	writeHashPart(h, strconv.Itoa(resolveLimit(input.MaxOutputBytes, DefaultMaxOutputBytes)))
-	writeHashPart(h, string(input.RecordMap))
+	writeHashBytes(h, input.RecordMap)
 	writeHashMap(h, input.PagePaths)
 	writeHashMap(h, input.PageURLs)
 	writeHashMap(h, input.AssetURLs)
@@ -194,9 +208,15 @@ func writeHashMap(h interface{ Write([]byte) (int, error) }, values map[string]s
 }
 
 func writeHashPart(h interface{ Write([]byte) (int, error) }, value string) {
+	writeHashBytes(h, []byte(value))
+}
+
+// writeHashBytes writes a length-prefixed part without copying value, which
+// for the record map can be tens of megabytes.
+func writeHashBytes(h interface{ Write([]byte) (int, error) }, value []byte) {
 	_, _ = h.Write([]byte(strconv.Itoa(len(value))))
 	_, _ = h.Write([]byte{0})
-	_, _ = h.Write([]byte(value))
+	_, _ = h.Write(value)
 	_, _ = h.Write([]byte{0})
 }
 
@@ -230,18 +250,22 @@ func (c *DiskRenderCache) Do(key string, load func() (string, error)) (string, e
 	return res.(string), nil
 }
 
-func (c *DiskRenderCache) get(key string, countMiss bool) (string, bool) {
+// get reads a cached value. Only the first lookup of a Do call counts toward
+// the hit and miss statistics, so a call is never counted as both.
+func (c *DiskRenderCache) get(key string, count bool) (string, bool) {
 	path := c.pathFor(key)
 	data, err := os.ReadFile(path)
 	if err != nil {
-		if countMiss {
+		if count {
 			c.misses.Add(1)
 		}
 		return "", false
 	}
 	now := time.Now()
 	_ = os.Chtimes(path, now, now)
-	c.hits.Add(1)
+	if count {
+		c.hits.Add(1)
+	}
 	return string(data), true
 }
 
@@ -272,8 +296,23 @@ func (c *DiskRenderCache) put(key string, value string) error {
 		return err
 	}
 	removeTmp = false
-	_ = c.prune()
+	c.maybePrune(int64(len(value)))
 	return nil
+}
+
+// maybePrune records a put of size bytes and scans the directory only when the
+// estimate says the cache may be over budget or a rescan is due.
+func (c *DiskRenderCache) maybePrune(size int64) {
+	c.pruneMu.Lock()
+	defer c.pruneMu.Unlock()
+	c.usedBytes += size
+	c.putsSinceScan++
+	if c.scanned && c.usedBytes <= c.maxBytes && c.putsSinceScan < renderCacheRescanPuts {
+		return
+	}
+	c.usedBytes = c.prune()
+	c.scanned = true
+	c.putsSinceScan = 0
 }
 
 func (c *DiskRenderCache) pathFor(key string) string {
@@ -305,10 +344,12 @@ func (c *DiskRenderCache) Snapshot() CacheStats {
 	}
 }
 
-func (c *DiskRenderCache) prune() error {
+// prune evicts the least recently used entries until the cache fits its
+// budget and returns the remaining size.
+func (c *DiskRenderCache) prune() int64 {
 	files, used := c.files()
 	if used <= c.maxBytes {
-		return nil
+		return used
 	}
 	sort.Slice(files, func(i, j int) bool {
 		if files[i].modTime.Equal(files[j].modTime) {
@@ -325,7 +366,7 @@ func (c *DiskRenderCache) prune() error {
 			c.evictions.Add(1)
 		}
 	}
-	return nil
+	return used
 }
 
 func (c *DiskRenderCache) files() ([]diskCacheFile, int64) {

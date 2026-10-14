@@ -2,6 +2,7 @@ package notion
 
 import (
 	"errors"
+	"strings"
 	"testing"
 )
 
@@ -186,5 +187,28 @@ func TestRenderPageCachedBypassesCacheForUnsafeURLs(t *testing.T) {
 	stats := RenderCacheStats()
 	if stats.Entries != 0 || stats.Hits != 0 || stats.Misses != 0 {
 		t.Fatalf("stats = %+v, want no cache activity for unsafe renders", stats)
+	}
+}
+
+func TestDiskRenderCacheEvictsOnlyOverBudget(t *testing.T) {
+	cache := &DiskRenderCache{dir: t.TempDir(), maxBytes: 250}
+	value := strings.Repeat("x", 100)
+	for i, key := range []string{"aa01", "aa02"} {
+		if _, err := cache.Do(key, func() (string, error) { return value, nil }); err != nil {
+			t.Fatal(err)
+		}
+		if got := cache.Snapshot(); got.Entries != i+1 || got.Evictions != 0 {
+			t.Fatalf("after %d puts within budget: %+v", i+1, got)
+		}
+	}
+	if _, err := cache.Do("aa03", func() (string, error) { return value, nil }); err != nil {
+		t.Fatal(err)
+	}
+	stats := cache.Snapshot()
+	if stats.Evictions != 1 || stats.UsedBytes > 250 || stats.Entries != 2 {
+		t.Fatalf("after exceeding the budget: %+v, want one eviction back under 250 bytes", stats)
+	}
+	if stats.Misses != 3 || stats.Hits != 0 {
+		t.Fatalf("hits/misses = %d/%d, want 0/3 for three distinct first loads", stats.Hits, stats.Misses)
 	}
 }
