@@ -1,6 +1,7 @@
 package notionrecordmap
 
 import (
+	"fmt"
 	"reflect"
 	"testing"
 )
@@ -96,5 +97,35 @@ func TestGetPageContentBlockIDsFollowsAliasPointersWithoutCycling(t *testing.T) 
 	want := []string{rootID, aliasID, targetID, targetChild, ordinaryID}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("GetPageContentBlockIDs() = %#v, want %#v", got, want)
+	}
+}
+
+func TestGetPageContentBlockIDsIsDeterministicAndDepthBounded(t *testing.T) {
+	blocks := map[string]any{
+		"root": map[string]any{"value": map[string]any{"id": "root", "type": "page", "content": []any{"chain-0"}, "properties": map[string]any{
+			"zeta":  []any{[]any{"‣", []any{[]any{"p", "page-z"}}}},
+			"alpha": []any{[]any{"‣", []any{[]any{"p", "page-a"}}}},
+			"mid":   []any{[]any{"‣", []any{[]any{"p", "page-m"}}}},
+		}}},
+	}
+	for i := 0; i <= MaxContentDepth+5; i++ {
+		blocks[fmt.Sprintf("chain-%d", i)] = map[string]any{"value": map[string]any{"id": fmt.Sprintf("chain-%d", i), "type": "toggle", "content": []any{fmt.Sprintf("chain-%d", i+1)}}}
+	}
+	recordMap := map[string]any{"block": blocks}
+
+	ids := GetPageContentBlockIDs(recordMap, "root")
+	if !reflect.DeepEqual(ids[:4], []string{"root", "page-a", "page-m", "page-z"}) {
+		t.Fatalf("property pointers = %v, want them in property name order", ids[:4])
+	}
+	if got, want := ids[len(ids)-1], fmt.Sprintf("chain-%d", MaxContentDepth-1); got != want {
+		t.Fatalf("deepest id = %q, want %q at MaxContentDepth", got, want)
+	}
+	for i := 0; i < 20; i++ {
+		if again := GetPageContentBlockIDs(recordMap, "root"); !reflect.DeepEqual(again, ids) {
+			t.Fatalf("traversal order changed between runs: %v vs %v", again, ids)
+		}
+	}
+	if got := GetPageContentBlockIDs(recordMap, "")[0]; got != "chain-0" {
+		t.Fatalf("empty root starts at %q, want the smallest block ID", got)
 	}
 }

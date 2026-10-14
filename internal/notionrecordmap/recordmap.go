@@ -6,6 +6,7 @@ package notionrecordmap
 
 import (
 	"fmt"
+	"sort"
 	"strings"
 )
 
@@ -122,10 +123,17 @@ func GetBlockCollectionID(block map[string]any, recordMap map[string]any) string
 	return StringValue(pointer["id"])
 }
 
-// GetPageContentBlockIDs walks recordMap starting at blockID (or the first
-// block when blockID is empty) and returns the IDs of all reachable content
-// blocks in traversal order, following content, property pointers, and
-// alias/transclusion references while stopping at nested pages.
+// MaxContentDepth bounds how deep content traversals follow nested blocks and
+// pointers. It is twice the renderer's block depth cap: alias and pointer hops
+// add levels that rendering does not, and deeper chains only come from
+// malformed or hostile record maps.
+const MaxContentDepth = 64
+
+// GetPageContentBlockIDs walks recordMap starting at blockID (or the smallest
+// block ID when blockID is empty) and returns the IDs of all reachable content
+// blocks in traversal order, following content, property pointers (in property
+// name order), and alias/transclusion references while stopping at nested
+// pages and at MaxContentDepth.
 func GetPageContentBlockIDs(recordMap map[string]any, blockID string) []string {
 	blocks := AsMap(recordMap["block"])
 	if len(blocks) == 0 {
@@ -134,16 +142,17 @@ func GetPageContentBlockIDs(recordMap map[string]any, blockID string) []string {
 	rootBlockID := blockID
 	if rootBlockID == "" {
 		for id := range blocks {
-			rootBlockID = id
-			break
+			if rootBlockID == "" || id < rootBlockID {
+				rootBlockID = id
+			}
 		}
 	}
 	seen := map[string]struct{}{}
 	out := []string{}
 
-	var addContentBlocks func(string)
-	addContentBlocks = func(id string) {
-		if id == "" {
+	var addContentBlocks func(string, int)
+	addContentBlocks = func(id string, depth int) {
+		if id == "" || depth > MaxContentDepth {
 			return
 		}
 		if _, ok := seen[id]; ok {
@@ -157,9 +166,11 @@ func GetPageContentBlockIDs(recordMap map[string]any, blockID string) []string {
 			return
 		}
 		if properties := AsMap(block["properties"]); properties != nil {
-			for _, property := range properties {
-				for _, value := range richTextPagePointers(property) {
-					addContentBlocks(value)
+			names := MapKeys(properties)
+			sort.Strings(names)
+			for _, name := range names {
+				for _, value := range richTextPagePointers(properties[name]) {
+					addContentBlocks(value, depth+1)
 				}
 			}
 		}
@@ -170,7 +181,7 @@ func GetPageContentBlockIDs(recordMap map[string]any, blockID string) []string {
 					continue
 				}
 				if value := StringValue(pointer["id"]); value != "" {
-					addContentBlocks(value)
+					addContentBlocks(value, depth+1)
 				}
 			}
 		}
@@ -186,11 +197,11 @@ func GetPageContentBlockIDs(recordMap map[string]any, blockID string) []string {
 			}
 		}
 		for _, child := range content {
-			addContentBlocks(StringValue(child))
+			addContentBlocks(StringValue(child), depth+1)
 		}
 	}
 
-	addContentBlocks(rootBlockID)
+	addContentBlocks(rootBlockID, 0)
 	return out
 }
 

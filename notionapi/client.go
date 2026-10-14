@@ -853,9 +853,10 @@ func (c *Client) Fetch(ctx context.Context, endpoint string, body map[string]any
 
 // validateDecodedStructure rejects decoded responses that nest deeper than
 // maxDecodedDepth or carry arrays longer than maxDecodedArrayLen. Downstream
-// consumers (Scrub, GetPageContentBlockIDs) walk record maps recursively, so a
-// hostile payload could otherwise overflow their stacks. The walk itself is
-// iterative for the same reason.
+// consumers such as Scrub recurse through nested JSON values, so a hostile
+// payload could otherwise overflow their stacks; the walk itself is iterative
+// for the same reason. Chains of blocks linked by ID are a separate concern,
+// bounded by notionrecordmap.MaxContentDepth in the content traversals.
 func validateDecodedStructure(value any) error {
 	type frame struct {
 		value any

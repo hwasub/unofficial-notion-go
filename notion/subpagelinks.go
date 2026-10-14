@@ -75,8 +75,11 @@ func DirectSubpageLinks(rawRecordMap json.RawMessage, pageID string) ([]SubpageL
 		out = append(out, SubpageLink{PageID: linkID, Title: firstNonEmpty(title, "Page")})
 	}
 	walked := map[string]struct{}{}
-	var walk func([]string)
-	walk = func(ids []string) {
+	var walk func([]string, int)
+	walk = func(ids []string, depth int) {
+		if depth > maxRenderDepth {
+			return
+		}
 		for _, rawID := range ids {
 			id := NormalizeID(rawID)
 			blk, ok := rm.Block[id]
@@ -108,10 +111,10 @@ func DirectSubpageLinks(rawRecordMap json.RawMessage, pageID string) ([]SubpageL
 				}
 				appendLink(candidate.PageID, firstNonEmpty(plainText(target.Properties["title"]), candidate.Title))
 			}
-			walk(blk.Content)
+			walk(blk.Content, depth+1)
 		}
 	}
-	walk(root.Content)
+	walk(root.Content, 0)
 	return out, nil
 }
 
