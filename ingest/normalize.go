@@ -64,17 +64,12 @@ func Scrub(value any) any {
 		}
 		return out
 	case map[string]any:
-		out := map[string]any{}
-		keys := make([]string, 0, len(typed))
-		for key := range typed {
-			keys = append(keys, key)
-		}
-		sort.Strings(keys)
-		for _, key := range keys {
+		out := make(map[string]any, len(typed))
+		for key, child := range typed {
 			if _, drop := scrubKeys[key]; drop {
 				continue
 			}
-			out[key] = Scrub(typed[key])
+			out[key] = Scrub(child)
 		}
 		return out
 	default:
@@ -240,10 +235,12 @@ func normalizeOpenPageActionConfig(value any) map[string]any {
 
 func normalizeSignedURLs(value any) map[string]string {
 	out := map[string]string{}
-	source := notionrecordmap.AsMap(Scrub(value))
+	source := notionrecordmap.AsMap(value)
 	if source == nil {
 		return out
 	}
+	// Sorted so that keys normalizing to the same asset key resolve the same
+	// way on every run.
 	keys := make([]string, 0, len(source))
 	for key := range source {
 		keys = append(keys, key)
@@ -288,14 +285,8 @@ func normalizeCustomEmojis(value any) map[string]string {
 }
 
 func pruneDanglingBlocks(blocks map[string]map[string]any) map[string]map[string]any {
-	out := map[string]map[string]any{}
-	keys := make([]string, 0, len(blocks))
-	for key := range blocks {
-		keys = append(keys, key)
-	}
-	sort.Strings(keys)
-	for _, id := range keys {
-		block := blocks[id]
+	out := make(map[string]map[string]any, len(blocks))
+	for id, block := range blocks {
 		if notionrecordmap.StringValue(block["type"]) == "" || notionrecordmap.StringValue(block["id"]) == "" {
 			continue
 		}

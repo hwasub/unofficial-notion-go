@@ -101,7 +101,7 @@ func FetchSnapshot(ctx context.Context, request FetchRequest, limits RequestLimi
 	}
 	var repairReport collectionRepairReport
 	if err == nil {
-		repairReport, err = repairCollectionQueries(pageCtx, client, recordMap, limits.MaxBlocks, log)
+		repairReport, err = repairCollectionQueries(pageCtx, client, recordMap, rootPageID, limits.MaxBlocks, log)
 		if loader, ok := client.(referencedRecordLoader); ok && err == nil && repairReport.RepairedViews > 0 {
 			err = loader.LoadReferencedRecords(pageCtx, recordMap, notionapi.PageOptions{ChunkLimit: 100, MaxBlocks: limits.MaxBlocks})
 		}

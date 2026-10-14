@@ -237,9 +237,11 @@ func stringValue(value any) string {
 }
 
 // NormalizeID canonicalizes a Notion block or page identifier to the hyphenated
-// 8-4-4-4-12 UUID form. It lowercases the input, strips existing hyphens, and
-// reinserts them; values that are not exactly 32 hex characters after stripping
-// are returned trimmed but otherwise unchanged.
+// 8-4-4-4-12 UUID form: it trims and lowercases the input, removes every
+// hyphen, and, when exactly 32 characters remain, reinserts hyphens at the
+// UUID positions. It does not check for hex digits. Other values are returned
+// trimmed, lowercased, and without hyphens. Record maps keyed by
+// ingest.NormalizeRecordMap use the same form for UUIDs.
 func NormalizeID(value string) string {
 	value = strings.ToLower(strings.ReplaceAll(strings.TrimSpace(value), "-", ""))
 	if len(value) != 32 {

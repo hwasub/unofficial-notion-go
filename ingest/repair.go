@@ -86,7 +86,7 @@ func collectionQueryAtLimit(query map[string]any, limit int) bool {
 	return false
 }
 
-func repairCollectionQueries(ctx context.Context, client PageClient, recordMap map[string]any, maxBlocks int, log func(string, map[string]any)) (collectionRepairReport, error) {
+func repairCollectionQueries(ctx context.Context, client PageClient, recordMap map[string]any, rootPageID string, maxBlocks int, log func(string, map[string]any)) (collectionRepairReport, error) {
 	var report collectionRepairReport
 	blocks := notionrecordmap.AsMap(recordMap["block"])
 	if blocks == nil {
@@ -141,12 +141,12 @@ func repairCollectionQueries(ctx context.Context, client PageClient, recordMap m
 				}
 				if calls >= maxCollectionRepairCalls {
 					log("notion_collection_repair_budget_exhausted", map[string]any{
-						"page_id": recordMapRootPageID(recordMap),
+						"page_id": rootPageID,
 						"calls":   calls,
 					})
 					report.BudgetExhausted = true
 					report.Errors = append(report.Errors, SnapshotError{
-						PageID:  recordMapRootPageID(recordMap),
+						PageID:  rootPageID,
 						Message: "collection query repair budget exhausted; some database views may be missing rows",
 					})
 					return report, nil
@@ -164,7 +164,7 @@ func repairCollectionQueries(ctx context.Context, client PageClient, recordMap m
 				})
 				if err != nil {
 					log("notion_collection_query_repair_failed", map[string]any{
-						"page_id":       recordMapRootPageID(recordMap),
+						"page_id":       rootPageID,
 						"collection_id": collectionID,
 						"view_id":       viewID,
 						"view_type":     notionrecordmap.StringValue(collectionView["type"]),
@@ -172,7 +172,7 @@ func repairCollectionQueries(ctx context.Context, client PageClient, recordMap m
 					})
 					report.FailedViews++
 					report.Errors = append(report.Errors, SnapshotError{
-						PageID:  recordMapRootPageID(recordMap),
+						PageID:  rootPageID,
 						Message: "collection query repair failed (collection " + collectionID + ", view " + viewID + "): " + err.Error(),
 					})
 					continue
@@ -214,7 +214,7 @@ func repairCollectionQueries(ctx context.Context, client PageClient, recordMap m
 		if pass == maxCollectionRepairPasses-1 {
 			report.PassesExhausted = true
 			report.Errors = append(report.Errors, SnapshotError{
-				PageID:  recordMapRootPageID(recordMap),
+				PageID:  rootPageID,
 				Message: "collection query repair did not converge within the pass limit; some database views may be incomplete",
 			})
 		}
@@ -363,20 +363,4 @@ func collectionPointer(value any) map[string]any {
 		return nil
 	}
 	return notionrecordmap.AsMap(record["collection_pointer"])
-}
-
-func recordMapRootPageID(recordMap map[string]any) string {
-	blocks := notionrecordmap.AsMap(recordMap["block"])
-	keys := make([]string, 0, len(blocks))
-	for key := range blocks {
-		keys = append(keys, key)
-	}
-	sort.Strings(keys)
-	for _, key := range keys {
-		block := notionrecordmap.AsMap(notionrecordmap.Unbox(blocks[key]))
-		if notionrecordmap.StringValue(block["type"]) == "page" {
-			return notionrecordmap.StringValue(block["id"])
-		}
-	}
-	return ""
 }
