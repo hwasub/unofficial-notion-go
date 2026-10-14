@@ -149,7 +149,7 @@ type PageOptions struct {
 	ChunkNumber             int  // starting chunk index for the initial loadPageChunk call
 	ThrowOnCollectionErrors bool // return on the first collection or referenced-record error instead of skipping it
 	CollectionReducerLimit  int  // maximum rows requested per collection reducer (defaults to 999)
-	FetchRelationPages      bool // reserved: fetch pages referenced by relation properties
+	FetchRelationPages      bool // reserved for relation-page loading; currently ignored
 	MaxBlocks               int  // optional maximum block records allowed while assembling the page
 }
 
@@ -160,7 +160,7 @@ type CollectionOptions struct {
 	Limit            int    // maximum rows requested per reducer (defaults to 999)
 	SearchQuery      string // optional full-text search applied to the collection
 	UserTimeZone     string // IANA time zone for date filters (defaults to the client's zone)
-	LoadContentCover bool   // include row cover images in the results
+	LoadContentCover bool   // reserved; row page-content covers are always requested
 	SpaceID          string // workspace ID sent via the x-notion-space-id header
 }
 
@@ -276,9 +276,10 @@ func (c *Client) GetPage(ctx context.Context, pageID string, opts PageOptions) (
 				return nil, err
 			}
 			blocks := notionrecordmap.AsMap(recordMap["block"])
+			loaded := newRecordKeyIndex(blocks)
 			pending := []string{}
 			for _, id := range contentBlockIDs {
-				if !recordMapHasBlockID(blocks, id) {
+				if !loaded.has(id) {
 					pending = append(pending, id)
 				}
 			}
@@ -328,13 +329,8 @@ func (c *Client) GetPage(ctx context.Context, pageID string, opts PageOptions) (
 
 	syncReferences := opts.FetchMissingBlocks || opts.FetchCollections
 	if syncReferences {
-		if err := c.syncCollectionRecords(ctx, recordMap, contentBlockIDs, opts.ChunkLimit); err != nil {
-			if ctxErr := ctx.Err(); ctxErr != nil {
-				return nil, ctxErr
-			}
-			if opts.ThrowOnCollectionErrors {
-				return nil, err
-			}
+		if err := supplementalError(ctx, c.syncCollectionRecords(ctx, recordMap, contentBlockIDs, opts.ChunkLimit), opts); err != nil {
+			return nil, err
 		}
 	}
 
@@ -365,24 +361,14 @@ func (c *Client) GetPage(ctx context.Context, pageID string, opts PageOptions) (
 				byCollection[result.Instance.ViewID] = reducerResults
 			}
 		}
-		if err := c.syncPageContentCovers(ctx, recordMap, opts.ChunkLimit, opts.MaxBlocks); err != nil {
-			if ctxErr := ctx.Err(); ctxErr != nil {
-				return nil, ctxErr
-			}
-			if opts.ThrowOnCollectionErrors {
-				return nil, err
-			}
+		if err := supplementalError(ctx, c.syncPageContentCovers(ctx, recordMap, opts.ChunkLimit, opts.MaxBlocks), opts); err != nil {
+			return nil, err
 		}
 	}
 
 	if syncReferences {
-		if err := c.syncReferencedUsers(ctx, recordMap, opts.ChunkLimit); err != nil {
-			if ctxErr := ctx.Err(); ctxErr != nil {
-				return nil, ctxErr
-			}
-			if opts.ThrowOnCollectionErrors {
-				return nil, err
-			}
+		if err := supplementalError(ctx, c.syncReferencedUsers(ctx, recordMap, opts.ChunkLimit), opts); err != nil {
+			return nil, err
 		}
 	}
 
@@ -392,6 +378,22 @@ func (c *Client) GetPage(ctx context.Context, pageID string, opts PageOptions) (
 		}
 	}
 	return recordMap, nil
+}
+
+// supplementalError decides whether a failed load of referenced records aborts
+// GetPage: a cancelled context always does, any other failure only under
+// ThrowOnCollectionErrors.
+func supplementalError(ctx context.Context, err error, opts PageOptions) error {
+	if err == nil {
+		return nil
+	}
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return ctxErr
+	}
+	if opts.ThrowOnCollectionErrors {
+		return err
+	}
+	return nil
 }
 
 // GetPageRaw fetches a single loadPageChunk for the given page and returns the
@@ -429,11 +431,9 @@ func (c *Client) GetCollectionData(ctx context.Context, collectionID string, col
 	if opts.UserTimeZone == "" {
 		opts.UserTimeZone = c.userTimeZone
 	}
-	if !opts.LoadContentCover {
-		// The TS default is true; callers can still pass false by constructing
-		// reducers manually in the future. v1 always uses the default.
-		opts.LoadContentCover = true
-	}
+	// Page-content card covers need the row content prefix, so it is always
+	// requested; LoadContentCover is reserved.
+	opts.LoadContentCover = true
 	view := notionrecordmap.AsMap(collectionView)
 	viewType := notionrecordmap.StringValue(view["type"])
 	isBoardType := viewType == "board"
@@ -673,9 +673,9 @@ func (c *Client) AddSignedURLs(ctx context.Context, recordMap map[string]any, co
 		}
 		targets[index].Keys = appendUniqueStrings(targets[index].Keys, append([]string{source, originalSource}, keys...)...)
 	}
+	blockKeys := newRecordKeyIndex(blocks)
 	for _, blockID := range contentBlockIDs {
-		blockKey := recordMapBlockKey(blocks, blockID)
-		block := notionrecordmap.GetBlockValue(blocks[blockKey])
+		block := notionrecordmap.GetBlockValue(blocks[blockKeys.key(blockID)])
 		if block == nil {
 			continue
 		}
@@ -685,7 +685,7 @@ func (c *Client) AddSignedURLs(ctx context.Context, recordMap map[string]any, co
 		if blockType == "page" {
 			addTarget(recordID, notionrecordmap.StringValue(format["page_cover"]), recordID, recordID+":cover")
 			addTarget(recordID, notionrecordmap.StringValue(format["page_icon"]), recordID+":icon")
-		} else if signedBlockType(blockType, block) {
+		} else if signedBlockType(blockType) {
 			addTarget(recordID, firstPropertyText(notionrecordmap.AsMap(block["properties"])["source"]), recordID)
 		}
 		switch blockType {
@@ -1031,29 +1031,59 @@ func mergeRecordMap(target map[string]any, source map[string]any) {
 	}
 }
 
-func recordMapBlockKey(blocks map[string]any, id string) string {
-	if len(blocks) == 0 || id == "" {
+// recordKeyIndex resolves record IDs to their keys in one record map table,
+// whose keys may use the compact or hyphenated ID form. A direct key hit costs
+// one map lookup; the index of record IDs, needed only for keys stored in
+// another form, is built once on the first miss. Build a new index after the
+// table changes.
+type recordKeyIndex struct {
+	records map[string]any
+	byID    map[string]string
+}
+
+func newRecordKeyIndex(records map[string]any) *recordKeyIndex {
+	return &recordKeyIndex{records: records}
+}
+
+func (x *recordKeyIndex) key(id string) string {
+	if len(x.records) == 0 || id == "" {
 		return ""
+	}
+	if notionrecordmap.GetBlockValue(x.records[id]) != nil {
+		return id
 	}
 	normalized := notionid.ParsePageIDForAPI(id, true)
 	if normalized == "" {
 		normalized = id
 	}
-	for _, candidate := range []string{id, normalized, notionid.UUIDToID(normalized)} {
-		if notionrecordmap.GetBlockValue(blocks[candidate]) != nil {
+	for _, candidate := range []string{normalized, notionid.UUIDToID(normalized)} {
+		if notionrecordmap.GetBlockValue(x.records[candidate]) != nil {
 			return candidate
 		}
 	}
-	for key, value := range blocks {
-		block := notionrecordmap.GetBlockValue(value)
-		if block == nil {
-			continue
-		}
-		if notionid.ParsePageIDForAPI(notionrecordmap.StringValue(block["id"]), true) == normalized {
-			return key
+	if x.byID == nil {
+		x.byID = make(map[string]string, len(x.records))
+		for key, value := range x.records {
+			record := notionrecordmap.GetBlockValue(value)
+			if record == nil {
+				continue
+			}
+			parsed := notionid.ParsePageIDForAPI(notionrecordmap.StringValue(record["id"]), true)
+			if existing, ok := x.byID[parsed]; parsed == "" || (ok && existing <= key) {
+				continue
+			}
+			x.byID[parsed] = key
 		}
 	}
-	return ""
+	return x.byID[normalized]
+}
+
+func (x *recordKeyIndex) has(id string) bool {
+	return x.key(id) != ""
+}
+
+func recordMapBlockKey(blocks map[string]any, id string) string {
+	return newRecordKeyIndex(blocks).key(id)
 }
 
 func recordMapHasBlockID(blocks map[string]any, id string) bool {
@@ -1150,9 +1180,9 @@ func firstNonEmpty(values ...string) string {
 	return ""
 }
 
-func signedBlockType(blockType string, _ map[string]any) bool {
+func signedBlockType(blockType string) bool {
 	switch blockType {
-	case "pdf", "audio", "video", "file", "page", "image":
+	case "pdf", "audio", "video", "file", "image":
 		return true
 	default:
 		return false
