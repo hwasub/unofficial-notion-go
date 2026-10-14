@@ -432,3 +432,34 @@ func TestRecordKeyIndexResolvesEveryIDForm(t *testing.T) {
 		}
 	}
 }
+
+func TestLoadReferencedRecordsCoversRowsAddedAfterGetPage(t *testing.T) {
+	const (
+		rowID  = "eeeeeeee-eeee-eeee-eeee-eeeeeeeeee01"
+		userID = "11111111-1111-1111-1111-111111111111"
+	)
+	server := &recordServer{t: t, records: map[string]map[string]map[string]any{
+		"notion_user": {userID: {"id": userID, "name": "Owner"}},
+	}}
+	httpServer := httptest.NewServer(http.HandlerFunc(server.handler))
+	defer httpServer.Close()
+	client := New(WithAPIBaseURL(httpServer.URL))
+
+	recordMap := map[string]any{"block": map[string]any{
+		rowID: boxed(map[string]any{"id": rowID, "type": "page", "properties": map[string]any{
+			"owner": []any{[]any{"‣", []any{[]any{"u", userID}}}},
+		}}),
+	}}
+	if err := client.LoadReferencedRecords(context.Background(), recordMap, PageOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if got := notionrecordmap.StringValue(notionrecordmap.GetBlockValue(notionrecordmap.AsMap(recordMap["notion_user"])[userID])["name"]); got != "Owner" {
+		t.Fatalf("user name = %q, want Owner", got)
+	}
+	if err := client.LoadReferencedRecords(context.Background(), recordMap, PageOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if len(server.syncs) != 1 {
+		t.Fatalf("syncRecordValuesMain calls = %d, want 1 (the second call has nothing missing)", len(server.syncs))
+	}
+}

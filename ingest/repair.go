@@ -27,6 +27,7 @@ const (
 // than relying on the (default no-op) logger. A zero value means repair
 // completed cleanly.
 type collectionRepairReport struct {
+	RepairedViews   int
 	FailedViews     int
 	BudgetExhausted bool
 	PassesExhausted bool
@@ -202,6 +203,7 @@ func repairCollectionQueries(ctx context.Context, client PageClient, recordMap m
 					previousQuery[key] = value
 				}
 				byCollection[viewID] = previousQuery
+				report.RepairedViews++
 			}
 		}
 		if !progressed {

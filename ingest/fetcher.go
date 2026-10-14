@@ -27,6 +27,13 @@ type PageClient interface {
 	GetCollectionData(ctx context.Context, collectionID string, collectionViewID string, collectionView any, opts notionapi.CollectionOptions) (map[string]any, error)
 }
 
+// referencedRecordLoader is implemented by clients that can load the records
+// that rows added by collection repair refer to, such as their users and
+// page-content card covers. notionapi.Client implements it.
+type referencedRecordLoader interface {
+	LoadReferencedRecords(ctx context.Context, recordMap map[string]any, opts notionapi.PageOptions) error
+}
+
 // FetchOptions configures a FetchSnapshot call. All fields are optional: a nil
 // Client causes a default notionapi client to be constructed, a nil Now uses
 // time.Now, and a nil Log discards events.
@@ -95,6 +102,9 @@ func FetchSnapshot(ctx context.Context, request FetchRequest, limits RequestLimi
 	var repairReport collectionRepairReport
 	if err == nil {
 		repairReport, err = repairCollectionQueries(pageCtx, client, recordMap, limits.MaxBlocks, log)
+		if loader, ok := client.(referencedRecordLoader); ok && err == nil && repairReport.RepairedViews > 0 {
+			err = loader.LoadReferencedRecords(pageCtx, recordMap, notionapi.PageOptions{ChunkLimit: 100, MaxBlocks: limits.MaxBlocks})
+		}
 		if err == nil {
 			repairReport.observeReducerLimit(recordMap, rootPageID, collectionReducerLimit, log)
 		}
