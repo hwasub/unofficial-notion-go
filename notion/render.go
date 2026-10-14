@@ -104,21 +104,43 @@ type recordMap struct {
 	NotionUser       map[string]notionUser                 `json:"notion_user"`
 	SignedURLs       map[string]string                     `json:"signed_urls"`
 
-	// budget caps the total number of block renders for one RenderPage call.
-	// recordMap is passed by value, so the pointer is shared by every copy.
-	// The depth guard alone bounds recursion depth but not fan-out: a hostile
-	// record map with cyclic or repeated content references can otherwise blow
-	// up exponentially (~b^32 visits) from a few hundred bytes of JSON. nil
-	// (e.g. in direct test constructions) means unlimited.
-	budget *renderBudget
+	// state is shared by every copy of the recordMap within one RenderPage
+	// call (recordMap is passed by value). nil, as in direct test
+	// constructions, means unlimited.
+	state *renderState
 
-	// scratch holds per-render caches, shared like budget; nil in direct test
+	// scratch holds per-render caches, shared like state; nil in direct test
 	// constructions.
 	scratch *renderScratch
 }
 
-type renderBudget struct {
-	remaining int
+// renderState bounds the work of one RenderPage call. The depth guard alone
+// bounds recursion depth but not fan-out: a hostile record map with cyclic or
+// repeated content references, or many blocks sharing large collection views,
+// could otherwise multiply a few megabytes of JSON into gigabytes of HTML.
+// Blocks and collection rows draw on separate budgets, and rendering stops as
+// soon as the output passes MaxOutputBytes instead of after the whole page is
+// built.
+type renderState struct {
+	blocks    int
+	rows      int
+	out       *strings.Builder
+	maxOutput int
+	overflow  bool
+
+	tocBuilt bool
+	tocHTML  string
+}
+
+func (s *renderState) withinOutput() bool {
+	if s.overflow {
+		return false
+	}
+	if s.maxOutput > 0 && s.out != nil && s.out.Len() > s.maxOutput {
+		s.overflow = true
+		return false
+	}
+	return true
 }
 
 // renderScratch caches work within one RenderPage call. It is dropped with
@@ -149,14 +171,43 @@ func (rm recordMap) uniqueElementID(base string) string {
 // a budget slot when it is. Rendering stops silently once the budget is
 // exhausted, mirroring the depth-cap behavior.
 func (rm recordMap) spendRenderBudget() bool {
-	if rm.budget == nil {
+	if rm.state == nil {
 		return true
 	}
-	if rm.budget.remaining <= 0 {
+	if !rm.state.withinOutput() || rm.state.blocks <= 0 {
 		return false
 	}
-	rm.budget.remaining--
+	rm.state.blocks--
 	return true
+}
+
+// spendRowBudget is spendRenderBudget for one rendered collection row.
+func (rm recordMap) spendRowBudget() bool {
+	if rm.state == nil {
+		return true
+	}
+	if !rm.state.withinOutput() || rm.state.rows <= 0 {
+		return false
+	}
+	rm.state.rows--
+	return true
+}
+
+// collectionRowRenderBudget sizes the row budget from the rows the collection
+// queries list. A legitimate page renders each listed row once per view that
+// lists it, so 8x plus slack is generous, while blocks that repeatedly embed
+// the same large views stop after a few copies.
+func collectionRowRenderBudget(rm recordMap) int {
+	rows := 0
+	for _, byView := range rm.CollectionQuery {
+		for _, query := range byView {
+			rows += len(query.CollectionGroupResults.BlockIDs)
+			for _, results := range query.Results {
+				rows += len(results.BlockIDs)
+			}
+		}
+	}
+	return 8*rows + 1024
 }
 
 // blockRenderBudget sizes the render budget for a record map with blockCount
@@ -432,8 +483,6 @@ func RenderPage(input RenderInput) (string, error) {
 	if limit := resolveLimit(input.MaxBlocks, DefaultMaxBlocks); limit > 0 && len(rm.Block) > limit {
 		return "", fmt.Errorf("%w: %d > %d blocks", ErrTooManyBlocks, len(rm.Block), limit)
 	}
-	rm.budget = &renderBudget{remaining: blockRenderBudget(len(rm.Block))}
-	rm.scratch = &renderScratch{}
 	rootID := NormalizeID(input.PageID)
 	root, ok := rm.Block[rootID]
 	if !ok {
@@ -441,6 +490,14 @@ func RenderPage(input RenderInput) (string, error) {
 	}
 
 	var b strings.Builder
+	maxOutput := resolveLimit(input.MaxOutputBytes, DefaultMaxOutputBytes)
+	rm.state = &renderState{
+		blocks:    blockRenderBudget(len(rm.Block)),
+		rows:      collectionRowRenderBudget(rm),
+		out:       &b,
+		maxOutput: maxOutput,
+	}
+	rm.scratch = &renderScratch{}
 	b.WriteString(`<div class="`)
 	b.WriteString(html.EscapeString(strings.Join(notionBodyClasses(root), " ")))
 	b.WriteString(`">`)
@@ -450,8 +507,8 @@ func RenderPage(input RenderInput) (string, error) {
 	renderWarnings(&b, input.Warnings, input)
 	renderBlockList(&b, rm, root.Content, input, 0)
 	b.WriteString(`</div>`)
-	if limit := resolveLimit(input.MaxOutputBytes, DefaultMaxOutputBytes); limit > 0 && b.Len() > limit {
-		return "", fmt.Errorf("%w: %d > %d bytes", ErrOutputTooLarge, b.Len(), limit)
+	if rm.state.overflow || (maxOutput > 0 && b.Len() > maxOutput) {
+		return "", fmt.Errorf("%w: more than %d bytes", ErrOutputTooLarge, maxOutput)
 	}
 	return b.String(), nil
 }
@@ -535,8 +592,11 @@ func notionBodyClasses(root block) []string {
 	return classes
 }
 
+// maxRenderDepth is the deepest block nesting level the renderer emits.
+const maxRenderDepth = 32
+
 func renderBlockList(out *strings.Builder, rm recordMap, ids []string, input RenderInput, depth int) {
-	if depth > 32 {
+	if depth > maxRenderDepth {
 		return
 	}
 	for i := 0; i < len(ids); {
@@ -568,7 +628,7 @@ func renderBlockList(out *strings.Builder, rm recordMap, ids []string, input Ren
 }
 
 func renderBlock(out *strings.Builder, rm recordMap, id string, input RenderInput, depth int) {
-	if depth > 32 {
+	if depth > maxRenderDepth {
 		return
 	}
 	if !rm.spendRenderBudget() {
