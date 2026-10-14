@@ -496,6 +496,20 @@ the complete code history.
   of once per row.
 - Pin the development toolchain to Go 1.27.2 for its `net/http` security
   fixes.
+- Bound rendering of hostile record maps: collection rows draw on their own
+  render budget, and rendering stops as soon as the output passes
+  `MaxOutputBytes` instead of after the whole page is built. Each
+  `table_of_contents` block reuses one outline, which skips headings deeper
+  than the render depth cap.
+- Stop content traversals at a fixed depth and make their order deterministic:
+  property pointers are followed in property-name order, and collection query
+  results no longer depend on JSON key order when both the legacy and current
+  forms are present.
+- Share record-map helpers across packages, so merging, row-ID extraction, and
+  asset-key normalization follow one set of rules.
+- Prune the disk render cache only when it may be over budget instead of
+  scanning its directory on every write, and hash record maps without copying
+  them.
 - Invalidate older disk-rendered HTML by advancing the render-cache version.
 
 **Upgrade notes:** Existing signatures are unchanged; `LoadReferencedRecords`
