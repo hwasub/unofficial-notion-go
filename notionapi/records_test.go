@@ -318,9 +318,16 @@ func TestGetPageLoadsPageContentCoverBlocks(t *testing.T) {
 	if len(syncs) != 1 {
 		t.Fatalf("block syncs = %#v, want one batched request", syncs)
 	}
-	want := append(append([]string{}, longMissing...), hugeMissing[:pageContentCoverBlocksPerRow]...)
+	want := append(append([]string{}, longMissing...), hugeMissing[:pageContentCoverBlocksPerRow-8]...)
 	if !reflect.DeepEqual(syncs[0].IDs, want) {
-		t.Fatalf("requested cover blocks = %#v, want the long row's unloaded blocks and the huge row's first %d", syncs[0].IDs, pageContentCoverBlocksPerRow)
+		t.Fatalf("requested cover blocks = %#v, want the long row's unloaded blocks and the huge row's blocks up to position %d", syncs[0].IDs, pageContentCoverBlocksPerRow)
+	}
+	client := New(WithAPIBaseURL(httpServer.URL))
+	if err := client.LoadReferencedRecords(context.Background(), recordMap, PageOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if got := len(server.pointerSyncs("block")); got != 1 {
+		t.Fatalf("block syncs after a repeated load = %d, want 1: the searched positions are already loaded", got)
 	}
 	if image := notionrecordmap.GetBlockValue(notionrecordmap.AsMap(recordMap["block"])[child(2, 9)]); notionrecordmap.StringValue(image["type"]) != "image" {
 		t.Fatalf("cover image block was not merged: %#v", image)
@@ -363,15 +370,15 @@ func TestGetPageCapsPageContentCoverBlocksByMaxBlocks(t *testing.T) {
 	httpServer := httptest.NewServer(http.HandlerFunc(server.handler))
 	defer httpServer.Close()
 
-	recordMap, err := New(WithAPIBaseURL(httpServer.URL)).GetPage(context.Background(), rootID, PageOptions{FetchCollections: true, MaxBlocks: 6})
+	recordMap, err := New(WithAPIBaseURL(httpServer.URL)).GetPage(context.Background(), rootID, PageOptions{FetchCollections: true, MaxBlocks: 15})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if got := len(notionrecordmap.AsMap(recordMap["block"])); got != 6 {
-		t.Fatalf("block count = %d, want the MaxBlocks budget of 6", got)
+		t.Fatalf("block count = %d, want 3 page blocks plus a quarter of the 12 left by MaxBlocks", got)
 	}
 	if syncs := server.pointerSyncs("block"); len(syncs) != 1 || len(syncs[0].IDs) != 3 {
-		t.Fatalf("block syncs = %#v, want one request for the 3 blocks left in the budget", syncs)
+		t.Fatalf("block syncs = %#v, want one request for 3 cover blocks", syncs)
 	}
 }
 
@@ -461,5 +468,80 @@ func TestLoadReferencedRecordsCoversRowsAddedAfterGetPage(t *testing.T) {
 	}
 	if len(server.syncs) != 1 {
 		t.Fatalf("syncRecordValuesMain calls = %d, want 1 (the second call has nothing missing)", len(server.syncs))
+	}
+}
+
+func TestGetPageCapsCoverBlocksPerCall(t *testing.T) {
+	const (
+		rootID       = "1ad6e61c-f824-80c9-a6c4-d251043457d3"
+		databaseID   = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"
+		collectionID = "cccccccc-cccc-cccc-cccc-cccccccccccc"
+		viewID       = "dddddddd-dddd-dddd-dddd-dddddddddddd"
+	)
+	queryBlocks := map[string]any{}
+	rows := []any{}
+	for r := 0; r < 20; r++ {
+		rowID := fmt.Sprintf("eeeeeeee-eeee-eeee-eeee-%012d", r)
+		rows = append(rows, rowID)
+		content := []any{}
+		for i := 0; i < pageContentCoverBlocksPerRow; i++ {
+			content = append(content, fmt.Sprintf("ffffffff-ffff-ffff-%04d-%012d", r, i))
+		}
+		queryBlocks[rowID] = boxed(map[string]any{"id": rowID, "type": "page", "content": content})
+	}
+	server := &recordServer{
+		t: t,
+		root: map[string]any{
+			"block": map[string]any{
+				rootID:     boxed(map[string]any{"id": rootID, "type": "page", "content": []any{databaseID}}),
+				databaseID: boxed(map[string]any{"id": databaseID, "type": "collection_view", "collection_id": collectionID, "view_ids": []any{viewID}}),
+			},
+			"collection":      map[string]any{collectionID: boxed(map[string]any{"id": collectionID})},
+			"collection_view": map[string]any{viewID: boxed(map[string]any{"id": viewID, "type": "gallery", "format": map[string]any{"gallery_cover": map[string]any{"type": "page_content"}}})},
+		},
+		query: map[string]any{
+			"recordMap": map[string]any{"block": queryBlocks},
+			"result":    map[string]any{"reducerResults": map[string]any{"collection_group_results": map[string]any{"blockIds": rows}}},
+		},
+	}
+	httpServer := httptest.NewServer(http.HandlerFunc(server.handler))
+	defer httpServer.Close()
+
+	if _, err := New(WithAPIBaseURL(httpServer.URL)).GetPage(context.Background(), rootID, PageOptions{FetchCollections: true}); err != nil {
+		t.Fatal(err)
+	}
+	requested := 0
+	for _, request := range server.pointerSyncs("block") {
+		requested += len(request.IDs)
+	}
+	if requested != pageContentCoverMaxBlocks {
+		t.Fatalf("requested cover blocks = %d, want the per-call cap %d of %d candidates", requested, pageContentCoverMaxBlocks, 20*pageContentCoverBlocksPerRow)
+	}
+}
+
+func TestGetPageKeepsThePageWhenOptionalRecordsFail(t *testing.T) {
+	const (
+		rootID   = "1ad6e61c-f824-80c9-a6c4-d251043457d3"
+		textID   = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
+		personID = "11111111-1111-1111-1111-111111111111"
+	)
+	server := &recordServer{t: t, failFor: "notion_user", root: map[string]any{"block": map[string]any{
+		rootID: boxed(map[string]any{"id": rootID, "type": "page", "content": []any{textID}}),
+		textID: boxed(map[string]any{"id": textID, "type": "text", "properties": map[string]any{
+			"title": []any{[]any{"‣", []any{[]any{"u", personID}}}},
+		}}),
+	}}}
+	httpServer := httptest.NewServer(http.HandlerFunc(server.handler))
+	defer httpServer.Close()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	client := New(WithAPIBaseURL(httpServer.URL))
+	recordMap, err := client.GetPage(ctx, rootID, PageOptions{FetchMissingBlocks: true})
+	cancel()
+	if err != nil || recordMap == nil {
+		t.Fatalf("GetPage = %v, want the page without the user", err)
+	}
+	if err := client.LoadReferencedRecords(ctx, recordMap, PageOptions{}); err != nil {
+		t.Fatalf("LoadReferencedRecords after cancel = %v, want nil: user records are optional", err)
 	}
 }

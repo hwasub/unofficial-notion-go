@@ -8,7 +8,6 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 )
 
@@ -199,17 +198,19 @@ func renderCollectionFormulaResult(value any, schema collectionProperty, rm reco
 const maxFormulaDepth = 64
 
 type formulaEvalContext struct {
-	row   block
-	coll  collection
-	now   time.Time
-	depth int
+	row     block
+	coll    collection
+	now     time.Time
+	depth   int
+	scratch *renderScratch
 }
 
-func evalCollectionFormula(formula map[string]any, row block, coll collection) (any, bool) {
+func evalCollectionFormula(formula map[string]any, row block, coll collection, scratch *renderScratch) (any, bool) {
 	return evalCollectionFormulaNode(formula, formulaEvalContext{
-		row:  row,
-		coll: coll,
-		now:  time.Now().UTC(),
+		row:     row,
+		coll:    coll,
+		now:     time.Now().UTC(),
+		scratch: scratch,
 	})
 }
 
@@ -461,7 +462,7 @@ func evalCollectionFormulaFunction(data map[string]any, ctx formulaEvalContext) 
 		if !okValue || !okPattern || !okReplacement {
 			return nil, false
 		}
-		re := compileFormulaRegexp(formulaString(pattern))
+		re := ctx.compileFormulaRegexp(formulaString(pattern))
 		if re == nil {
 			return nil, false
 		}
@@ -945,40 +946,32 @@ func computedPlainText(value any) string {
 	}
 }
 
-// Formula patterns repeat on every row of a column, so compiled patterns are
-// cached across renders. Patterns come from page data: the cache holds at most
-// formulaRegexpCacheSize short patterns and starts over when full.
+// formulaRegexpCacheSize and formulaRegexpMaxPattern bound the per-render
+// cache of compiled formula patterns: patterns come from page data, and
+// compiled programs can be far larger than their source.
 const (
-	formulaRegexpCacheSize  = 256
-	formulaRegexpMaxPattern = 1024
+	formulaRegexpCacheSize  = 32
+	formulaRegexpMaxPattern = 256
 )
 
-var formulaRegexps struct {
-	sync.Mutex
-	byPattern map[string]*regexp.Regexp
-}
-
 // compileFormulaRegexp returns the compiled pattern, or nil when it is invalid.
-func compileFormulaRegexp(pattern string) *regexp.Regexp {
-	if len(pattern) > formulaRegexpMaxPattern {
-		re, err := regexp.Compile(pattern)
-		if err != nil {
-			return nil
+// Formula patterns repeat on every row of a column, so short ones are cached
+// for the rest of the render.
+func (ctx formulaEvalContext) compileFormulaRegexp(pattern string) *regexp.Regexp {
+	if ctx.scratch != nil {
+		if re, ok := ctx.scratch.formulaRegexps[pattern]; ok {
+			return re
 		}
-		return re
-	}
-	formulaRegexps.Lock()
-	defer formulaRegexps.Unlock()
-	if re, ok := formulaRegexps.byPattern[pattern]; ok {
-		return re
-	}
-	if formulaRegexps.byPattern == nil || len(formulaRegexps.byPattern) >= formulaRegexpCacheSize {
-		formulaRegexps.byPattern = make(map[string]*regexp.Regexp, formulaRegexpCacheSize)
 	}
 	re, err := regexp.Compile(pattern)
 	if err != nil {
 		re = nil
 	}
-	formulaRegexps.byPattern[pattern] = re
+	if ctx.scratch != nil && len(pattern) <= formulaRegexpMaxPattern && len(ctx.scratch.formulaRegexps) < formulaRegexpCacheSize {
+		if ctx.scratch.formulaRegexps == nil {
+			ctx.scratch.formulaRegexps = map[string]*regexp.Regexp{}
+		}
+		ctx.scratch.formulaRegexps[pattern] = re
+	}
 	return re
 }

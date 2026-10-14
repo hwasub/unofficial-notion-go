@@ -361,13 +361,13 @@ func (c *Client) GetPage(ctx context.Context, pageID string, opts PageOptions) (
 				byCollection[result.Instance.ViewID] = reducerResults
 			}
 		}
-		if err := supplementalError(ctx, c.syncPageContentCovers(ctx, recordMap, opts.ChunkLimit, opts.MaxBlocks), opts); err != nil {
+		if err := optionalError(c.syncPageContentCovers(ctx, recordMap, opts.ChunkLimit, opts.MaxBlocks), opts); err != nil {
 			return nil, err
 		}
 	}
 
 	if syncReferences {
-		if err := supplementalError(ctx, c.syncReferencedUsers(ctx, recordMap, opts.ChunkLimit), opts); err != nil {
+		if err := optionalError(c.syncReferencedUsers(ctx, recordMap, opts.ChunkLimit), opts); err != nil {
 			return nil, err
 		}
 	}
@@ -391,6 +391,17 @@ func supplementalError(ctx context.Context, err error, opts PageOptions) error {
 		return ctxErr
 	}
 	if opts.ThrowOnCollectionErrors {
+		return err
+	}
+	return nil
+}
+
+// optionalError is supplementalError for cosmetic records (card covers and
+// user names): their failure, including a deadline reached while loading
+// them, leaves the page without them rather than failing it, unless
+// ThrowOnCollectionErrors is set.
+func optionalError(err error, opts PageOptions) error {
+	if err != nil && opts.ThrowOnCollectionErrors {
 		return err
 	}
 	return nil

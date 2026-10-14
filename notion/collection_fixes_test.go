@@ -1,6 +1,7 @@
 package notion
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -67,7 +68,7 @@ func TestEvalCollectionFormulaMathOperators(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			got, ok := evalCollectionFormula(tc.node, block{}, collection{})
+			got, ok := evalCollectionFormula(tc.node, block{}, collection{}, nil)
 			if ok != tc.ok {
 				t.Fatalf("ok = %t, want %t (got %#v)", ok, tc.ok, got)
 			}
@@ -255,14 +256,29 @@ func TestRenderCollectionURLTrims(t *testing.T) {
 	}
 }
 
-func TestCompileFormulaRegexpCachesPatterns(t *testing.T) {
-	first := compileFormulaRegexp(`[0-9]+`)
-	if first == nil || compileFormulaRegexp(`[0-9]+`) != first {
+func TestCompileFormulaRegexpCachesShortPatternsPerRender(t *testing.T) {
+	ctx := formulaEvalContext{scratch: &renderScratch{}}
+	first := ctx.compileFormulaRegexp(`[0-9]+`)
+	if first == nil || ctx.compileFormulaRegexp(`[0-9]+`) != first {
 		t.Fatal("compileFormulaRegexp did not reuse the compiled pattern")
 	}
 	for attempt := 0; attempt < 2; attempt++ {
-		if compileFormulaRegexp(`(`) != nil {
+		if ctx.compileFormulaRegexp(`(`) != nil {
 			t.Fatalf("attempt %d: compileFormulaRegexp accepted an invalid pattern", attempt)
 		}
+	}
+	for i := 0; i < 2*formulaRegexpCacheSize; i++ {
+		ctx.compileFormulaRegexp(fmt.Sprintf("a{%d}", i))
+	}
+	long := strings.Repeat("a", formulaRegexpMaxPattern+1)
+	ctx.compileFormulaRegexp(long)
+	if got := len(ctx.scratch.formulaRegexps); got > formulaRegexpCacheSize {
+		t.Fatalf("cached patterns = %d, want at most %d", got, formulaRegexpCacheSize)
+	}
+	if _, ok := ctx.scratch.formulaRegexps[long]; ok {
+		t.Fatal("a pattern over formulaRegexpMaxPattern was cached")
+	}
+	if (formulaEvalContext{}).compileFormulaRegexp(`[a-z]`) == nil {
+		t.Fatal("compileFormulaRegexp without a render scratch failed")
 	}
 }

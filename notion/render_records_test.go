@@ -77,3 +77,54 @@ func TestRenderPageLabelsTodoCheckboxes(t *testing.T) {
 	assertContains(t, html, `<input type="checkbox" disabled aria-labelledby="notion-todo-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"> <span class="notion-todo__text" id="notion-todo-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb">Read the <a`)
 	assertContains(t, html, `<input type="checkbox" disabled aria-label="할 일"> <span class="notion-todo__text" id="notion-todo-cccccccccccccccccccccccccccccccc"></span>`)
 }
+
+func TestRenderPageResolvesUserNamesInLinkedTitles(t *testing.T) {
+	const (
+		rootID   = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
+		linkedID = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"
+		otherID  = "cccccccc-cccc-cccc-cccc-cccccccccccc"
+		userID   = "11111111-1111-1111-1111-111111111111"
+	)
+	recordMap := marshalRecordMapObject(t, map[string]any{
+		"block": map[string]any{
+			rootID: map[string]any{"id": rootID, "type": "page", "content": []string{linkedID}},
+			linkedID: map[string]any{"id": linkedID, "type": "page", "parent_id": rootID, "properties": map[string]any{
+				"title": []any{[]any{"Notes for "}, []any{"‣", []any{[]any{"u", userID}}}, []any{" and "}, []any{"‣", []any{[]any{"p", otherID}}}},
+			}},
+			otherID: map[string]any{"id": otherID, "type": "page", "properties": map[string]any{"title": []any{[]any{"Other"}}}},
+		},
+		"notion_user": map[string]any{userID: map[string]any{"id": userID, "name": "Pat"}},
+	})
+	html, err := RenderPage(RenderInput{RecordMap: recordMap, PageID: rootID, PagePaths: map[string]string{linkedID: "linked", otherID: "other"}, ResourceSlug: "doc"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertContains(t, html, "@Pat")
+	if strings.Count(html, "<a") != 1 {
+		t.Fatalf("linked page title nests links: %s", html)
+	}
+}
+
+func TestRenderPageKeepsTodoLabelIDsUniqueAcrossTransclusions(t *testing.T) {
+	const (
+		rootID      = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
+		containerID = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"
+		todoID      = "cccccccc-cccc-cccc-cccc-cccccccccccc"
+		referenceID = "dddddddd-dddd-dddd-dddd-dddddddddddd"
+	)
+	recordMap := marshalRecordMap(t, map[string]any{
+		rootID:      map[string]any{"id": rootID, "type": "page", "content": []string{containerID, referenceID}},
+		containerID: map[string]any{"id": containerID, "type": "transclusion_container", "content": []string{todoID}},
+		todoID:      map[string]any{"id": todoID, "type": "to_do", "properties": map[string]any{"title": []any{[]any{"Ship"}}}},
+		referenceID: map[string]any{"id": referenceID, "type": "transclusion_reference", "format": map[string]any{"transclusion_reference_pointer": map[string]any{"id": containerID}}},
+	})
+	html, err := RenderPage(RenderInput{RecordMap: recordMap, PageID: rootID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const base = "notion-todo-cccccccccccccccccccccccccccccccc"
+	assertContains(t, html, `aria-labelledby="`+base+`"`)
+	assertContains(t, html, `id="`+base+`"`)
+	assertContains(t, html, `aria-labelledby="`+base+`-2"`)
+	assertContains(t, html, `id="`+base+`-2"`)
+}

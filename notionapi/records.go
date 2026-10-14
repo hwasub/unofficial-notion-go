@@ -8,11 +8,17 @@ import (
 	"github.com/hwasub/unofficial-notion-go/internal/notionrecordmap"
 )
 
-// pageContentCoverBlocksPerRow bounds how many unloaded content blocks are
-// requested for one gallery or board row whose cover is taken from its page
-// content. The goal is only to reach the first image, so a row whose first
-// image sits deeper keeps an empty cover instead of pulling its whole page.
+// pageContentCoverBlocksPerRow bounds how far into a gallery or board row's
+// page content the cover search reaches: only the first 32 content blocks are
+// loaded, so a row whose first image sits deeper keeps an empty cover instead
+// of pulling its whole page, and a repeated call finds nothing left to load.
 const pageContentCoverBlocksPerRow = 32
+
+// pageContentCoverMaxBlocks bounds the cover blocks loaded by one call. Covers
+// are cosmetic, so they may also use only a quarter of the room MaxBlocks
+// leaves, keeping the rest for content such as rows added by collection
+// repair.
+const pageContentCoverMaxBlocks = 256
 
 // maxUserReferenceDepth bounds the recursion through rich-text values while
 // collecting user references.
@@ -24,8 +30,10 @@ const maxUserReferenceDepth = 32
 // person properties. GetPage does this itself when FetchMissingBlocks or
 // FetchCollections is set; call it again after adding rows to a record map,
 // for example by querying more collection results. It considers every block
-// in the record map, sends no request when nothing is missing, and returns a
-// failure only for a cancelled context or under opts.ThrowOnCollectionErrors.
+// in the record map and sends no request when nothing is missing. A failure to
+// load collection or view records is returned for a cancelled context or under
+// opts.ThrowOnCollectionErrors; cover and user records are cosmetic, so their
+// failures are returned only under opts.ThrowOnCollectionErrors.
 func (c *Client) LoadReferencedRecords(ctx context.Context, recordMap map[string]any, opts PageOptions) error {
 	c = c.normalized()
 	blockIDs := notionrecordmap.MapKeys(notionrecordmap.AsMap(recordMap["block"]))
@@ -33,10 +41,10 @@ func (c *Client) LoadReferencedRecords(ctx context.Context, recordMap map[string
 	if err := supplementalError(ctx, c.syncCollectionRecords(ctx, recordMap, blockIDs, opts.ChunkLimit), opts); err != nil {
 		return err
 	}
-	if err := supplementalError(ctx, c.syncPageContentCovers(ctx, recordMap, opts.ChunkLimit, opts.MaxBlocks), opts); err != nil {
+	if err := optionalError(c.syncPageContentCovers(ctx, recordMap, opts.ChunkLimit, opts.MaxBlocks), opts); err != nil {
 		return err
 	}
-	return supplementalError(ctx, c.syncReferencedUsers(ctx, recordMap, opts.ChunkLimit), opts)
+	return optionalError(c.syncReferencedUsers(ctx, recordMap, opts.ChunkLimit), opts)
 }
 
 // syncRecords fetches records of one table through syncRecordValuesMain in
@@ -154,7 +162,8 @@ func (c *Client) syncPageContentCovers(ctx context.Context, recordMap map[string
 				}
 				missing := []string{}
 				hasImage := false
-				for _, rawID := range notionrecordmap.AsSlice(row["content"]) {
+				content := notionrecordmap.AsSlice(row["content"])
+				for _, rawID := range content[:min(len(content), pageContentCoverBlocksPerRow)] {
 					id := notionrecordmap.StringValue(rawID)
 					if id == "" {
 						continue
@@ -166,9 +175,7 @@ func (c *Client) syncPageContentCovers(ctx context.Context, recordMap map[string
 						}
 						continue
 					}
-					if len(missing) < pageContentCoverBlocksPerRow {
-						missing = append(missing, id)
-					}
+					missing = append(missing, id)
 				}
 				if !hasImage {
 					for _, id := range missing {
@@ -178,10 +185,11 @@ func (c *Client) syncPageContentCovers(ctx context.Context, recordMap map[string
 			}
 		}
 	}
-	ids := pending.ids
+	limit := pageContentCoverMaxBlocks
 	if maxBlocks > 0 {
-		ids = ids[:min(len(ids), max(maxBlocks-len(blocks), 0))]
+		limit = min(limit, max(maxBlocks-len(blocks), 0)/4)
 	}
+	ids := pending.ids[:min(len(pending.ids), limit)]
 	if len(ids) == 0 {
 		return nil
 	}

@@ -415,15 +415,33 @@ func notionMentionResolver(rm recordMap, input RenderInput) mentionResolver {
 		case "ce":
 			return customEmojiHTML(stringValue(value), rawText, rm, input)
 		case "u":
-			user, ok := rm.NotionUser[NormalizeID(stringValue(value))]
-			if !ok || strings.TrimSpace(user.Name) == "" {
-				return ""
-			}
-			return notionMentionHTML("Person", user.Name)
+			return userMentionHTML(rm, value)
 		default:
 			return ""
 		}
 	}
+}
+
+// userMentionResolver resolves only user mentions. It is for text rendered
+// inside a link, such as database row and linked page titles, where page
+// mentions must not become nested links.
+func userMentionResolver(rm recordMap) mentionResolver {
+	return func(kind string, value any, _ string) string {
+		if kind != "u" {
+			return ""
+		}
+		return userMentionHTML(rm, value)
+	}
+}
+
+// userMentionHTML renders a user mention with the user's display name, or ""
+// when the user record is unavailable so the caller keeps its fallback.
+func userMentionHTML(rm recordMap, value any) string {
+	user, ok := rm.NotionUser[NormalizeID(stringValue(value))]
+	if !ok || strings.TrimSpace(user.Name) == "" {
+		return ""
+	}
+	return notionMentionHTML("Person", user.Name)
 }
 
 func externalObjectMentionHTML(blk block, href string, rawText string) string {

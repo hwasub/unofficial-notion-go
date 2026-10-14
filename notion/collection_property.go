@@ -132,7 +132,7 @@ func collectionPropertyHTML(rm recordMap, row block, coll collection, property s
 	}
 	switch schema.Type {
 	case "title":
-		title := richText(value)
+		title := richTextWithResolver(value, userMentionResolver(rm))
 		icon := pageIconHTML(rm, row, input)
 		if pageID, ok := normalizedPageID(row.ID); ok {
 			if href := notionPageHrefForInput(input, pageID); href != "" {
@@ -154,7 +154,7 @@ func collectionPropertyHTML(rm recordMap, row block, coll collection, property s
 		return renderCollectionRelation(value, rm, input)
 	case "formula":
 		if collectionPropertyValueEmpty(value) && len(schema.Formula) > 0 {
-			if formulaValue, ok := evalCollectionFormula(schema.Formula, row, coll); ok {
+			if formulaValue, ok := evalCollectionFormula(schema.Formula, row, coll, rm.scratch); ok {
 				return renderCollectionFormulaResult(formulaValue, schema, rm, input)
 			}
 		}
