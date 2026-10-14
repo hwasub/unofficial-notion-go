@@ -126,3 +126,23 @@ func TestRenderPageBuildsTableOfContentsOnceWithinTheDepthCap(t *testing.T) {
 		t.Fatal("heading beyond the render depth cap appears in the output")
 	}
 }
+
+func TestCollectionQueryPrefersNestedGroupResults(t *testing.T) {
+	data := []byte(`{"blockIds":["legacy"],"aggregationResults":[{"type":"number","value":1}],"collection_group_results":{"blockIds":["nested"]},"results:status:Done":{"blockIds":["done"]}}`)
+	for i := 0; i < 50; i++ {
+		var q collectionQuery
+		if err := q.UnmarshalJSON(data); err != nil {
+			t.Fatal(err)
+		}
+		if len(q.CollectionGroupResults.BlockIDs) != 1 || q.CollectionGroupResults.BlockIDs[0] != "nested" {
+			t.Fatalf("block IDs = %v, want the nested collection_group_results", q.CollectionGroupResults.BlockIDs)
+		}
+		if len(q.CollectionGroupResults.AggregationResults) != 1 || len(q.Results["results:status:Done"].BlockIDs) != 1 {
+			t.Fatalf("query = %+v, want the legacy aggregation to fill the empty field and grouped results kept", q)
+		}
+	}
+	var legacy collectionQuery
+	if err := legacy.UnmarshalJSON([]byte(`{"blockIds":["legacy"]}`)); err != nil || len(legacy.CollectionGroupResults.BlockIDs) != 1 {
+		t.Fatalf("legacy-only query = %+v (%v), want its blockIds", legacy, err)
+	}
+}
