@@ -477,9 +477,24 @@ the complete code history.
 - Give to-do checkboxes an accessible name: the checkbox references its text
   through `aria-labelledby`, and an empty to-do uses the localized
   `notion.todo` label.
+- Add `notionapi.Client.LoadReferencedRecords`, which loads the collection,
+  view, cover, and user records a record map lacks. `ingest.FetchSnapshot`
+  calls it after collection repair, so repaired rows also show user names and
+  page-content covers.
+- Resolve record IDs through a per-table index. A large page no longer rescans
+  every block for each missing ID (seconds of CPU on pages with thousands of
+  blocks).
+- Treat zero `ingest.RequestLimits` fields as defaults: `MaxBlocks` 0 selects
+  5000 and `TimeoutMS` 0 selects 60 seconds, instead of failing almost every
+  fetch. `MaxAssets` 0 still returns no assets.
+- Compile each formula `replace`/`replaceAll` pattern once instead of once per
+  row.
+- Pin the development toolchain to Go 1.27.2 for its `net/http` security
+  fixes.
 - Invalidate older disk-rendered HTML by advancing the render-cache version.
 
-**Upgrade notes:** No public signatures changed. `FetchMissingBlocks` and
+**Upgrade notes:** Existing signatures are unchanged; `LoadReferencedRecords`
+is new. `FetchMissingBlocks` and
 `FetchCollections` now also load the referenced collection, view, user, and
 cover records; `ThrowOnCollectionErrors` decides whether a failure there aborts
 `GetPage`. Requests to `syncRecordValuesMain` increase only for pages that need
