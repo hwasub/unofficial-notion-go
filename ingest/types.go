@@ -110,12 +110,13 @@ type AssetSnapshot struct {
 // are removed (see Scrub), and collection queries are repaired in place. It is
 // the canonical record map carried inside a PageSnapshot.
 type NormalizedRecordMap struct {
-	Block            map[string]map[string]any `json:"block"`             // blocks keyed by normalized ID
-	Collection       map[string]map[string]any `json:"collection"`        // collections keyed by normalized ID
-	CollectionView   map[string]map[string]any `json:"collection_view"`   // collection views keyed by normalized ID
-	CollectionQuery  any                       `json:"collection_query"`  // repaired query results, keyed by collection then view ID
-	Automation       map[string]map[string]any `json:"automation"`        // automations keyed by normalized ID
-	AutomationAction map[string]map[string]any `json:"automation_action"` // automation actions keyed by normalized ID
-	CustomEmojis     map[string]string         `json:"custom_emojis"`     // custom emoji URLs keyed by emoji ID
-	SignedURLs       map[string]string         `json:"signed_urls"`       // signed asset URLs keyed by block or source key
+	Block            map[string]map[string]any `json:"block"`                 // blocks keyed by normalized ID
+	Collection       map[string]map[string]any `json:"collection"`            // collections keyed by normalized ID
+	CollectionView   map[string]map[string]any `json:"collection_view"`       // collection views keyed by normalized ID
+	CollectionQuery  any                       `json:"collection_query"`      // repaired query results, keyed by collection then view ID
+	Automation       map[string]map[string]any `json:"automation"`            // automations keyed by normalized ID
+	AutomationAction map[string]map[string]any `json:"automation_action"`     // automation actions keyed by normalized ID
+	CustomEmojis     map[string]string         `json:"custom_emojis"`         // custom emoji URLs keyed by emoji ID
+	NotionUser       map[string]map[string]any `json:"notion_user,omitempty"` // referenced users reduced to id and display name
+	SignedURLs       map[string]string         `json:"signed_urls"`           // signed asset URLs keyed by block or source key
 }

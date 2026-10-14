@@ -46,6 +46,7 @@ func NormalizeRecordMap(recordMap any) NormalizedRecordMap {
 		Automation:       normalizeAutomationMap(source["automation"]),
 		AutomationAction: normalizeAutomationActionMap(source["automation_action"]),
 		CustomEmojis:     normalizeCustomEmojis(source["custom_emojis"]),
+		NotionUser:       normalizeNotionUsers(source["notion_user"]),
 		SignedURLs:       normalizeSignedURLs(source["signed_urls"]),
 	}
 }
@@ -107,6 +108,30 @@ func normalizeMap(value any) map[string]map[string]any {
 		if notionrecordmap.StringValue(scrubbed["id"]) != "" {
 			out[normalizedID] = scrubbed
 		}
+	}
+	return out
+}
+
+// normalizeNotionUsers keeps only the ID and display name of each referenced
+// user. Upstream user records also carry the email address, profile photo, and
+// account state, none of which a rendered page needs or may publish.
+func normalizeNotionUsers(value any) map[string]map[string]any {
+	source := notionrecordmap.AsMap(value)
+	if len(source) == 0 {
+		return nil
+	}
+	out := map[string]map[string]any{}
+	for id, entry := range source {
+		user := notionrecordmap.AsMap(notionrecordmap.Unbox(entry))
+		normalizedID := notionid.NormalizeBlockID(firstValue(user["id"], id))
+		name := strings.TrimSpace(notionrecordmap.StringValue(user["name"]))
+		if normalizedID == "" || name == "" {
+			continue
+		}
+		out[normalizedID] = map[string]any{"id": normalizedID, "name": name}
+	}
+	if len(out) == 0 {
+		return nil
 	}
 	return out
 }

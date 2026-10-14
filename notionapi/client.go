@@ -142,12 +142,12 @@ func WithMaxResponseBytes(value int64) Option {
 // the boolean fields as opt-in steps.
 type PageOptions struct {
 	Concurrency             int  // maximum concurrent upstream requests (defaults to 3)
-	FetchMissingBlocks      bool // page through loadPageChunk until every content block is present
-	FetchCollections        bool // resolve collection (database) data for embedded collection views
+	FetchMissingBlocks      bool // load every content block, plus the collection, view, and user records they refer to
+	FetchCollections        bool // resolve collection (database) data, including page-content card covers
 	SignFileURLs            bool // resolve signed download URLs for file-bearing blocks
 	ChunkLimit              int  // blocks requested per loadPageChunk call (defaults to 100)
 	ChunkNumber             int  // starting chunk index for the initial loadPageChunk call
-	ThrowOnCollectionErrors bool // return on the first collection error instead of skipping it
+	ThrowOnCollectionErrors bool // return on the first collection or referenced-record error instead of skipping it
 	CollectionReducerLimit  int  // maximum rows requested per collection reducer (defaults to 999)
 	FetchRelationPages      bool // reserved: fetch pages referenced by relation properties
 	MaxBlocks               int  // optional maximum block records allowed while assembling the page
@@ -326,6 +326,18 @@ func (c *Client) GetPage(ctx context.Context, pageID string, opts PageOptions) (
 		return nil, pageNotFoundError(rootPageID)
 	}
 
+	syncReferences := opts.FetchMissingBlocks || opts.FetchCollections
+	if syncReferences {
+		if err := c.syncCollectionRecords(ctx, recordMap, contentBlockIDs, opts.ChunkLimit); err != nil {
+			if ctxErr := ctx.Err(); ctxErr != nil {
+				return nil, ctxErr
+			}
+			if opts.ThrowOnCollectionErrors {
+				return nil, err
+			}
+		}
+	}
+
 	if opts.FetchCollections {
 		instances := collectionInstances(recordMap, contentBlockIDs)
 		results := c.fetchCollections(ctx, recordMap, instances, opts)
@@ -351,6 +363,25 @@ func (c *Client) GetPage(ctx context.Context, pageID string, opts PageOptions) (
 					collectionQuery[result.Instance.CollectionID] = byCollection
 				}
 				byCollection[result.Instance.ViewID] = reducerResults
+			}
+		}
+		if err := c.syncPageContentCovers(ctx, recordMap, opts.ChunkLimit, opts.MaxBlocks); err != nil {
+			if ctxErr := ctx.Err(); ctxErr != nil {
+				return nil, ctxErr
+			}
+			if opts.ThrowOnCollectionErrors {
+				return nil, err
+			}
+		}
+	}
+
+	if syncReferences {
+		if err := c.syncReferencedUsers(ctx, recordMap, opts.ChunkLimit); err != nil {
+			if ctxErr := ctx.Err(); ctxErr != nil {
+				return nil, ctxErr
+			}
+			if opts.ThrowOnCollectionErrors {
+				return nil, err
 			}
 		}
 	}

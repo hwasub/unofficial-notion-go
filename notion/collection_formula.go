@@ -24,7 +24,7 @@ func renderCollectionComputedProperty(value any, schema collectionProperty, rm r
 	case "checkbox", "boolean":
 		return renderCollectionCheckbox(plainText(value))
 	case "person", "people", "created_by", "last_edited_by":
-		return renderCollectionPeople(value)
+		return renderCollectionPeople(value, rm, input)
 	case "relation":
 		return renderCollectionRelation(value, rm, input)
 	case "file", "files":
@@ -124,7 +124,7 @@ func renderCollectionComputedSingleValue(value any, resultType string, schema co
 		}
 		return renderCollectionCheckbox(computedPlainText(value))
 	case "person", "people", "created_by", "last_edited_by":
-		return renderCollectionPeople(value)
+		return renderCollectionPeople(value, rm, input)
 	case "relation":
 		return renderCollectionRelation(value, rm, input)
 	case "file", "files":

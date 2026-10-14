@@ -47,6 +47,30 @@ func TestNormalizeRecordMapScrubsPrivateMetadata(t *testing.T) {
 	}
 }
 
+func TestNormalizeRecordMapKeepsOnlyUserNames(t *testing.T) {
+	userID := "3a828f9b-5a82-4ecc-9fa9-a2c27700797c"
+	normalized := NormalizeRecordMap(map[string]any{
+		"notion_user": map[string]any{
+			"3a828f9b5a824ecc9fa9a2c27700797c": map[string]any{"value": map[string]any{"value": map[string]any{
+				"id":                   userID,
+				"name":                 "  Mina Park  ",
+				"email":                "mina@example.com",
+				"profile_photo":        "https://s3-us-west-2.amazonaws.com/public.notion-static.com/photo.png",
+				"onboarding_completed": true,
+				"version":              12,
+			}, "role": "reader"}},
+			"44444444-4444-4444-4444-444444444444": map[string]any{"value": map[string]any{"id": "44444444-4444-4444-4444-444444444444", "email": "nameless@example.com"}},
+		},
+	})
+	want := map[string]map[string]any{userID: {"id": userID, "name": "Mina Park"}}
+	if !reflect.DeepEqual(normalized.NotionUser, want) {
+		t.Fatalf("notion_user = %#v, want %#v", normalized.NotionUser, want)
+	}
+	if empty := NormalizeRecordMap(map[string]any{}); empty.NotionUser != nil {
+		t.Fatalf("notion_user without users = %#v, want nil so the wire field is omitted", empty.NotionUser)
+	}
+}
+
 func TestNormalizeRecordMapKeepsOnlySafeAutomationData(t *testing.T) {
 	automationID := "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
 	actionID := "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"
