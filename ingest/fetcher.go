@@ -49,7 +49,7 @@ type FetchOptions struct {
 // signing is best-effort and reported via Snapshot.Errors rather than failing
 // the call. Validation and upstream failures are returned as an *HTTPError.
 func FetchSnapshot(ctx context.Context, request FetchRequest, limits RequestLimits, opts FetchOptions) (*Snapshot, error) {
-	rootPageID := notionid.ParsePageID(firstNonEmpty(request.PageID, request.URL))
+	rootPageID := notionid.ParsePageID(notionrecordmap.FirstNonEmpty(request.PageID, request.URL))
 	if rootPageID == "" {
 		return nil, &HTTPError{StatusCode: 400, Message: "valid Notion page_id or URL is required"}
 	}

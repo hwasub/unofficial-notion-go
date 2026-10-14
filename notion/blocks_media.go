@@ -23,7 +23,7 @@ func renderFilePlaceholder(out *strings.Builder, label string) {
 }
 
 func renderPDFEmbed(out *strings.Builder, src string, label string, input RenderInput) {
-	iframeTitle := firstNonEmpty(strings.TrimSpace(pdfFilename(src)), input.t("notion.pdf", "PDF document"))
+	iframeTitle := firstNonBlank(strings.TrimSpace(pdfFilename(src)), input.t("notion.pdf", "PDF document"))
 	out.WriteString(`<figure class="notion-embed notion-embed--pdf"><iframe`)
 	out.WriteString(attr("title", iframeTitle))
 	out.WriteString(attr("src", src))
@@ -65,9 +65,9 @@ func renderExternalLinkBlock(out *strings.Builder, rm recordMap, blk block, text
 	if externalTitle != "" {
 		externalTitle = html.EscapeString(externalTitle)
 	}
-	label := firstText(firstNonEmpty(text, externalTitle), href)
+	label := firstText(firstNonBlank(text, externalTitle), href)
 	description := richText(blk.Properties["description"])
-	iconURL := firstNonEmpty(bookmarkVisualURL(input, rm, blk, "bookmark_icon", "icon"), externalObjectIconURL(blk))
+	iconURL := firstNonBlank(bookmarkVisualURL(input, rm, blk, "bookmark_icon", "icon"), externalObjectIconURL(blk))
 	coverURL := bookmarkVisualURL(input, rm, blk, "bookmark_cover", "cover")
 	out.WriteString(`<figure class="notion-bookmark`)
 	if blockType := sanitizeClassToken(blk.Type); blockType != "" {
@@ -119,7 +119,7 @@ func renderDriveCard(out *strings.Builder, rm recordMap, blk block, text string,
 	if href == "" {
 		return false
 	}
-	title := firstText(firstNonEmpty(text, html.EscapeString(stringValue(props["title"]))), "Google Drive document")
+	title := firstText(firstNonBlank(text, html.EscapeString(stringValue(props["title"]))), "Google Drive document")
 	thumbnail := driveVisualURL(input, rm, blk, props, "thumbnail", "drive-thumbnail")
 	icon := driveVisualURL(input, rm, blk, props, "icon", "drive-icon")
 	domain := linkHostLabel(href)
@@ -162,7 +162,7 @@ func renderExternalObjectBlock(out *strings.Builder, rm recordMap, blk block, te
 	}
 	title := externalObjectTitle(blk)
 	provider := externalObjectProvider(blk, href)
-	titleHTML := firstText(firstNonEmpty(text, html.EscapeString(title)), provider.DefaultTitle)
+	titleHTML := firstText(firstNonBlank(text, html.EscapeString(title)), provider.DefaultTitle)
 	owner := externalObjectOwner(blk)
 	updated := externalObjectUpdatedAt(blk)
 	iconURL := externalObjectVisualURL(input, rm, blk)
@@ -239,7 +239,7 @@ func renderEmbeddedOrExternalLinkBlock(out *strings.Builder, rm recordMap, blk b
 			out.WriteString(`" style="`)
 			out.WriteString(style)
 		}
-		iframeTitle := firstNonEmpty(linkHostLabel(href), input.t("notion.embed", "Embedded content"))
+		iframeTitle := firstNonBlank(linkHostLabel(href), input.t("notion.embed", "Embedded content"))
 		out.WriteString(`"><iframe`)
 		out.WriteString(attr("title", iframeTitle))
 		out.WriteString(attr("src", embed))

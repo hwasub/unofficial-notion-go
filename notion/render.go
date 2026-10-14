@@ -255,11 +255,11 @@ func (p *collectionProperty) UnmarshalJSON(data []byte) error {
 	}
 	p.Name = stringValue(raw["name"])
 	p.Type = stringValue(raw["type"])
-	p.NumberFormat = firstNonEmpty(stringValue(raw["number_format"]), stringValue(raw["format"]))
-	p.ResultType = firstNonEmpty(stringValue(raw["result_type"]), stringValue(raw["value_type"]))
+	p.NumberFormat = firstNonBlank(stringValue(raw["number_format"]), stringValue(raw["format"]))
+	p.ResultType = firstNonBlank(stringValue(raw["result_type"]), stringValue(raw["value_type"]))
 	p.Prefix = stringValue(raw["prefix"])
 	if child, ok := raw["unique_id"].(map[string]any); ok {
-		p.Prefix = firstNonEmpty(p.Prefix, stringValue(child["prefix"]))
+		p.Prefix = firstNonBlank(p.Prefix, stringValue(child["prefix"]))
 	}
 	p.OptionColors = collectionOptionColors(raw["options"])
 	if options, ok := raw["options"].([]any); ok {
@@ -274,12 +274,12 @@ func (p *collectionProperty) UnmarshalJSON(data []byte) error {
 	}
 	if child, ok := raw["formula"].(map[string]any); ok {
 		p.Formula = child
-		p.ResultType = firstNonEmpty(p.ResultType, stringValue(child["result_type"]), stringValue(child["value_type"]), stringValue(child["type"]))
-		p.NumberFormat = firstNonEmpty(p.NumberFormat, stringValue(child["number_format"]), stringValue(child["format"]))
+		p.ResultType = firstNonBlank(p.ResultType, stringValue(child["result_type"]), stringValue(child["value_type"]), stringValue(child["type"]))
+		p.NumberFormat = firstNonBlank(p.NumberFormat, stringValue(child["number_format"]), stringValue(child["format"]))
 	}
 	if child, ok := raw["rollup"].(map[string]any); ok {
-		p.ResultType = firstNonEmpty(p.ResultType, stringValue(child["type"]), stringValue(child["result_type"]), stringValue(child["value_type"]))
-		p.NumberFormat = firstNonEmpty(p.NumberFormat, stringValue(child["number_format"]), stringValue(child["format"]))
+		p.ResultType = firstNonBlank(p.ResultType, stringValue(child["type"]), stringValue(child["result_type"]), stringValue(child["value_type"]))
+		p.NumberFormat = firstNonBlank(p.NumberFormat, stringValue(child["number_format"]), stringValue(child["format"]))
 	}
 	return nil
 }
@@ -881,7 +881,7 @@ func renderVideoBlock(out *strings.Builder, rm recordMap, blk block, input Rende
 		// file label) — figcaption alone does not name the video, mirroring
 		// how images always carry alt text. attr escapes the plain-text value.
 		caption := strings.TrimSpace(plainText(blk.Properties["caption"]))
-		out.WriteString(attr("aria-label", firstNonEmpty(caption, fileLabel(source))))
+		out.WriteString(attr("aria-label", firstNonBlank(caption, fileLabel(source))))
 		out.WriteString(`></video>`)
 		renderCaptionOrLabel(out, rm, blk, input, firstText(text, fileLabel(source)))
 		out.WriteString(`</figure>`)
@@ -899,7 +899,7 @@ func renderAudioBlock(out *strings.Builder, rm recordMap, blk block, input Rende
 		out.WriteString(`<audio controls preload="metadata"`)
 		out.WriteString(attr("src", src))
 		caption := strings.TrimSpace(plainText(blk.Properties["caption"]))
-		out.WriteString(attr("aria-label", firstNonEmpty(caption, fileLabel(source))))
+		out.WriteString(attr("aria-label", firstNonBlank(caption, fileLabel(source))))
 		out.WriteString(`></audio>`)
 		renderCaptionOrLabel(out, rm, blk, input, firstText(text, fileLabel(source)))
 		out.WriteString(`</figure>`)

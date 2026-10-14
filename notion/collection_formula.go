@@ -235,7 +235,7 @@ func evalCollectionFormulaNode(node any, ctx formulaEvalContext) (any, bool) {
 		}
 	case "constant":
 		value := formulaRawString(data["value"])
-		switch strings.ToLower(firstNonEmpty(stringValue(data["value_type"]), stringValue(data["result_type"]))) {
+		switch strings.ToLower(firstNonBlank(stringValue(data["value_type"]), stringValue(data["result_type"]))) {
 		case "number":
 			number, err := strconv.ParseFloat(value, 64)
 			return number, err == nil
@@ -270,7 +270,7 @@ func evalCollectionFormulaProperty(data map[string]any, ctx formulaEvalContext) 
 	}
 	value := ctx.row.Properties[propertyID]
 	schema := ctx.coll.Schema[propertyID]
-	resultType := strings.ToLower(firstNonEmpty(stringValue(data["result_type"]), schema.ResultType, schema.Type))
+	resultType := strings.ToLower(firstNonBlank(stringValue(data["result_type"]), schema.ResultType, schema.Type))
 	if collectionPropertyValueEmpty(value) {
 		switch schema.Type {
 		case "created_time":
@@ -934,7 +934,7 @@ func computedPlainText(value any) string {
 				return text
 			}
 		}
-		if date := firstNonEmpty(stringValue(typed["start_date"]), stringValue(typed["start"])); date != "" {
+		if date := firstNonBlank(stringValue(typed["start_date"]), stringValue(typed["start"])); date != "" {
 			return date
 		}
 		if payload, _, ok := computedValuePayload(typed); ok {

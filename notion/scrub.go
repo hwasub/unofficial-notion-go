@@ -3,9 +3,9 @@ package notion
 import (
 	"encoding/json"
 	"errors"
-	"strings"
 
 	"github.com/hwasub/unofficial-notion-go/internal/notionasset"
+	"github.com/hwasub/unofficial-notion-go/internal/notionrecordmap"
 )
 
 // ScrubSnapshotForStorage returns a copy of snapshot safe to persist: it
@@ -29,7 +29,7 @@ func ScrubSnapshotForStorage(snapshot *Snapshot) (*Snapshot, error) {
 	out.Assets = make([]AssetSnapshot, len(snapshot.Assets))
 	for i, asset := range snapshot.Assets {
 		clean := asset
-		clean.BlockID = normalizeAssetKey(clean.BlockID)
+		clean.BlockID = notionrecordmap.NormalizeAssetKey(clean.BlockID)
 		clean.PageID = NormalizeID(clean.PageID)
 		clean.SignedURL = ""
 		clean.Source = notionasset.ForStorage(clean.Source)
@@ -53,19 +53,6 @@ func scrubRecordMapSignedURLs(recordMap json.RawMessage) (json.RawMessage, error
 		return nil, err
 	}
 	return json.Marshal(clean)
-}
-
-func normalizeAssetKey(key string) string {
-	key = strings.TrimSpace(key)
-	if key == "" {
-		return ""
-	}
-	base, suffix, ok := strings.Cut(key, ":")
-	base = NormalizeID(base)
-	if !ok {
-		return base
-	}
-	return base + ":" + suffix
 }
 
 func scrubAssetValues(value any, depth int) (any, error) {

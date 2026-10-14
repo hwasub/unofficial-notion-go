@@ -4,6 +4,7 @@ import (
 	"net/url"
 	"path"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/hwasub/unofficial-notion-go/internal/notionasset"
@@ -78,8 +79,8 @@ func CollectAssets(recordMap NormalizedRecordMap, pageID string) []AssetSnapshot
 				PageID:    notionid.NormalizeBlockID(pageID),
 				Type:      notionrecordmap.StringValue(block["type"]),
 				Source:    asset.Source,
-				SignedURL: firstNonEmpty(asset.SignedURL, asset.Source),
-				Filename:  filenameFromURL(firstNonEmpty(asset.SignedURL, asset.Source)),
+				SignedURL: notionrecordmap.FirstNonEmpty(asset.SignedURL, asset.Source),
+				Filename:  filenameFromURL(notionrecordmap.FirstNonEmpty(asset.SignedURL, asset.Source)),
 			})
 		}
 	}
@@ -106,7 +107,7 @@ func CollectionQueryBlockIDs(recordMap NormalizedRecordMap, pageID string) []str
 		if blockType != "collection_view" && blockType != "collection_view_page" {
 			continue
 		}
-		collectionID := firstNonEmpty(
+		collectionID := notionrecordmap.FirstNonEmpty(
 			notionid.NormalizeBlockID(block["collection_id"]),
 			notionid.NormalizeBlockID(collectionPointerID(block["format"])),
 		)
@@ -135,24 +136,10 @@ func CollectionQueryBlockIDs(recordMap NormalizedRecordMap, pageID string) []str
 
 func collectionQueryResultBlockIDs(query map[string]any) []string {
 	out := []string{}
-	add := func(value any) {
-		groupResults := notionrecordmap.AsMap(value)
-		for _, rawID := range notionrecordmap.AsSlice(groupResults["blockIds"]) {
-			if id := notionid.NormalizeBlockID(rawID); id != "" {
-				out = append(out, id)
-			}
+	for _, rawID := range notionrecordmap.ReducerRowIDs(query) {
+		if id := notionid.NormalizeBlockID(rawID); id != "" {
+			out = append(out, id)
 		}
-	}
-	add(query["collection_group_results"])
-	keys := make([]string, 0, len(query))
-	for key := range query {
-		if strings.HasPrefix(key, "results:") {
-			keys = append(keys, key)
-		}
-	}
-	sort.Strings(keys)
-	for _, key := range keys {
-		add(query[key])
 	}
 	return out
 }
@@ -175,7 +162,7 @@ func blockAssets(recordMap NormalizedRecordMap, block map[string]any) []blockAss
 			assets = append(assets, blockAsset{
 				BlockID:   notionrecordmap.StringValue(block["id"]) + ":icon",
 				Source:    icon,
-				SignedURL: firstNonEmpty(notionasset.DownloadURL(signedURLForBlockRole(recordMap, block, "icon")), notionImageProxyURL(block, icon)),
+				SignedURL: notionrecordmap.FirstNonEmpty(notionasset.DownloadURL(signedURLForBlockRole(recordMap, block, "icon")), notionImageProxyURL(block, icon)),
 			})
 		}
 		return assets
@@ -193,7 +180,7 @@ func blockAssets(recordMap NormalizedRecordMap, block map[string]any) []blockAss
 		return propertyAssets
 	}
 	properties := notionrecordmap.AsMap(block["properties"])
-	source := notionHostedAssetSourceValue(firstPropertyText(properties["source"]))
+	source := notionHostedAssetSourceValue(notionrecordmap.FirstPropertyText(properties["source"]))
 	signedURL := notionHostedAssetSourceValue(signedURLForBlock(recordMap, block))
 	if source == "" && signedURL == "" {
 		return propertyAssets
@@ -217,7 +204,7 @@ func roleVisualAssets(recordMap NormalizedRecordMap, block map[string]any, roles
 		assets = append(assets, blockAsset{
 			BlockID: notionrecordmap.StringValue(block["id"]) + ":" + role.Role,
 			Source:  source,
-			SignedURL: firstNonEmpty(
+			SignedURL: notionrecordmap.FirstNonEmpty(
 				notionHostedAssetSourceValue(signedURLForBlockRole(recordMap, block, role.Role)),
 				notionHostedAssetSourceValue(signedURLForSource(recordMap, source)),
 				notionImageProxyURL(block, source),
@@ -268,7 +255,7 @@ func propertyFileAssets(recordMap NormalizedRecordMap, block map[string]any) []b
 	for _, property := range keys {
 		for index, source := range richTextAssetSources(properties[property]) {
 			assets = append(assets, blockAsset{
-				BlockID:   notionrecordmap.StringValue(block["id"]) + ":" + property + ":" + strconvItoa(index),
+				BlockID:   notionrecordmap.StringValue(block["id"]) + ":" + property + ":" + strconv.Itoa(index),
 				Source:    source,
 				SignedURL: notionHostedAssetSourceValue(signedURLForSource(recordMap, source)),
 			})
@@ -337,14 +324,14 @@ func customEmojiAssets(recordMap NormalizedRecordMap, pageID string) []AssetSnap
 		if source == "" {
 			continue
 		}
-		signedURL := firstNonEmpty(notionHostedAssetSourceValue(signedURLForSource(recordMap, source)), source)
+		signedURL := notionrecordmap.FirstNonEmpty(notionHostedAssetSourceValue(signedURLForSource(recordMap, source)), source)
 		assets = append(assets, AssetSnapshot{
 			BlockID:   "custom_emoji:" + id,
 			PageID:    notionid.NormalizeBlockID(pageID),
 			Type:      "custom_emoji",
 			Source:    source,
 			SignedURL: signedURL,
-			Filename:  filenameFromURL(firstNonEmpty(signedURL, source)),
+			Filename:  filenameFromURL(notionrecordmap.FirstNonEmpty(signedURL, source)),
 		})
 	}
 	return assets
@@ -416,37 +403,4 @@ func decodeURLComponent(value string) string {
 		return value
 	}
 	return decoded
-}
-
-func firstNonEmpty(values ...string) string {
-	for _, value := range values {
-		if value != "" {
-			return value
-		}
-	}
-	return ""
-}
-
-func firstPropertyText(value any) string {
-	parts := notionrecordmap.AsSlice(value)
-	if len(parts) == 0 {
-		return ""
-	}
-	first := notionrecordmap.AsSlice(parts[0])
-	if len(first) == 0 {
-		return ""
-	}
-	return notionrecordmap.StringValue(first[0])
-}
-
-func strconvItoa(value int) string {
-	if value == 0 {
-		return "0"
-	}
-	digits := []byte{}
-	for value > 0 {
-		digits = append([]byte{byte('0' + value%10)}, digits...)
-		value /= 10
-	}
-	return string(digits)
 }

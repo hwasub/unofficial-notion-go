@@ -92,7 +92,7 @@ func repairCollectionQueries(ctx context.Context, client PageClient, recordMap m
 	if blocks == nil {
 		return report, nil
 	}
-	collectionQueries := ensureRecordMap(recordMap, "collection_query")
+	collectionQueries := notionrecordmap.EnsureMap(recordMap, "collection_query")
 	// Each (collection, view) pair is decided at most once per call: a pair is
 	// marked processed when its repair succeeds, fails (no retry storms), or
 	// turns out not to be needed.
@@ -116,8 +116,8 @@ func repairCollectionQueries(ctx context.Context, client PageClient, recordMap m
 			if blockType != "collection_view" && blockType != "collection_view_page" {
 				continue
 			}
-			collectionID := firstNonEmpty(notionrecordmap.StringValue(block["collection_id"]), collectionPointerID(block["format"]))
-			viewIDs := dedupeStrings(arrayStrings(block["view_ids"]))
+			collectionID := notionrecordmap.FirstNonEmpty(notionrecordmap.StringValue(block["collection_id"]), collectionPointerID(block["format"]))
+			viewIDs := notionrecordmap.DedupeStrings(arrayStrings(block["view_ids"]))
 			if collectionID == "" || len(viewIDs) == 0 {
 				continue
 			}
@@ -156,7 +156,7 @@ func repairCollectionQueries(ctx context.Context, client PageClient, recordMap m
 				processed[pairKey] = struct{}{}
 				collectionData, err := client.GetCollectionData(ctx, collectionID, viewID, collectionView, notionapi.CollectionOptions{
 					Limit: collectionReducerLimit,
-					SpaceID: firstNonEmpty(
+					SpaceID: notionrecordmap.FirstNonEmpty(
 						notionrecordmap.StringValue(block["space_id"]),
 						collectionPointerSpaceID(block["format"]),
 						collectionPointerSpaceID(collectionView["format"]),
@@ -181,11 +181,11 @@ func repairCollectionQueries(ctx context.Context, client PageClient, recordMap m
 				if err := rejectMergedRecordMapBlockLimit(recordMap, sourceRecordMap, maxBlocks); err != nil {
 					return report, err
 				}
-				mergeRawRecordMap(recordMap, sourceRecordMap)
+				notionrecordmap.MergeRecordMap(recordMap, sourceRecordMap)
 				reducerResults := notionrecordmap.AsMap(notionrecordmap.AsMap(collectionData["result"])["reducerResults"])
 				if reducerResults == nil {
 					if raw := notionrecordmap.AsMap(collectionData["result"])["reducerResults"]; raw != nil {
-						byCollection := existingOrNew(collectionQueries, collectionID)
+						byCollection := notionrecordmap.EnsureMap(collectionQueries, collectionID)
 						// Never clobber an existing (possibly usable) query with
 						// a value we could not interpret as a map.
 						if byCollection[viewID] == nil {
@@ -194,7 +194,7 @@ func repairCollectionQueries(ctx context.Context, client PageClient, recordMap m
 					}
 					continue
 				}
-				byCollection := existingOrNew(collectionQueries, collectionID)
+				byCollection := notionrecordmap.EnsureMap(collectionQueries, collectionID)
 				previousQuery := notionrecordmap.AsMap(byCollection[viewID])
 				if previousQuery == nil {
 					previousQuery = map[string]any{}
@@ -222,32 +222,12 @@ func repairCollectionQueries(ctx context.Context, client PageClient, recordMap m
 	return report, nil
 }
 
-func dedupeStrings(values []string) []string {
-	seen := make(map[string]struct{}, len(values))
-	out := make([]string, 0, len(values))
-	for _, value := range values {
-		if _, ok := seen[value]; ok {
-			continue
-		}
-		seen[value] = struct{}{}
-		out = append(out, value)
-	}
-	return out
-}
-
 func rejectMergedRecordMapBlockLimit(target map[string]any, source map[string]any, maxBlocks int) error {
 	if maxBlocks <= 0 || source == nil {
 		return nil
 	}
-	targetBlocks := notionrecordmap.AsMap(target["block"])
-	count := len(targetBlocks)
-	for key := range notionrecordmap.AsMap(source["block"]) {
-		if targetBlocks == nil || targetBlocks[key] == nil {
-			count++
-		}
-		if count > maxBlocks {
-			return NewHTTPError("max block limit exceeded", http.StatusRequestEntityTooLarge, ErrorCodeMaxBlocksExceeded)
-		}
+	if notionrecordmap.MergedCountExceeds(notionrecordmap.AsMap(target["block"]), notionrecordmap.AsMap(source["block"]), maxBlocks) {
+		return NewHTTPError("max block limit exceeded", http.StatusRequestEntityTooLarge, ErrorCodeMaxBlocksExceeded)
 	}
 	return nil
 }
@@ -361,32 +341,6 @@ func arrayStrings(value any) []string {
 	return out
 }
 
-func ensureRecordMap(recordMap map[string]any, key string) map[string]any {
-	current := notionrecordmap.AsMap(recordMap[key])
-	if current != nil {
-		return current
-	}
-	current = map[string]any{}
-	recordMap[key] = current
-	return current
-}
-
-func mergeRawRecordMap(target map[string]any, source map[string]any) {
-	if source == nil {
-		return
-	}
-	for _, key := range []string{"block", "collection", "collection_view", "notion_user"} {
-		sourceMap := notionrecordmap.AsMap(source[key])
-		if sourceMap == nil {
-			continue
-		}
-		targetMap := ensureRecordMap(target, key)
-		for id, value := range sourceMap {
-			targetMap[id] = value
-		}
-	}
-}
-
 func collectionPointerID(value any) string {
 	pointer := collectionPointer(value)
 	if pointer == nil {
@@ -400,7 +354,7 @@ func collectionPointerSpaceID(value any) string {
 	if pointer == nil {
 		return ""
 	}
-	return firstNonEmpty(notionrecordmap.StringValue(pointer["spaceId"]), notionrecordmap.StringValue(pointer["space_id"]))
+	return notionrecordmap.FirstNonEmpty(notionrecordmap.StringValue(pointer["spaceId"]), notionrecordmap.StringValue(pointer["space_id"]))
 }
 
 func collectionPointer(value any) map[string]any {
@@ -425,13 +379,4 @@ func recordMapRootPageID(recordMap map[string]any) string {
 		}
 	}
 	return ""
-}
-
-func existingOrNew(parent map[string]any, key string) map[string]any {
-	value := notionrecordmap.AsMap(parent[key])
-	if value == nil {
-		value = map[string]any{}
-		parent[key] = value
-	}
-	return value
 }

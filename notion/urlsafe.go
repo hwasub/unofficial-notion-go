@@ -34,7 +34,7 @@ func assetURL(input RenderInput, blockID string, role string) string {
 }
 
 func assetSourceURL(input RenderInput, blockID string, source string) string {
-	return firstNonEmpty(assetAliasURL(input, blockID), assetAliasURL(input, source))
+	return firstNonBlank(assetAliasURL(input, blockID), assetAliasURL(input, source))
 }
 
 func resolvedAssetURL(input RenderInput, rm recordMap, blockID string, role string, source string) string {

@@ -316,7 +316,7 @@ func googleMapsEmbedURL(parsed *url.URL, segments []string, raw string) string {
 	if (host == "www.google.com" || host == "google.com") && strings.HasPrefix(cleanPath, "maps/embed") {
 		return raw
 	}
-	query := strings.TrimSpace(firstNonEmpty(parsed.Query().Get("q"), parsed.Query().Get("query")))
+	query := strings.TrimSpace(firstNonBlank(parsed.Query().Get("q"), parsed.Query().Get("query")))
 	if query == "" && len(segments) >= 3 && segments[0] == "maps" && (segments[1] == "place" || segments[1] == "search") {
 		query = segments[2]
 	}

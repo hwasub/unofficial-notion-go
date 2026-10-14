@@ -645,7 +645,7 @@ type referencedRecordClient struct {
 
 func (c *referencedRecordClient) LoadReferencedRecords(_ context.Context, recordMap map[string]any, _ notionapi.PageOptions) error {
 	c.loadCalls = append(c.loadCalls, recordMap)
-	users := ensureRecordMap(recordMap, "notion_user")
+	users := notionrecordmap.EnsureMap(recordMap, "notion_user")
 	users["eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee"] = boxed(map[string]any{"id": "eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee", "name": "Row owner", "email": "owner@example.com"})
 	return nil
 }

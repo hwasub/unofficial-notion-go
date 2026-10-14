@@ -72,7 +72,7 @@ func DirectSubpageLinks(rawRecordMap json.RawMessage, pageID string) ([]SubpageL
 			return
 		}
 		seen[linkID] = struct{}{}
-		out = append(out, SubpageLink{PageID: linkID, Title: firstNonEmpty(title, "Page")})
+		out = append(out, SubpageLink{PageID: linkID, Title: firstNonBlank(title, "Page")})
 	}
 	walked := map[string]struct{}{}
 	var walk func([]string, int)
@@ -97,7 +97,7 @@ func DirectSubpageLinks(rawRecordMap json.RawMessage, pageID string) ([]SubpageL
 				if !ok || linkID == rootID {
 					continue
 				}
-				appendLink(linkID, firstNonEmpty(plainText(blk.Properties["title"]), plainText(rm.Block[linkID].Properties["title"])))
+				appendLink(linkID, firstNonBlank(plainText(blk.Properties["title"]), plainText(rm.Block[linkID].Properties["title"])))
 				continue
 			}
 			for _, candidate := range richTextSubpageLinkCandidates(blk.Properties) {
@@ -109,7 +109,7 @@ func DirectSubpageLinks(rawRecordMap json.RawMessage, pageID string) ([]SubpageL
 				if parentID != "" && parentID != rootID {
 					continue
 				}
-				appendLink(candidate.PageID, firstNonEmpty(plainText(target.Properties["title"]), candidate.Title))
+				appendLink(candidate.PageID, firstNonBlank(plainText(target.Properties["title"]), candidate.Title))
 			}
 			walk(blk.Content, depth+1)
 		}
@@ -180,7 +180,7 @@ func decorationSubpageLinkCandidates(decorations any, label string) []subpageLin
 			if len(item) > 1 {
 				href, mentionLabel := externalLinkMentionValue(item[1])
 				if pageID, ok := notionPageIDFromLink(href); ok {
-					out = append(out, subpageLinkCandidate{PageID: pageID, Title: firstNonEmpty(mentionRawTextLabel(label), mentionRawTextLabel(mentionLabel))})
+					out = append(out, subpageLinkCandidate{PageID: pageID, Title: firstNonBlank(mentionRawTextLabel(label), mentionRawTextLabel(mentionLabel))})
 				}
 			}
 		}

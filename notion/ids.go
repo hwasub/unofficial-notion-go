@@ -20,22 +20,6 @@ func pointerID(value any) string {
 	return NormalizeID(id)
 }
 
-func dedupeStrings(values []string) []string {
-	seen := map[string]struct{}{}
-	out := make([]string, 0, len(values))
-	for _, value := range values {
-		if value == "" {
-			continue
-		}
-		if _, ok := seen[value]; ok {
-			continue
-		}
-		seen[value] = struct{}{}
-		out = append(out, value)
-	}
-	return out
-}
-
 func todoChecked(blk block) bool {
 	if checked, ok := blk.Format["checked"].(bool); ok {
 		return checked
@@ -195,7 +179,8 @@ func firstNonNil(values ...any) any {
 	return nil
 }
 
-func firstNonEmpty(values ...string) string {
+// firstNonBlank returns the first value that is not empty or whitespace.
+func firstNonBlank(values ...string) string {
 	for _, value := range values {
 		if strings.TrimSpace(value) != "" {
 			return value

@@ -65,7 +65,7 @@ func notionBreadcrumbItems(rm recordMap, input RenderInput) []notionBreadcrumbIt
 		}
 		items = append(items, notionBreadcrumbItem{
 			PageID: id,
-			Title:  firstNonEmpty(plainText(page.Properties["title"]), "Page"),
+			Title:  firstNonBlank(plainText(page.Properties["title"]), "Page"),
 			Href:   notionPageHrefForInput(input, id),
 		})
 		id = NormalizeID(page.ParentID)
@@ -88,12 +88,12 @@ func renderLinkedPageBlock(out *strings.Builder, rm recordMap, blk block, input 
 			out.WriteString(attr("href", href))
 			out.WriteString(`>`)
 			renderLinkedPageIcon(out, rm, blk, pageID, input)
-			out.WriteString(firstNonEmpty(linkTitle, linkedPageTitle(rm, pageID), untitled))
+			out.WriteString(firstNonBlank(linkTitle, linkedPageTitle(rm, pageID), untitled))
 			out.WriteString(`</a></p>`)
 			return
 		}
 	}
-	title := firstNonEmpty(text, linkedPageTitle(rm, pageID), untitled)
+	title := firstNonBlank(text, linkedPageTitle(rm, pageID), untitled)
 	if title != "" {
 		out.WriteString(`<p class="notion-alias">`)
 		renderLinkedPageIcon(out, rm, blk, pageID, input)
