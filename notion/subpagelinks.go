@@ -111,6 +111,16 @@ func DirectSubpageLinks(rawRecordMap json.RawMessage, pageID string) ([]SubpageL
 				}
 				appendLink(candidate.PageID, firstNonBlank(plainText(target.Properties["title"]), candidate.Title))
 			}
+			if blk.Type == "tab" {
+				// Tabs render their content one level down; the tabs
+				// themselves are not a rendered level.
+				for _, tabID := range blk.Content {
+					if tab, ok := rm.Block[NormalizeID(tabID)]; ok {
+						walk(tab.Content, depth+1)
+					}
+				}
+				continue
+			}
 			walk(blk.Content, depth+1)
 		}
 	}

@@ -118,9 +118,9 @@ type recordMap struct {
 // bounds recursion depth but not fan-out: a hostile record map with cyclic or
 // repeated content references, or many blocks sharing large collection views,
 // could otherwise multiply a few megabytes of JSON into gigabytes of HTML.
-// Blocks and collection rows draw on separate budgets, and rendering stops as
-// soon as the output passes MaxOutputBytes instead of after the whole page is
-// built.
+// Blocks and collection rows draw on separate budgets, and rendering stops at
+// the next block or row once the output passes MaxOutputBytes instead of after
+// the whole page is built.
 type renderState struct {
 	blocks    int
 	rows      int
@@ -181,30 +181,46 @@ func (rm recordMap) spendRenderBudget() bool {
 	return true
 }
 
-// spendRowBudget is spendRenderBudget for one rendered collection row.
-func (rm recordMap) spendRowBudget() bool {
+// spendRows charges the rows a collection view block is about to process.
+// Grouping, date bucketing, and rendering all scale with them, so the charge
+// is taken before any of that work. It reports false, leaving the block
+// unrendered, once the row budget or the output cap is exhausted.
+func (rm recordMap) spendRows(n int) bool {
 	if rm.state == nil {
 		return true
 	}
-	if !rm.state.withinOutput() || rm.state.rows <= 0 {
+	if !rm.state.withinOutput() || rm.state.rows < n {
 		return false
 	}
-	rm.state.rows--
+	rm.state.rows -= n
 	return true
 }
 
+// withinOutput reports whether rendering may keep writing: false once the
+// output passes MaxOutputBytes. Row loops check it between rows.
+func (rm recordMap) withinOutput() bool {
+	return rm.state == nil || rm.state.withinOutput()
+}
+
+// queryRowCount is the number of row IDs a view's query lists, counting the
+// ungrouped and every grouped result.
+func queryRowCount(query collectionQuery) int {
+	rows := len(query.CollectionGroupResults.BlockIDs)
+	for _, results := range query.Results {
+		rows += len(results.BlockIDs)
+	}
+	return rows
+}
+
 // collectionRowRenderBudget sizes the row budget from the rows the collection
-// queries list. A legitimate page renders each listed row once per view that
-// lists it, so 8x plus slack is generous, while blocks that repeatedly embed
-// the same large views stop after a few copies.
+// queries list. A legitimate page renders each view's rows once, so 8x plus
+// slack is generous, while blocks that repeatedly embed the same large views
+// stop after a few copies.
 func collectionRowRenderBudget(rm recordMap) int {
 	rows := 0
 	for _, byView := range rm.CollectionQuery {
 		for _, query := range byView {
-			rows += len(query.CollectionGroupResults.BlockIDs)
-			for _, results := range query.Results {
-				rows += len(results.BlockIDs)
-			}
+			rows += queryRowCount(query)
 		}
 	}
 	return 8*rows + 1024
