@@ -18,6 +18,27 @@ const pageContentCoverBlocksPerRow = 32
 // collecting user references.
 const maxUserReferenceDepth = 32
 
+// LoadReferencedRecords loads the records a record map refers to but lacks:
+// the collection and view records of its collection blocks, the page-content
+// cover blocks of gallery and board cards, and the users named by mentions and
+// person properties. GetPage does this itself when FetchMissingBlocks or
+// FetchCollections is set; call it again after adding rows to a record map,
+// for example by querying more collection results. It considers every block
+// in the record map, sends no request when nothing is missing, and returns a
+// failure only for a cancelled context or under opts.ThrowOnCollectionErrors.
+func (c *Client) LoadReferencedRecords(ctx context.Context, recordMap map[string]any, opts PageOptions) error {
+	c = c.normalized()
+	blockIDs := notionrecordmap.MapKeys(notionrecordmap.AsMap(recordMap["block"]))
+	sort.Strings(blockIDs)
+	if err := supplementalError(ctx, c.syncCollectionRecords(ctx, recordMap, blockIDs, opts.ChunkLimit), opts); err != nil {
+		return err
+	}
+	if err := supplementalError(ctx, c.syncPageContentCovers(ctx, recordMap, opts.ChunkLimit, opts.MaxBlocks), opts); err != nil {
+		return err
+	}
+	return supplementalError(ctx, c.syncReferencedUsers(ctx, recordMap, opts.ChunkLimit), opts)
+}
+
 // syncRecords fetches records of one table through syncRecordValuesMain in
 // batches of batchSize and returns them keyed by ID, in the same boxed shape
 // the upstream uses for every record map table. Requests use the pointer form

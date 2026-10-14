@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/hwasub/unofficial-notion-go/internal/notionrecordmap"
 	"github.com/hwasub/unofficial-notion-go/notionapi"
 )
 
@@ -634,5 +635,61 @@ func cloneAny(value any) any {
 		return out
 	default:
 		return typed
+	}
+}
+
+type referencedRecordClient struct {
+	*fakePageClient
+	loadCalls []map[string]any
+}
+
+func (c *referencedRecordClient) LoadReferencedRecords(_ context.Context, recordMap map[string]any, _ notionapi.PageOptions) error {
+	c.loadCalls = append(c.loadCalls, recordMap)
+	users := ensureRecordMap(recordMap, "notion_user")
+	users["eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee"] = boxed(map[string]any{"id": "eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee", "name": "Row owner", "email": "owner@example.com"})
+	return nil
+}
+
+func TestFetchSnapshotLoadsRecordsReferencedByRepairedRows(t *testing.T) {
+	rootID := "1ad6e61c-f824-80c9-a6c4-d251043457d3"
+	collectionBlockID := "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
+	collectionID := "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"
+	viewID := "cccccccc-cccc-cccc-cccc-cccccccccccc"
+	rowID := "dddddddd-dddd-dddd-dddd-dddddddddddd"
+	client := &referencedRecordClient{fakePageClient: &fakePageClient{
+		getPageRecordMap: map[string]any{
+			"block": map[string]any{
+				rootID:            pageBlock(rootID, "Root", []string{collectionBlockID})[1],
+				collectionBlockID: boxed(map[string]any{"id": collectionBlockID, "type": "collection_view", "collection_id": collectionID, "view_ids": []any{viewID}}),
+			},
+			"collection_view": map[string]any{viewID: boxed(map[string]any{"id": viewID, "type": "table", "format": map[string]any{}})},
+		},
+		collectionData: map[string]any{
+			"result":    map[string]any{"reducerResults": map[string]any{"collection_group_results": map[string]any{"blockIds": []any{rowID}}}},
+			"recordMap": recordMap(pageBlock(rowID, "Row", nil)),
+		},
+	}}
+
+	snapshot, err := FetchSnapshot(context.Background(), FetchRequest{PageID: rootID}, testLimits(), FetchOptions{Client: client, Now: fixedNow})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(client.loadCalls) != 1 {
+		t.Fatalf("LoadReferencedRecords calls = %d, want 1 after repair", len(client.loadCalls))
+	}
+	if notionrecordmap.GetBlockValue(notionrecordmap.AsMap(client.loadCalls[0]["block"])[rowID]) == nil {
+		t.Fatal("LoadReferencedRecords ran before the repaired row was merged")
+	}
+	want := map[string]map[string]any{"eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee": {"id": "eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee", "name": "Row owner"}}
+	if !reflect.DeepEqual(snapshot.Page.RecordMap.NotionUser, want) {
+		t.Fatalf("snapshot users = %#v, want %#v", snapshot.Page.RecordMap.NotionUser, want)
+	}
+
+	unrepaired := &referencedRecordClient{fakePageClient: &fakePageClient{getPageRecordMap: recordMap(pageBlock(rootID, "Root", nil))}}
+	if _, err := FetchSnapshot(context.Background(), FetchRequest{PageID: rootID}, testLimits(), FetchOptions{Client: unrepaired, Now: fixedNow}); err != nil {
+		t.Fatal(err)
+	}
+	if len(unrepaired.loadCalls) != 0 {
+		t.Fatalf("LoadReferencedRecords calls without repair = %d, want 0", len(unrepaired.loadCalls))
 	}
 }
