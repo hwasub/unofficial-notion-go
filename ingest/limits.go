@@ -8,19 +8,27 @@ import (
 	"github.com/hwasub/unofficial-notion-go/internal/notionrecordmap"
 )
 
+// Built-in limits used when neither the environment nor the caller sets one.
+const (
+	defaultHardMaxAssets    = 500
+	defaultHardMaxBlocks    = 10000
+	defaultMaxAssets        = 200
+	defaultMaxBlocks        = 5000
+	defaultTimeoutMS        = 60000
+	defaultMaxResponseBytes = 15728640
+)
+
 // DefaultLimitsFromEnv builds DefaultLimits from NOTION_INGESTOR_* environment
 // variables, falling back to built-in defaults when a variable is unset or not
 // a positive integer.
 func DefaultLimitsFromEnv() DefaultLimits {
-	hardMaxAssets := readInt("NOTION_INGESTOR_HARD_MAX_ASSETS", 500)
-	hardMaxBlocks := readInt("NOTION_INGESTOR_HARD_MAX_BLOCKS", 10000)
 	return normalizeDefaultLimits(DefaultLimits{
-		HardMaxAssets:    hardMaxAssets,
-		HardMaxBlocks:    hardMaxBlocks,
-		MaxAssets:        readInt("NOTION_INGESTOR_MAX_ASSETS", 200),
-		MaxBlocks:        readInt("NOTION_INGESTOR_MAX_BLOCKS", 5000),
-		TimeoutMS:        readInt("NOTION_INGESTOR_TIMEOUT_MS", 60000),
-		MaxResponseBytes: readInt("NOTION_INGESTOR_MAX_RESPONSE_BYTES", 15728640),
+		HardMaxAssets:    readInt("NOTION_INGESTOR_HARD_MAX_ASSETS", defaultHardMaxAssets),
+		HardMaxBlocks:    readInt("NOTION_INGESTOR_HARD_MAX_BLOCKS", defaultHardMaxBlocks),
+		MaxAssets:        readInt("NOTION_INGESTOR_MAX_ASSETS", defaultMaxAssets),
+		MaxBlocks:        readInt("NOTION_INGESTOR_MAX_BLOCKS", defaultMaxBlocks),
+		TimeoutMS:        readInt("NOTION_INGESTOR_TIMEOUT_MS", defaultTimeoutMS),
+		MaxResponseBytes: readInt("NOTION_INGESTOR_MAX_RESPONSE_BYTES", defaultMaxResponseBytes),
 	})
 }
 
@@ -75,17 +83,22 @@ func normalizeDefaultLimits(defaults DefaultLimits) DefaultLimits {
 	defaults.MaxBlocks = clampInt(defaults.MaxBlocks, 1, defaults.HardMaxBlocks)
 	defaults.TimeoutMS = clampInt(defaults.TimeoutMS, 1000, 300000)
 	if defaults.MaxResponseBytes <= 0 {
-		defaults.MaxResponseBytes = 15728640
+		defaults.MaxResponseBytes = defaultMaxResponseBytes
 	}
 	return defaults
 }
 
 func normalizeRequestLimits(limits RequestLimits) RequestLimits {
 	limits.MaxAssets = max(limits.MaxAssets, 0)
-	limits.MaxBlocks = max(limits.MaxBlocks, 1)
+	if limits.MaxBlocks <= 0 {
+		limits.MaxBlocks = defaultMaxBlocks
+	}
+	if limits.TimeoutMS <= 0 {
+		limits.TimeoutMS = defaultTimeoutMS
+	}
 	limits.TimeoutMS = clampInt(limits.TimeoutMS, 1000, 300000)
 	if limits.MaxResponseBytes <= 0 {
-		limits.MaxResponseBytes = 15728640
+		limits.MaxResponseBytes = defaultMaxResponseBytes
 	}
 	return limits
 }
