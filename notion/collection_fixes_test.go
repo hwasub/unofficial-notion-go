@@ -254,3 +254,15 @@ func TestRenderCollectionURLTrims(t *testing.T) {
 		t.Fatalf("renderCollectionURL = %q, link text should not contain surrounding whitespace", got)
 	}
 }
+
+func TestCompileFormulaRegexpCachesPatterns(t *testing.T) {
+	first := compileFormulaRegexp(`[0-9]+`)
+	if first == nil || compileFormulaRegexp(`[0-9]+`) != first {
+		t.Fatal("compileFormulaRegexp did not reuse the compiled pattern")
+	}
+	for attempt := 0; attempt < 2; attempt++ {
+		if compileFormulaRegexp(`(`) != nil {
+			t.Fatalf("attempt %d: compileFormulaRegexp accepted an invalid pattern", attempt)
+		}
+	}
+}

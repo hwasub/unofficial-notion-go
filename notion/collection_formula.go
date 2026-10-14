@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -460,8 +461,8 @@ func evalCollectionFormulaFunction(data map[string]any, ctx formulaEvalContext) 
 		if !okValue || !okPattern || !okReplacement {
 			return nil, false
 		}
-		re, err := regexp.Compile(formulaString(pattern))
-		if err != nil {
+		re := compileFormulaRegexp(formulaString(pattern))
+		if re == nil {
 			return nil, false
 		}
 		if name == "replace" {
@@ -942,4 +943,42 @@ func computedPlainText(value any) string {
 	default:
 		return strings.TrimSpace(fmt.Sprint(value))
 	}
+}
+
+// Formula patterns repeat on every row of a column, so compiled patterns are
+// cached across renders. Patterns come from page data: the cache holds at most
+// formulaRegexpCacheSize short patterns and starts over when full.
+const (
+	formulaRegexpCacheSize  = 256
+	formulaRegexpMaxPattern = 1024
+)
+
+var formulaRegexps struct {
+	sync.Mutex
+	byPattern map[string]*regexp.Regexp
+}
+
+// compileFormulaRegexp returns the compiled pattern, or nil when it is invalid.
+func compileFormulaRegexp(pattern string) *regexp.Regexp {
+	if len(pattern) > formulaRegexpMaxPattern {
+		re, err := regexp.Compile(pattern)
+		if err != nil {
+			return nil
+		}
+		return re
+	}
+	formulaRegexps.Lock()
+	defer formulaRegexps.Unlock()
+	if re, ok := formulaRegexps.byPattern[pattern]; ok {
+		return re
+	}
+	if formulaRegexps.byPattern == nil || len(formulaRegexps.byPattern) >= formulaRegexpCacheSize {
+		formulaRegexps.byPattern = make(map[string]*regexp.Regexp, formulaRegexpCacheSize)
+	}
+	re, err := regexp.Compile(pattern)
+	if err != nil {
+		re = nil
+	}
+	formulaRegexps.byPattern[pattern] = re
+	return re
 }
