@@ -549,6 +549,15 @@ func tableOfContentsHTML(rm recordMap, input RenderInput) string {
 				// callouts, toggles, and columns, but excludes quote contents
 				// from the table of contents.
 				continue
+			case "tab":
+				// A tab block renders each tab's content one level down; the
+				// tabs themselves are not a rendered level.
+				for _, tabID := range blk.Content {
+					if tab, ok := rm.Block[NormalizeID(tabID)]; ok {
+						walk(tab.Content, depth+1)
+					}
+				}
+				continue
 			}
 			walk(blk.Content, depth+1)
 		}

@@ -496,8 +496,10 @@ the complete code history.
   of once per row.
 - Pin the development toolchain to Go 1.27.2 for its `net/http` security
   fixes.
-- Bound rendering of hostile record maps: collection rows draw on their own
-  render budget, and rendering stops as soon as the output passes
+- Bound rendering of hostile record maps: each collection view block charges
+  the rows its views list to a row budget before grouping or rendering them,
+  so blocks that repeatedly embed the same large views stop after a few
+  copies, and rendering stops at the next block or row once the output passes
   `MaxOutputBytes` instead of after the whole page is built. Each
   `table_of_contents` block reuses one outline, which skips headings deeper
   than the render depth cap.

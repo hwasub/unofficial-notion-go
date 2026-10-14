@@ -16,6 +16,9 @@ func renderCollectionView(out *strings.Builder, rm recordMap, blk block, text st
 		renderCollectionPlaceholder(out, text, input)
 		return
 	}
+	if !rm.spendRows(collectionBlockRowCount(rm, collectionID, blk.ViewIDs)) {
+		return
+	}
 	coll := rm.Collection[collectionID]
 	views := collectionRenderableViews(rm, collectionID, blk.ViewIDs)
 	if len(views) == 0 {
@@ -51,6 +54,22 @@ type collectionRenderableView struct {
 	View   collectionView
 	Query  collectionQuery
 	RowIDs []string
+}
+
+// collectionBlockRowCount is the number of rows the views of one collection
+// block list, counting each distinct view once.
+func collectionBlockRowCount(rm recordMap, collectionID string, viewIDs []string) int {
+	rows := 0
+	seen := map[string]struct{}{}
+	for _, rawID := range viewIDs {
+		viewID := NormalizeID(rawID)
+		if _, ok := seen[viewID]; ok || viewID == "" {
+			continue
+		}
+		seen[viewID] = struct{}{}
+		rows += queryRowCount(rm.CollectionQuery[collectionID][viewID])
+	}
+	return rows
 }
 
 func collectionRenderableViews(rm recordMap, collectionID string, viewIDs []string) []collectionRenderableView {
@@ -285,7 +304,7 @@ func renderCollectionTable(out *strings.Builder, rm recordMap, coll collection, 
 		if !ok {
 			continue
 		}
-		if !rm.spendRowBudget() {
+		if !rm.withinOutput() {
 			break
 		}
 		out.WriteString(`<tr>`)
@@ -387,7 +406,7 @@ func renderCollectionGroupedCards(out *strings.Builder, rm recordMap, coll colle
 }
 
 func renderCollectionCard(out *strings.Builder, rm recordMap, row block, coll collection, properties []string, viewType string, input RenderInput, covers ...map[string]any) {
-	if !rm.spendRowBudget() {
+	if !rm.withinOutput() {
 		return
 	}
 	out.WriteString(`<article class="notion-collection-card notion-collection-card--`)
@@ -587,6 +606,9 @@ func renderCollectionTimeline(out *strings.Builder, rm recordMap, coll collectio
 		if start+span-1 > dayCount {
 			span = dayCount - start + 1
 		}
+		if !rm.withinOutput() {
+			break
+		}
 		out.WriteString(`<article class="notion-collection-timeline__item" style="--notion-timeline-days:`)
 		out.WriteString(strconv.Itoa(dayCount))
 		out.WriteString(`;--notion-timeline-start:`)
@@ -622,6 +644,9 @@ func renderCollectionTimelineList(out *strings.Builder, rm recordMap, coll colle
 		if !ok {
 			continue
 		}
+		if !rm.withinOutput() {
+			break
+		}
 		out.WriteString(`<article class="notion-collection-timeline__item notion-collection-timeline__item--list"><div class="notion-collection-timeline__date"><time datetime="`)
 		out.WriteString(html.EscapeString(entry.StartKey))
 		out.WriteString(`">`)
@@ -651,7 +676,7 @@ func renderCollectionList(out *strings.Builder, rm recordMap, coll collection, r
 		if !ok {
 			continue
 		}
-		if !rm.spendRowBudget() {
+		if !rm.withinOutput() {
 			break
 		}
 		out.WriteString(`<article class="notion-collection-list__item">`)
