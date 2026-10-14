@@ -73,10 +73,11 @@ func (c *Client) syncCollectionRecords(ctx context.Context, recordMap map[string
 	}
 
 	views := ensureMap(recordMap, "collection_view")
+	knownViews := newRecordKeyIndex(views)
 	missingViews := newIDSet()
 	for _, block := range collectionBlocks {
 		for _, rawID := range notionrecordmap.AsSlice(block["view_ids"]) {
-			if viewID := notionrecordmap.StringValue(rawID); viewID != "" && !recordMapHasBlockID(views, viewID) {
+			if viewID := notionrecordmap.StringValue(rawID); viewID != "" && !knownViews.has(viewID) {
 				missingViews.add(viewID)
 			}
 		}
@@ -90,9 +91,10 @@ func (c *Client) syncCollectionRecords(ctx context.Context, recordMap map[string
 	}
 
 	collections := ensureMap(recordMap, "collection")
+	knownCollections := newRecordKeyIndex(collections)
 	missingCollections := newIDSet()
 	for _, block := range collectionBlocks {
-		if collectionID := notionrecordmap.GetBlockCollectionID(block, recordMap); collectionID != "" && !recordMapHasBlockID(collections, collectionID) {
+		if collectionID := notionrecordmap.GetBlockCollectionID(block, recordMap); collectionID != "" && !knownCollections.has(collectionID) {
 			missingCollections.add(collectionID)
 		}
 	}
@@ -115,13 +117,13 @@ func (c *Client) syncCollectionRecords(ctx context.Context, recordMap map[string
 // maxBlocks.
 func (c *Client) syncPageContentCovers(ctx context.Context, recordMap map[string]any, batchSize int, maxBlocks int) error {
 	blocks := ensureMap(recordMap, "block")
-	views := notionrecordmap.AsMap(recordMap["collection_view"])
+	views := newRecordKeyIndex(notionrecordmap.AsMap(recordMap["collection_view"]))
 	queries := notionrecordmap.AsMap(recordMap["collection_query"])
 	pending := newIDSet()
 	for _, collectionID := range sortedKeys(queries) {
 		byView := notionrecordmap.AsMap(queries[collectionID])
 		for _, viewID := range sortedKeys(byView) {
-			if !pageContentCoverView(notionrecordmap.GetBlockValue(views[recordMapBlockKey(views, viewID)])) {
+			if !pageContentCoverView(notionrecordmap.GetBlockValue(views.records[views.key(viewID)])) {
 				continue
 			}
 			for _, rowID := range reducerRowIDs(notionrecordmap.AsMap(byView[viewID])) {
@@ -178,24 +180,23 @@ func (c *Client) syncPageContentCovers(ctx context.Context, recordMap map[string
 // properties). loadPageChunk and queryCollection never return them.
 func (c *Client) syncReferencedUsers(ctx context.Context, recordMap map[string]any, batchSize int) error {
 	users := ensureMap(recordMap, "notion_user")
-	blocks := notionrecordmap.AsMap(recordMap["block"])
 	referenced := newIDSet()
-	for _, key := range sortedKeys(blocks) {
-		block := notionrecordmap.GetBlockValue(blocks[key])
-		if block == nil {
-			continue
+	for _, value := range notionrecordmap.AsMap(recordMap["block"]) {
+		if block := notionrecordmap.GetBlockValue(value); block != nil {
+			collectUserReferences(block["properties"], referenced, 0)
 		}
-		collectUserReferences(block["properties"], referenced, 0)
 	}
+	known := newRecordKeyIndex(users)
 	missing := []string{}
 	for _, id := range referenced.ids {
-		if !recordMapHasBlockID(users, id) {
+		if !known.has(id) {
 			missing = append(missing, id)
 		}
 	}
 	if len(missing) == 0 {
 		return nil
 	}
+	sort.Strings(missing)
 	records, err := c.syncRecords(ctx, "notion_user", missing, batchSize)
 	if err != nil {
 		return err
@@ -220,8 +221,8 @@ func collectUserReferences(value any, ids *idSet, depth int) {
 			collectUserReferences(child, ids, depth+1)
 		}
 	case map[string]any:
-		for _, key := range sortedKeys(typed) {
-			collectUserReferences(typed[key], ids, depth+1)
+		for _, child := range typed {
+			collectUserReferences(child, ids, depth+1)
 		}
 	}
 }

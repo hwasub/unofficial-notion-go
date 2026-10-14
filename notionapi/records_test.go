@@ -406,3 +406,29 @@ func TestGetPageReferencedRecordErrorsFollowThrowOnCollectionErrors(t *testing.T
 		t.Fatal("strict GetPage error = nil, want the user sync failure")
 	}
 }
+
+func TestRecordKeyIndexResolvesEveryIDForm(t *testing.T) {
+	const (
+		dashed  = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
+		compact = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+		aliased = "cccccccc-cccc-cccc-cccc-cccccccccccc"
+	)
+	records := map[string]any{
+		dashed:  boxed(map[string]any{"id": dashed}),
+		compact: boxed(map[string]any{"id": compact}),
+		"alias": boxed(map[string]any{"id": aliased}),
+	}
+	index := newRecordKeyIndex(records)
+	for id, want := range map[string]string{
+		dashed:                                 dashed,
+		"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa":     dashed,
+		"bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb": compact,
+		aliased:                                "alias",
+		"dddddddd-dddd-dddd-dddd-dddddddddddd": "",
+		"":                                     "",
+	} {
+		if got := index.key(id); got != want {
+			t.Errorf("key(%q) = %q, want %q", id, got, want)
+		}
+	}
+}
