@@ -398,43 +398,45 @@ type automationActionTarget struct {
 	PageID string `json:"pageId"`
 }
 
+// UnmarshalJSON decodes a view's reducer results. Older record maps carry the
+// ungrouped rows as top-level blockIds/aggregationResults; those fill in only
+// what collection_group_results leaves empty, so the outcome does not depend
+// on key order when both forms are present.
 func (q *collectionQuery) UnmarshalJSON(data []byte) error {
 	var raw map[string]json.RawMessage
 	if err := json.Unmarshal(data, &raw); err != nil {
 		return err
 	}
-	q.Results = map[string]collectionResults{}
-	for key, value := range raw {
-		switch key {
-		case "collection_group_results":
-			if err := json.Unmarshal(value, &q.CollectionGroupResults); err != nil {
-				return err
-			}
-		case "board_columns":
-			if err := json.Unmarshal(value, &q.BoardColumns); err != nil {
-				return err
-			}
-		case "blockIds":
-			var blockIDs []string
-			if err := json.Unmarshal(value, &blockIDs); err != nil {
-				return err
-			}
-			q.CollectionGroupResults.BlockIDs = blockIDs
-		case "aggregationResults":
-			var results []collectionAggregationResult
-			if err := json.Unmarshal(value, &results); err != nil {
-				return err
-			}
-			q.CollectionGroupResults.AggregationResults = results
-		default:
-			if strings.HasPrefix(key, "results:") {
-				var results collectionResults
-				if err := json.Unmarshal(value, &results); err != nil {
-					return err
-				}
-				q.Results[key] = results
-			}
+	*q = collectionQuery{Results: map[string]collectionResults{}}
+	if value, ok := raw["collection_group_results"]; ok {
+		if err := json.Unmarshal(value, &q.CollectionGroupResults); err != nil {
+			return err
 		}
+	}
+	if value, ok := raw["board_columns"]; ok {
+		if err := json.Unmarshal(value, &q.BoardColumns); err != nil {
+			return err
+		}
+	}
+	if value, ok := raw["blockIds"]; ok && len(q.CollectionGroupResults.BlockIDs) == 0 {
+		if err := json.Unmarshal(value, &q.CollectionGroupResults.BlockIDs); err != nil {
+			return err
+		}
+	}
+	if value, ok := raw["aggregationResults"]; ok && len(q.CollectionGroupResults.AggregationResults) == 0 {
+		if err := json.Unmarshal(value, &q.CollectionGroupResults.AggregationResults); err != nil {
+			return err
+		}
+	}
+	for key, value := range raw {
+		if !strings.HasPrefix(key, "results:") {
+			continue
+		}
+		var results collectionResults
+		if err := json.Unmarshal(value, &results); err != nil {
+			return err
+		}
+		q.Results[key] = results
 	}
 	return nil
 }
