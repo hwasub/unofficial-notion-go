@@ -7,9 +7,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/hwasub/unofficial-notion-go/internal/notionid"
-	"github.com/hwasub/unofficial-notion-go/internal/notionrecordmap"
-	"github.com/hwasub/unofficial-notion-go/notionapi"
+	"gitlab.com/hwasub/unofficial-notion-go/internal/notionid"
+	"gitlab.com/hwasub/unofficial-notion-go/internal/notionrecordmap"
+	"gitlab.com/hwasub/unofficial-notion-go/notionapi"
 )
 
 // PageClient is the subset of a Notion client that FetchSnapshot depends on. It

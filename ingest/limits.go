@@ -5,7 +5,7 @@ import (
 	"os"
 	"strconv"
 
-	"github.com/hwasub/unofficial-notion-go/internal/notionrecordmap"
+	"gitlab.com/hwasub/unofficial-notion-go/internal/notionrecordmap"
 )
 
 // Built-in limits used when neither the environment nor the caller sets one.

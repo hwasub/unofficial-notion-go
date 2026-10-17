@@ -32,9 +32,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/hwasub/unofficial-notion-go/examples/internal/assethttp"
-	"github.com/hwasub/unofficial-notion-go/ingest"
-	"github.com/hwasub/unofficial-notion-go/notion"
+	"gitlab.com/hwasub/unofficial-notion-go/examples/internal/assethttp"
+	"gitlab.com/hwasub/unofficial-notion-go/ingest"
+	"gitlab.com/hwasub/unofficial-notion-go/notion"
 )
 
 // defaultMaxAssetBytes caps a single proxied asset. Larger downloads are

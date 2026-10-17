@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/hwasub/unofficial-notion-go/ingest"
+	"gitlab.com/hwasub/unofficial-notion-go/ingest"
 )
 
 func TestWriteFileAtomic(t *testing.T) {

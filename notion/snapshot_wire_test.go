@@ -5,8 +5,8 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/hwasub/unofficial-notion-go/ingest"
-	"github.com/hwasub/unofficial-notion-go/notion"
+	"gitlab.com/hwasub/unofficial-notion-go/ingest"
+	"gitlab.com/hwasub/unofficial-notion-go/notion"
 )
 
 func TestIngestAndRendererSnapshotWireContract(t *testing.T) {

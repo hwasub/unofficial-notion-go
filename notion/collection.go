@@ -7,7 +7,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/hwasub/unofficial-notion-go/internal/notionrecordmap"
+	"gitlab.com/hwasub/unofficial-notion-go/internal/notionrecordmap"
 )
 
 func renderCollectionView(out *strings.Builder, rm recordMap, blk block, text string, input RenderInput) {

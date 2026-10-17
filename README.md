@@ -1,7 +1,7 @@
 # unofficial-notion-go
 
-[![Go Reference](https://pkg.go.dev/badge/github.com/hwasub/unofficial-notion-go.svg)](https://pkg.go.dev/github.com/hwasub/unofficial-notion-go)
-[![CI](https://github.com/hwasub/unofficial-notion-go/actions/workflows/ci.yml/badge.svg)](https://github.com/hwasub/unofficial-notion-go/actions/workflows/ci.yml)
+[![Go Reference](https://pkg.go.dev/badge/gitlab.com/hwasub/unofficial-notion-go.svg)](https://pkg.go.dev/gitlab.com/hwasub/unofficial-notion-go)
+[![CI](https://gitlab.com/hwasub/unofficial-notion-go/badges/main/pipeline.svg)](https://gitlab.com/hwasub/unofficial-notion-go/-/pipelines)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 Fetch public Notion pages and render them as safe, static HTML from Go.
@@ -45,7 +45,7 @@ It fetches a page, downloads its assets, serves the embedded stylesheet, and
 keeps linked pages navigable:
 
 ```sh
-git clone https://github.com/hwasub/unofficial-notion-go.git
+git clone https://gitlab.com/hwasub/unofficial-notion-go.git
 cd unofficial-notion-go
 go run ./examples/fullapp -addr :8080
 ```
@@ -59,7 +59,7 @@ production deployment.
 Install the current release explicitly:
 
 ```sh
-go get github.com/hwasub/unofficial-notion-go@v0.2.1
+go get gitlab.com/hwasub/unofficial-notion-go@v0.2.2
 ```
 
 The following program fetches one page, renders its text and external content,
@@ -74,8 +74,8 @@ import (
 	"log"
 	"os"
 
-	"github.com/hwasub/unofficial-notion-go/ingest"
-	"github.com/hwasub/unofficial-notion-go/notion"
+	"gitlab.com/hwasub/unofficial-notion-go/ingest"
+	"gitlab.com/hwasub/unofficial-notion-go/notion"
 )
 
 func main() {
@@ -149,9 +149,9 @@ Most applications should start with `ingest` and `notion`:
 
 | Package | Use it for |
 | --- | --- |
-| [`ingest`](https://pkg.go.dev/github.com/hwasub/unofficial-notion-go/ingest) | Fetching and normalizing a page, repairing collection data, discovering assets, and applying request limits. |
-| [`notion`](https://pkg.go.dev/github.com/hwasub/unofficial-notion-go/notion) | Rendering snapshots as sanitized HTML, building page links, validating stored snapshots, and serving the embedded CSS. |
-| [`notionapi`](https://pkg.go.dev/github.com/hwasub/unofficial-notion-go/notionapi) | Direct access to low-level internal endpoints when the high-level snapshot workflow is not enough. |
+| [`ingest`](https://pkg.go.dev/gitlab.com/hwasub/unofficial-notion-go/ingest) | Fetching and normalizing a page, repairing collection data, discovering assets, and applying request limits. |
+| [`notion`](https://pkg.go.dev/gitlab.com/hwasub/unofficial-notion-go/notion) | Rendering snapshots as sanitized HTML, building page links, validating stored snapshots, and serving the embedded CSS. |
+| [`notionapi`](https://pkg.go.dev/gitlab.com/hwasub/unofficial-notion-go/notionapi) | Direct access to low-level internal endpoints when the high-level snapshot workflow is not enough. |
 
 Internal helpers — ID parsing, asset identities, request coalescing, and
 record-map utilities — live under `internal/` and are not part of the public
@@ -462,7 +462,13 @@ Before exposing rendered pages to users:
 This section summarizes user-visible changes. Follow the linked comparisons for
 the complete code history.
 
-### [v0.2.1](https://github.com/hwasub/unofficial-notion-go/tree/v0.2.1) — 2026-10-14
+### v0.2.2 — 2026-10-17
+
+- Move the canonical module and repository to `gitlab.com/hwasub/unofficial-notion-go`.
+- Update Go imports to the GitLab module path when upgrading. Earlier tags retain their original module path.
+- Run build, race tests, formatting, vet, and staticcheck in GitLab CI.
+
+### [v0.2.1](https://gitlab.com/hwasub/unofficial-notion-go/-/tree/v0.2.1) — 2026-10-14
 
 - Load the collection and view records of databases that arrive after the first
   page chunk, such as databases late in a long page or nested in a toggle or
@@ -526,9 +532,9 @@ unaffected. To-do markup adds `aria-labelledby`/`aria-label` and an `id` on
 the text span, so HTML sanitizers must allow those attributes. Refetch stored
 snapshots to pick up the new records.
 
-[Compare v0.2.0...v0.2.1](https://github.com/hwasub/unofficial-notion-go/compare/v0.2.0...v0.2.1)
+[Compare v0.2.0...v0.2.1](https://gitlab.com/hwasub/unofficial-notion-go/-/compare/v0.2.0...v0.2.1)
 
-### [v0.2.0](https://github.com/hwasub/unofficial-notion-go/tree/v0.2.0) — 2026-10-05
+### [v0.2.0](https://gitlab.com/hwasub/unofficial-notion-go/-/tree/v0.2.0) — 2026-10-05
 
 - Require Go 1.27 or newer. The module's `go` directive is now `1.27.0`, and
   the pinned development toolchain is Go 1.27.1.
@@ -539,9 +545,9 @@ changes. Upgrade your toolchain to Go 1.27 before updating; projects that must
 stay on an older Go release should remain on v0.1.4. No external Go
 dependencies were added.
 
-[Compare v0.1.4...v0.2.0](https://github.com/hwasub/unofficial-notion-go/compare/v0.1.4...v0.2.0)
+[Compare v0.1.4...v0.2.0](https://gitlab.com/hwasub/unofficial-notion-go/-/compare/v0.1.4...v0.2.0)
 
-### [v0.1.4](https://github.com/hwasub/unofficial-notion-go/tree/v0.1.4) — 2026-09-11
+### [v0.1.4](https://gitlab.com/hwasub/unofficial-notion-go/-/tree/v0.1.4) — 2026-09-11
 
 - Recognize current Notion file, image CDN, and image-proxy URLs, recover stable
   attachment identities, and bound nested proxy unwrapping. Signing requests
@@ -577,9 +583,9 @@ The compatibility review references upstream
 and its current asset and collection behavior. Application infrastructure and
 storage integrations remain outside this library.
 
-[Compare v0.1.3...v0.1.4](https://github.com/hwasub/unofficial-notion-go/compare/v0.1.3...v0.1.4)
+[Compare v0.1.3...v0.1.4](https://gitlab.com/hwasub/unofficial-notion-go/-/compare/v0.1.3...v0.1.4)
 
-### [v0.1.3](https://github.com/hwasub/unofficial-notion-go/tree/v0.1.3) — 2026-08-12
+### [v0.1.3](https://gitlab.com/hwasub/unofficial-notion-go/-/tree/v0.1.3) — 2026-08-12
 
 - Required HTTPS for private Notion API base URLs, except literal loopback
   addresses used by local tests.
@@ -588,9 +594,9 @@ storage integrations remain outside this library.
 - Added bounded HTTP server settings and root-scoped asset reads to runnable
   examples, and restricted ephemeral cache directories to their owner.
 
-[Compare v0.1.2...v0.1.3](https://github.com/hwasub/unofficial-notion-go/compare/v0.1.2...v0.1.3)
+[Compare v0.1.2...v0.1.3](https://gitlab.com/hwasub/unofficial-notion-go/-/compare/v0.1.2...v0.1.3)
 
-### [v0.1.2](https://github.com/hwasub/unofficial-notion-go/tree/v0.1.2) — 2026-07-25
+### [v0.1.2](https://gitlab.com/hwasub/unofficial-notion-go/-/tree/v0.1.2) — 2026-07-25
 
 - Expanded internal page navigation to aliases, mentions, rich-text references,
   database rows, and explicit image hyperlinks.
@@ -603,9 +609,9 @@ storage integrations remain outside this library.
 - Updated all runnable examples to match the navigation, asset, styling, and
   interaction contracts.
 
-[Compare v0.1.1...v0.1.2](https://github.com/hwasub/unofficial-notion-go/compare/v0.1.1...v0.1.2)
+[Compare v0.1.1...v0.1.2](https://gitlab.com/hwasub/unofficial-notion-go/-/compare/v0.1.1...v0.1.2)
 
-### [v0.1.1](https://github.com/hwasub/unofficial-notion-go/tree/v0.1.1) — 2026-07-10
+### [v0.1.1](https://gitlab.com/hwasub/unofficial-notion-go/-/tree/v0.1.1) — 2026-07-10
 
 - Added snapshot schema and page-identity validation for stored or transported
   snapshots.
@@ -615,9 +621,9 @@ storage integrations remain outside this library.
   render-cache limit isolation.
 - Kept the `ingest` and `notion` snapshot wire formats explicitly compatible.
 
-[Compare v0.1.0...v0.1.1](https://github.com/hwasub/unofficial-notion-go/compare/v0.1.0...v0.1.1)
+[Compare v0.1.0...v0.1.1](https://gitlab.com/hwasub/unofficial-notion-go/-/compare/v0.1.0...v0.1.1)
 
-### [v0.1.0](https://github.com/hwasub/unofficial-notion-go/tree/v0.1.0) — 2026-06-25
+### [v0.1.0](https://gitlab.com/hwasub/unofficial-notion-go/-/tree/v0.1.0) — 2026-06-25
 
 - Added public render input and output limits.
 - Rendered the root page title with a stable heading contract.
@@ -625,7 +631,7 @@ storage integrations remain outside this library.
 - Hardened render caching, JSON response handling, and example asset budgets.
 
 Earlier pre-`v0.1.0` releases are available on the
-[tags page](https://github.com/hwasub/unofficial-notion-go/tags).
+[tags page](https://gitlab.com/hwasub/unofficial-notion-go/-/tags).
 
 ## License
 

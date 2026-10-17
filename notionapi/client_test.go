@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/hwasub/unofficial-notion-go/internal/notionrecordmap"
+	"gitlab.com/hwasub/unofficial-notion-go/internal/notionrecordmap"
 )
 
 func TestNewAppliesDefaultsThenOptions(t *testing.T) {
@@ -952,7 +952,7 @@ func TestFetchUserAgentDefaultAndOverride(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				want := custom
 				if want == "" {
-					want = "unofficial-notion-go (+https://github.com/hwasub/unofficial-notion-go)"
+					want = "unofficial-notion-go (+https://gitlab.com/hwasub/unofficial-notion-go)"
 				}
 				if got := r.UserAgent(); got != want {
 					t.Errorf("User-Agent = %q, want %q", got, want)

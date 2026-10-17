@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/hwasub/unofficial-notion-go/internal/notionrecordmap"
-	"github.com/hwasub/unofficial-notion-go/notionapi"
+	"gitlab.com/hwasub/unofficial-notion-go/internal/notionrecordmap"
+	"gitlab.com/hwasub/unofficial-notion-go/notionapi"
 )
 
 type fakePageClient struct {

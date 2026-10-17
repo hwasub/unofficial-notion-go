@@ -4,7 +4,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/hwasub/unofficial-notion-go/internal/notionid"
+	"gitlab.com/hwasub/unofficial-notion-go/internal/notionid"
 )
 
 // mergedTables are the record map tables that MergeRecordMap combines.

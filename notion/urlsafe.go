@@ -5,7 +5,7 @@ import (
 	"path"
 	"strings"
 
-	"github.com/hwasub/unofficial-notion-go/internal/notionasset"
+	"gitlab.com/hwasub/unofficial-notion-go/internal/notionasset"
 )
 
 func safeButtonURL(raw string) string {

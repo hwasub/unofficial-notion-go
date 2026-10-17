@@ -1,0 +1,28 @@
+image: golang:1.27.2-trixie@sha256:e58d6f83b3416618d8bcac2b3dde1b7f7e3c4a77d25e88637f8bbae81536c48d
+
+workflow:
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+    - if: '$CI_COMMIT_TAG'
+
+variables:
+  GOTOOLCHAIN: local
+
+verify:
+  before_script:
+    - |
+      tool_dir="$(mktemp -d)"
+      (
+        cd "$tool_dir"
+        go mod init staticcheck-build
+        go get honnef.co/go/tools/cmd/staticcheck@v0.8.1 golang.org/x/tools@v0.51.0
+        GOBIN=/usr/local/bin go install honnef.co/go/tools/cmd/staticcheck
+      )
+      rm -rf "$tool_dir"
+  script:
+    - test -z "$(gofmt -l .)"
+    - go build ./...
+    - go vet ./...
+    - go test -race ./...
+    - staticcheck ./...
