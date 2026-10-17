@@ -7,9 +7,9 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/hwasub/unofficial-notion-go/internal/notionid"
-	"github.com/hwasub/unofficial-notion-go/internal/notionrecordmap"
-	"github.com/hwasub/unofficial-notion-go/notionapi"
+	"gitlab.com/hwasub/unofficial-notion-go/internal/notionid"
+	"gitlab.com/hwasub/unofficial-notion-go/internal/notionrecordmap"
+	"gitlab.com/hwasub/unofficial-notion-go/notionapi"
 )
 
 // Bounds on collection repair work per page. Repair is already double-bounded

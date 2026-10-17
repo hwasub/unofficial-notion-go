@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/hwasub/unofficial-notion-go/notionapi"
+	"gitlab.com/hwasub/unofficial-notion-go/notionapi"
 )
 
 // Stable machine-readable codes carried in HTTPError.Code. Callers can match

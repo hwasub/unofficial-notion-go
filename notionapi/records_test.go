@@ -11,7 +11,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/hwasub/unofficial-notion-go/internal/notionrecordmap"
+	"gitlab.com/hwasub/unofficial-notion-go/internal/notionrecordmap"
 )
 
 type recordSyncRequest struct {

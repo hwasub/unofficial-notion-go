@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/hwasub/unofficial-notion-go/notion"
+	"gitlab.com/hwasub/unofficial-notion-go/notion"
 )
 
 func TestSafeAssetContentTypeOnlyInlinesPassiveMedia(t *testing.T) {

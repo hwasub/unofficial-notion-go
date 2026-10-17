@@ -7,9 +7,9 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/hwasub/unofficial-notion-go/internal/notionasset"
-	"github.com/hwasub/unofficial-notion-go/internal/notionid"
-	"github.com/hwasub/unofficial-notion-go/internal/notionrecordmap"
+	"gitlab.com/hwasub/unofficial-notion-go/internal/notionasset"
+	"gitlab.com/hwasub/unofficial-notion-go/internal/notionid"
+	"gitlab.com/hwasub/unofficial-notion-go/internal/notionrecordmap"
 )
 
 type blockAsset struct {
