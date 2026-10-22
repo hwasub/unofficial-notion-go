@@ -33,7 +33,7 @@ and compliance with Notion's terms.
 
 ### Requirements
 
-- Go 1.27 or newer.
+- Go 1.27.3 or newer and an up-to-date system CA store.
 - A public Notion page URL. Confirm that the page opens in a private browser
   window without signing in.
 - Network access to `www.notion.so`.
@@ -59,7 +59,7 @@ production deployment.
 Install the current release explicitly:
 
 ```sh
-go get gitlab.com/hwasub/unofficial-notion-go@v0.2.2
+go get gitlab.com/hwasub/unofficial-notion-go@v0.2.3
 ```
 
 The following program fetches one page, renders its text and external content,
@@ -461,6 +461,14 @@ Before exposing rendered pages to users:
 
 This section summarizes user-visible changes. Follow the linked comparisons for
 the complete code history.
+
+### v0.2.3 — 2026-10-22
+
+- Require Go 1.27.3, which rejects the compromised eMudhra intermediate keys.
+- Update the development and CI toolchains to the same security release.
+- Keep the system CA store current in consuming applications and rebuild existing
+  binaries; updating this module alone does not replace a deployed binary.
+- No API, rendering, or snapshot format changes.
 
 ### v0.2.2 — 2026-10-17
 
