@@ -33,7 +33,7 @@ and compliance with Notion's terms.
 
 ### Requirements
 
-- Go 1.27.3 or newer and an up-to-date system CA store.
+- Go 1.27.4 or newer and an up-to-date system CA store.
 - A public Notion page URL. Confirm that the page opens in a private browser
   window without signing in.
 - Network access to `www.notion.so`.
@@ -59,7 +59,7 @@ production deployment.
 Install the current release explicitly:
 
 ```sh
-go get gitlab.com/hwasub/unofficial-notion-go@v0.2.3
+go get gitlab.com/hwasub/unofficial-notion-go@v0.2.4
 ```
 
 The following program fetches one page, renders its text and external content,
@@ -461,6 +461,23 @@ Before exposing rendered pages to users:
 
 This section summarizes user-visible changes. Follow the linked comparisons for
 the complete code history.
+
+### v0.2.4 — 2026-11-22
+
+- Require Go 1.27.4 and update the development and CI toolchains, including
+  staticcheck v0.8.2 and `golang.org/x/tools` v0.53.0.
+- Render custom emojis in database row titles and linked page titles. User
+  mentions still resolve there, and page mentions still stay plain text so
+  links do not nest.
+- Query each database view once when a collection block lists the same view
+  more than once.
+- Stop collecting page-content cover candidates once the block budget is
+  reached, and skip the scan entirely when no budget remains.
+- Compute database groups only for views that render them, and prune dangling
+  blocks in place during ingest normalization.
+- Update the `fullapp` example to KaTeX 0.19.1.
+- Invalidate older disk-rendered HTML by advancing the render-cache version.
+- No API or snapshot format changes.
 
 ### v0.2.3 — 2026-10-22
 

@@ -401,6 +401,7 @@ func TestGetPageFetchesCollectionsConcurrently(t *testing.T) {
 	view1ID := "eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee"
 	view2ID := "ffffffff-ffff-ffff-ffff-ffffffffffff"
 
+	var queryCalls atomic.Int32
 	var activeQueryCollections int32
 	var maxActiveQueryCollections int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -411,7 +412,7 @@ func TestGetPageFetchesCollectionsConcurrently(t *testing.T) {
 				"recordMap": {
 					"block": {
 						"` + rootID + `": {"value": {"id": "` + rootID + `", "type": "page", "content": ["` + collectionBlock1ID + `", "` + collectionBlock2ID + `"]}},
-						"` + collectionBlock1ID + `": {"value": {"id": "` + collectionBlock1ID + `", "type": "collection_view", "collection_id": "` + collection1ID + `", "view_ids": ["` + view1ID + `"]}},
+						"` + collectionBlock1ID + `": {"value": {"id": "` + collectionBlock1ID + `", "type": "collection_view", "collection_id": "` + collection1ID + `", "view_ids": ["` + view1ID + `", "` + view1ID + `"]}},
 						"` + collectionBlock2ID + `": {"value": {"id": "` + collectionBlock2ID + `", "type": "collection_view", "collection_id": "` + collection2ID + `", "view_ids": ["` + view2ID + `"]}}
 					},
 					"collection": {},
@@ -422,6 +423,7 @@ func TestGetPageFetchesCollectionsConcurrently(t *testing.T) {
 				}
 			}`))
 		case "/queryCollection":
+			queryCalls.Add(1)
 			current := atomic.AddInt32(&activeQueryCollections, 1)
 			updateMaxInt32(&maxActiveQueryCollections, current)
 			time.Sleep(50 * time.Millisecond)
@@ -436,6 +438,9 @@ func TestGetPageFetchesCollectionsConcurrently(t *testing.T) {
 	client := New(WithAPIBaseURL(server.URL))
 	if _, err := client.GetPage(context.Background(), rootID, PageOptions{FetchCollections: true, Concurrency: 2}); err != nil {
 		t.Fatal(err)
+	}
+	if got := queryCalls.Load(); got != 2 {
+		t.Fatalf("queryCollection calls = %d, want two distinct views", got)
 	}
 	if got := atomic.LoadInt32(&maxActiveQueryCollections); got < 2 {
 		t.Fatalf("max concurrent queryCollection calls = %d, want at least 2", got)

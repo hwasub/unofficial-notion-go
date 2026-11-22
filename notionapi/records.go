@@ -145,9 +145,17 @@ func (c *Client) syncCollectionRecords(ctx context.Context, recordMap map[string
 // maxBlocks.
 func (c *Client) syncPageContentCovers(ctx context.Context, recordMap map[string]any, batchSize int, maxBlocks int) error {
 	blocks := notionrecordmap.EnsureMap(recordMap, "block")
+	limit := pageContentCoverMaxBlocks
+	if maxBlocks > 0 {
+		limit = min(limit, max(maxBlocks-len(blocks), 0)/4)
+	}
+	if limit == 0 {
+		return nil
+	}
 	views := newRecordKeyIndex(notionrecordmap.AsMap(recordMap["collection_view"]))
 	queries := notionrecordmap.AsMap(recordMap["collection_query"])
 	pending := newIDSet()
+collect:
 	for _, collectionID := range sortedKeys(queries) {
 		byView := notionrecordmap.AsMap(queries[collectionID])
 		for _, viewID := range sortedKeys(byView) {
@@ -179,16 +187,15 @@ func (c *Client) syncPageContentCovers(ctx context.Context, recordMap map[string
 				if !hasImage {
 					for _, id := range missing {
 						pending.add(id)
+						if len(pending.ids) == limit {
+							break collect
+						}
 					}
 				}
 			}
 		}
 	}
-	limit := pageContentCoverMaxBlocks
-	if maxBlocks > 0 {
-		limit = min(limit, max(maxBlocks-len(blocks), 0)/4)
-	}
-	ids := pending.ids[:min(len(pending.ids), limit)]
+	ids := pending.ids
 	if len(ids) == 0 {
 		return nil
 	}

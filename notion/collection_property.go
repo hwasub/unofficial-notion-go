@@ -122,7 +122,7 @@ func collectionPropertyHTML(rm recordMap, row block, coll collection, property s
 	}
 	switch schema.Type {
 	case "title":
-		title := richTextWithResolver(value, userMentionResolver(rm))
+		title := richTextWithResolver(value, linkedTitleMentionResolver(rm, input))
 		icon := pageIconHTML(rm, row, input)
 		if pageID, ok := normalizedPageID(row.ID); ok {
 			if href := notionPageHrefForInput(input, pageID); href != "" {

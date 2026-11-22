@@ -980,6 +980,7 @@ func collectionViewSorts(view map[string]any, query2 map[string]any) []any {
 func collectionInstances(recordMap map[string]any, contentBlockIDs []string) []collectionInstance {
 	blocks := notionrecordmap.AsMap(recordMap["block"])
 	out := []collectionInstance{}
+	seen := map[collectionInstance]bool{}
 	for _, id := range contentBlockIDs {
 		block := notionrecordmap.GetBlockValue(blocks[id])
 		if block == nil {
@@ -995,11 +996,11 @@ func collectionInstances(recordMap map[string]any, contentBlockIDs []string) []c
 		}
 		for _, viewID := range notionrecordmap.AsSlice(block["view_ids"]) {
 			if viewID := notionrecordmap.StringValue(viewID); viewID != "" {
-				out = append(out, collectionInstance{
-					CollectionID: collectionID,
-					ViewID:       viewID,
-					SpaceID:      notionrecordmap.StringValue(block["space_id"]),
-				})
+				instance := collectionInstance{CollectionID: collectionID, ViewID: viewID, SpaceID: notionrecordmap.StringValue(block["space_id"])}
+				if !seen[instance] {
+					seen[instance] = true
+					out = append(out, instance)
+				}
 			}
 		}
 	}
@@ -1170,7 +1171,7 @@ func richTextFileSources(properties map[string]any) []string {
 		keys = append(keys, key)
 	}
 	sort.Strings(keys)
-	out := []string{}
+	sources := newIDSet()
 	for _, key := range keys {
 		for _, rawPart := range notionrecordmap.AsSlice(properties[key]) {
 			part := notionrecordmap.AsSlice(rawPart)
@@ -1178,7 +1179,7 @@ func richTextFileSources(properties map[string]any) []string {
 				continue
 			}
 			if source := notionrecordmap.StringValue(part[0]); signableFileSource(source) {
-				out = appendUniqueStrings(out, source)
+				sources.add(strings.TrimSpace(source))
 			}
 			if len(part) < 2 {
 				continue
@@ -1191,20 +1192,20 @@ func richTextFileSources(properties map[string]any) []string {
 				switch notionrecordmap.StringValue(decoration[0]) {
 				case "a":
 					if source := notionrecordmap.StringValue(decoration[1]); signableFileSource(source) {
-						out = appendUniqueStrings(out, source)
+						sources.add(strings.TrimSpace(source))
 					}
 				case "lm":
 					metadata := notionrecordmap.AsMap(decoration[1])
 					for _, field := range []string{"icon_url", "thumbnail_url"} {
 						if source := notionrecordmap.StringValue(metadata[field]); signableFileSource(source) {
-							out = appendUniqueStrings(out, source)
+							sources.add(strings.TrimSpace(source))
 						}
 					}
 				}
 			}
 		}
 	}
-	return out
+	return sources.ids
 }
 
 func appendUniqueStrings(target []string, values ...string) []string {

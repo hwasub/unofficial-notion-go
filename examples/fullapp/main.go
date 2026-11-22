@@ -31,8 +31,8 @@ const (
 	// defaultMaxTotalAssetBytes caps the total bytes one render downloads across
 	// all of its assets, bounding a single request's disk use.
 	defaultMaxTotalAssetBytes = 512 << 20
-	katexCSSURL               = "https://cdn.jsdelivr.net/npm/katex@0.17.0/dist/katex.min.css"
-	katexJSURL                = "https://cdn.jsdelivr.net/npm/katex@0.17.0/dist/katex.min.js"
+	katexCSSURL               = "https://cdn.jsdelivr.net/npm/katex@0.19.1/dist/katex.min.css"
+	katexJSURL                = "https://cdn.jsdelivr.net/npm/katex@0.19.1/dist/katex.min.js"
 )
 
 //go:embed static

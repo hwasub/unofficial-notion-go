@@ -285,14 +285,12 @@ func normalizeCustomEmojis(value any) map[string]string {
 }
 
 func pruneDanglingBlocks(blocks map[string]map[string]any) map[string]map[string]any {
-	out := make(map[string]map[string]any, len(blocks))
 	for id, block := range blocks {
 		if notionrecordmap.StringValue(block["type"]) == "" || notionrecordmap.StringValue(block["id"]) == "" {
-			continue
+			delete(blocks, id)
 		}
-		out[id] = block
 	}
-	return out
+	return blocks
 }
 
 // GetTitle returns the plain-text title of a block, reading its "title"
