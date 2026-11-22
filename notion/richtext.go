@@ -422,15 +422,16 @@ func notionMentionResolver(rm recordMap, input RenderInput) mentionResolver {
 	}
 }
 
-// userMentionResolver resolves only user mentions. It is for text rendered
-// inside a link, such as database row and linked page titles, where page
-// mentions must not become nested links.
-func userMentionResolver(rm recordMap) mentionResolver {
-	return func(kind string, value any, _ string) string {
-		if kind != "u" {
+func linkedTitleMentionResolver(rm recordMap, input RenderInput) mentionResolver {
+	return func(kind string, value any, rawText string) string {
+		switch kind {
+		case "u":
+			return userMentionHTML(rm, value)
+		case "ce":
+			return customEmojiHTML(stringValue(value), rawText, rm, input)
+		default:
 			return ""
 		}
-		return userMentionHTML(rm, value)
 	}
 }
 

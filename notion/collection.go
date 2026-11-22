@@ -233,24 +233,27 @@ func renderCollectionViewBody(out *strings.Builder, rm recordMap, coll collectio
 		renderCollectionPlaceholder(out, input.t("notion.database_view", "Database view"), input)
 		return
 	}
-	viewType := sanitizeClassToken(firstNonBlank(view.Type, "list"))
-	properties := visibleCollectionProperties(view, coll)
-	groupProperty := collectionGroupProperty(view)
-	groupSpecs := collectionGroupSpecs(view.Format["collection_groups"], groupProperty)
-	groups := collectionGroups(query, rowIDs, groupSpecs, input)
-	if len(groups) == 0 {
-		groups = collectionGroupsFromView(rm, coll, view, rowIDs)
-	}
-	switch view.Type {
-	case "table":
-		tableProperties := visibleCollectionPropertySpecs(view, coll)
-		if len(groups) > 0 {
-			renderCollectionGroupedTable(out, rm, coll, view, groups, tableProperties, input)
-		} else {
-			renderCollectionTable(out, rm, coll, view, rowIDs, tableProperties, input)
+	groupsForView := func() []collectionGroup {
+		property := collectionGroupProperty(view)
+		specs := collectionGroupSpecs(view.Format["collection_groups"], property)
+		if groups := collectionGroups(query, rowIDs, specs, input); len(groups) > 0 {
+			return groups
 		}
+		return collectionGroupsFromView(rm, coll, view, rowIDs)
+	}
+	if view.Type == "table" {
+		properties := visibleCollectionPropertySpecs(view, coll)
+		if groups := groupsForView(); len(groups) > 0 {
+			renderCollectionGroupedTable(out, rm, coll, view, groups, properties, input)
+		} else {
+			renderCollectionTable(out, rm, coll, view, rowIDs, properties, input)
+		}
+		return
+	}
+	properties := visibleCollectionProperties(view, coll)
+	switch view.Type {
 	case "list":
-		if len(groups) > 0 {
+		if groups := groupsForView(); len(groups) > 0 {
 			renderCollectionGroupedList(out, rm, coll, groups, properties, input)
 		} else {
 			renderCollectionList(out, rm, coll, rowIDs, properties, input)
@@ -262,7 +265,8 @@ func renderCollectionViewBody(out *strings.Builder, rm recordMap, coll collectio
 	case "timeline":
 		renderCollectionTimeline(out, rm, coll, view, rowIDs, properties, input)
 	default:
-		if len(groups) > 0 {
+		viewType := sanitizeClassToken(firstNonBlank(view.Type, "list"))
+		if groups := groupsForView(); len(groups) > 0 {
 			renderCollectionGroupedCards(out, rm, coll, groups, properties, viewType, input, collectionCoverConfig(view))
 		} else {
 			renderCollectionCards(out, rm, coll, rowIDs, properties, viewType, input, collectionCoverConfig(view))

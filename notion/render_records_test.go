@@ -78,7 +78,7 @@ func TestRenderPageLabelsTodoCheckboxes(t *testing.T) {
 	assertContains(t, html, `<input type="checkbox" disabled aria-label="할 일"> <span class="notion-todo__text" id="notion-todo-cccccccccccccccccccccccccccccccc"></span>`)
 }
 
-func TestRenderPageResolvesUserNamesInLinkedTitles(t *testing.T) {
+func TestRenderPageResolvesMentionsInLinkedTitles(t *testing.T) {
 	const (
 		rootID   = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
 		linkedID = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"
@@ -89,17 +89,19 @@ func TestRenderPageResolvesUserNamesInLinkedTitles(t *testing.T) {
 		"block": map[string]any{
 			rootID: map[string]any{"id": rootID, "type": "page", "content": []string{linkedID}},
 			linkedID: map[string]any{"id": linkedID, "type": "page", "parent_id": rootID, "properties": map[string]any{
-				"title": []any{[]any{"Notes for "}, []any{"‣", []any{[]any{"u", userID}}}, []any{" and "}, []any{"‣", []any{[]any{"p", otherID}}}},
+				"title": []any{[]any{"Star", []any{[]any{"ce", "star"}}}, []any{"Notes for "}, []any{"‣", []any{[]any{"u", userID}}}, []any{" and "}, []any{"‣", []any{[]any{"p", otherID}}}},
 			}},
 			otherID: map[string]any{"id": otherID, "type": "page", "properties": map[string]any{"title": []any{[]any{"Other"}}}},
 		},
-		"notion_user": map[string]any{userID: map[string]any{"id": userID, "name": "Pat"}},
+		"custom_emojis": map[string]string{"star": "https://example.com/star.svg"},
+		"notion_user":   map[string]any{userID: map[string]any{"id": userID, "name": "Pat"}},
 	})
 	html, err := RenderPage(RenderInput{RecordMap: recordMap, PageID: rootID, PagePaths: map[string]string{linkedID: "linked", otherID: "other"}, ResourceSlug: "doc"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	assertContains(t, html, "@Pat")
+	assertContains(t, html, `<img class="notion-custom-emoji" src="https://example.com/star.svg" loading="lazy" decoding="async" alt="Star">`)
 	if strings.Count(html, "<a") != 1 {
 		t.Fatalf("linked page title nests links: %s", html)
 	}

@@ -33,7 +33,7 @@ func TestRenderPageRendersCollectionViewRows(t *testing.T) {
 				"id":   rowID,
 				"type": "page",
 				"properties": map[string]any{
-					"title":  [][]any{{"Launch"}},
+					"title":  [][]any{{"Launch"}, {"Star", [][]any{{"ce", "star"}}}},
 					"due":    [][]any{{"‣", [][]any{{"d", map[string]any{"start_date": "2026-06-01"}}}}},
 					"status": [][]any{{"Ready"}},
 					"tags":   [][]any{{"alpha,beta"}},
@@ -59,6 +59,7 @@ func TestRenderPageRendersCollectionViewRows(t *testing.T) {
 				},
 			},
 		},
+		"custom_emojis": map[string]string{"star": "https://example.com/star.svg"},
 		"collection": map[string]any{
 			collectionID: map[string]any{
 				"id":   collectionID,
@@ -127,7 +128,7 @@ func TestRenderPageRendersCollectionViewRows(t *testing.T) {
 		PageID:       rootID,
 		ResourceSlug: "roadmap",
 		PagePaths:    map[string]string{rowID: rowID, relatedID: relatedID},
-		AssetURLs:    map[string]string{notionSpec: "/notion-assets/local/local-spec.pdf"},
+		AssetURLs:    map[string]string{notionSpec: "/notion-assets/local/local-spec.pdf", "custom_emoji:star": "/notion-assets/star.svg"},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -139,7 +140,7 @@ func TestRenderPageRendersCollectionViewRows(t *testing.T) {
 	assertContains(t, html, `<span class="notion-property-head__icon notion-property-head__icon--date" aria-hidden="true"></span><span class="notion-property-head__label">Due</span>`)
 	assertContains(t, html, `<span class="notion-property-head__icon notion-property-head__icon--number" aria-hidden="true"></span><span class="notion-property-head__label">Budget</span>`)
 	assertContains(t, html, `<span class="notion-property-head__icon notion-property-head__icon--formula" aria-hidden="true"></span><span class="notion-property-head__label">Score</span>`)
-	assertContains(t, html, `<td class="notion-collection-cell--title"><a class="notion-collection-title" href="/roadmap/cccccccc-cccc-cccc-cccc-cccccccccccc"><span class="notion-page-icon" aria-hidden="true">🧪</span>Launch</a></td>`)
+	assertContains(t, html, `<td class="notion-collection-cell--title"><a class="notion-collection-title" href="/roadmap/cccccccc-cccc-cccc-cccc-cccccccccccc"><span class="notion-page-icon" aria-hidden="true">🧪</span>Launch<img class="notion-custom-emoji" src="/notion-assets/star.svg" loading="lazy" decoding="async" alt="Star"></a></td>`)
 	assertContains(t, html, `<td><span class="notion-property-pills"><span class="notion-property-pill notion-color--green-background">Ready</span></span></td>`)
 	assertContains(t, html, `<td><span class="notion-property-pills"><span class="notion-property-pill notion-color--blue-background">alpha</span><span class="notion-property-pill notion-color--red-background">beta</span></span></td>`)
 	if strings.Contains(html, "onclick") {

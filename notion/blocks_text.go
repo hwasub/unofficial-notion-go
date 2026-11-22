@@ -83,17 +83,17 @@ func renderLinkedPageBlock(out *strings.Builder, rm recordMap, blk block, input 
 		if href := notionPageHrefForInput(input, pageID); href != "" {
 			// The title sits inside the link, so its page mentions must not
 			// become links of their own.
-			linkTitle := richTextWithResolver(blk.Properties["title"], userMentionResolver(rm))
+			linkTitle := richTextWithResolver(blk.Properties["title"], linkedTitleMentionResolver(rm, input))
 			out.WriteString(`<p class="notion-subpage"><a`)
 			out.WriteString(attr("href", href))
 			out.WriteString(`>`)
 			renderLinkedPageIcon(out, rm, blk, pageID, input)
-			out.WriteString(firstNonBlank(linkTitle, linkedPageTitle(rm, pageID), untitled))
+			out.WriteString(linkedPageTitle(rm, pageID, input, linkTitle, untitled))
 			out.WriteString(`</a></p>`)
 			return
 		}
 	}
-	title := firstNonBlank(text, linkedPageTitle(rm, pageID), untitled)
+	title := linkedPageTitle(rm, pageID, input, text, untitled)
 	if title != "" {
 		out.WriteString(`<p class="notion-alias">`)
 		renderLinkedPageIcon(out, rm, blk, pageID, input)
@@ -110,12 +110,15 @@ func renderLinkedPageIcon(out *strings.Builder, rm recordMap, blk block, pageID 
 	renderPageIcon(out, rm, blk, input)
 }
 
-func linkedPageTitle(rm recordMap, pageID string) string {
+func linkedPageTitle(rm recordMap, pageID string, input RenderInput, title, untitled string) string {
+	if strings.TrimSpace(title) != "" {
+		return title
+	}
 	page, ok := rm.Block[pageID]
 	if !ok || page.Type != "page" {
-		return ""
+		return untitled
 	}
-	return richTextWithResolver(page.Properties["title"], userMentionResolver(rm))
+	return firstNonBlank(richTextWithResolver(page.Properties["title"], linkedTitleMentionResolver(rm, input)), untitled)
 }
 
 func linkedPageID(blk block) (string, bool) {
