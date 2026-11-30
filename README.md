@@ -59,7 +59,7 @@ production deployment.
 Install the current release explicitly:
 
 ```sh
-go get gitlab.com/hwasub/unofficial-notion-go@v0.2.4
+go get gitlab.com/hwasub/unofficial-notion-go@v0.2.5
 ```
 
 The following program fetches one page, renders its text and external content,
@@ -461,6 +461,12 @@ Before exposing rendered pages to users:
 
 This section summarizes user-visible changes. Follow the linked comparisons for
 the complete code history.
+
+### v0.2.5 — 2026-11-30
+
+- Reject overlong page IDs during ingestion and ignore IDs in URL queries and fragments.
+- Recover stable download URLs for expired Notion image CDN links and normalize built-in image paths.
+- Preserve author-supplied image alt text and invalidate cached HTML from earlier renderers.
 
 ### v0.2.4 — 2026-11-22
 

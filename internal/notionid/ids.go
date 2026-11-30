@@ -11,11 +11,16 @@ import (
 	"strings"
 )
 
+const (
+	compactIDExpr = `[0-9a-f]{32}`
+	uuidExpr      = `[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}`
+)
+
 var (
-	compactIDPattern = regexp.MustCompile(`^[0-9a-f]{32}$`)
-	pageIDPattern    = regexp.MustCompile(`[0-9a-fA-F]{32}|[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}`)
-	apiCompactIDRe   = regexp.MustCompile(`\b([\da-f]{32})\b`)
-	apiUUIDRe        = regexp.MustCompile(`\b([\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12})\b`)
+	compactIDPattern = regexp.MustCompile("^" + compactIDExpr + "$")
+	pageIDPattern    = regexp.MustCompile(`\b(?:` + compactIDExpr + `|(?i:` + uuidExpr + `))\b`)
+	apiCompactIDRe   = regexp.MustCompile(`\b(` + compactIDExpr + `)\b`)
+	apiUUIDRe        = regexp.MustCompile(`\b(` + uuidExpr + `)\b`)
 )
 
 // CompactID returns value as a lowercase 32-character ID with all hyphens
@@ -44,15 +49,11 @@ func ParsePageID(input any) string {
 	if value == "" || value == "<nil>" {
 		return ""
 	}
-	if direct := HyphenatePageID(value); direct != "" {
-		return direct
+	parsed, err := url.Parse(value)
+	if err != nil {
+		return ""
 	}
-
-	pathname := value
-	if parsed, err := url.Parse(value); err == nil && parsed.Path != "" {
-		pathname = parsed.Path
-	}
-	matches := pageIDPattern.FindAllString(pathname, -1)
+	matches := pageIDPattern.FindAllString(parsed.Path, -1)
 	if len(matches) == 0 {
 		return ""
 	}

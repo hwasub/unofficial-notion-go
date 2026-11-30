@@ -6,6 +6,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"gitlab.com/hwasub/unofficial-notion-go/internal/notionasset"
 	"gitlab.com/hwasub/unofficial-notion-go/internal/notionid"
@@ -86,10 +87,14 @@ func CollectAssets(recordMap NormalizedRecordMap, pageID string) []AssetSnapshot
 		}
 	}
 	assets = append(assets, customEmojiAssets(recordMap, pageID)...)
+	now := time.Now()
 	for i := range assets {
 		assets[i].Source = notionasset.Source(assets[i].Source)
-		if assets[i].SignedURL == "" || strings.HasPrefix(assets[i].SignedURL, "attachment:") {
+		if assets[i].SignedURL == "" || strings.HasPrefix(assets[i].SignedURL, "attachment:") || notionasset.Expired(assets[i].SignedURL, now) {
 			blockID := strings.SplitN(assets[i].BlockID, ":", 2)[0]
+			if assets[i].Type == "custom_emoji" {
+				blockID = assets[i].PageID
+			}
 			assets[i].SignedURL = notionImageProxyURL(blocks[blockID], assets[i].Source)
 		}
 	}

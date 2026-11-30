@@ -869,10 +869,7 @@ func renderImageBlock(out *strings.Builder, rm recordMap, blk block, input Rende
 	}
 	if src != "" {
 		renderMediaFigureStart(out, blk, "image")
-		alt := plainText(blk.Properties["caption"])
-		if strings.TrimSpace(alt) == "" {
-			alt = fileLabel(source)
-		}
+		alt := firstNonBlank(plainText(blk.Properties["alt_text"]), plainText(blk.Properties["caption"]), fileLabel(source))
 		if href := imageHyperlinkHref(blk, input); href != "" {
 			renderHyperlinkedImage(out, "notion-media__link", src, alt, href)
 		} else {
