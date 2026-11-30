@@ -2,8 +2,12 @@
 package notionasset
 
 import (
+	"encoding/base64"
+	"encoding/json"
 	"net/url"
+	"strconv"
 	"strings"
+	"time"
 )
 
 const Origin = "https://app.notion.com"
@@ -116,6 +120,9 @@ func source(raw string, depth int) string {
 	} else if Signed(raw) {
 		return ""
 	}
+	if legacyBuiltin(u) {
+		u.Host = "app.notion.com"
+	}
 	u.Scheme = "https"
 	return u.String()
 }
@@ -129,7 +136,52 @@ func DownloadURL(raw string) string {
 	if inner := proxySource(u); inner != "" && Source(inner) == "" {
 		return ""
 	}
+	if legacyBuiltin(u) && !Signed(raw) {
+		u.Host = "app.notion.com"
+	}
 	return u.String()
+}
+
+func legacyBuiltin(u *url.URL) bool {
+	host := strings.ToLower(u.Hostname())
+	return (host == "www.notion.so" || host == "notion.so") && (strings.HasPrefix(u.Path, "/images/") || strings.HasPrefix(u.Path, "/icons/"))
+}
+
+func Expired(raw string, now time.Time) bool {
+	for depth := 0; depth <= 5 && raw != ""; depth++ {
+		u := parsed(raw)
+		if u == nil || !IsAsset(raw) {
+			return false
+		}
+		q := u.Query()
+		for _, key := range []string{"exp", "Expires", "expirationTimestamp"} {
+			n, err := strconv.ParseInt(q.Get(key), 10, 64)
+			if err != nil || n <= 0 {
+				continue
+			}
+			expiry := time.Unix(n, 0)
+			if key == "expirationTimestamp" && n >= 1_000_000_000_000 {
+				expiry = time.UnixMilli(n)
+			}
+			if !expiry.After(now) {
+				return true
+			}
+		}
+		if strings.EqualFold(u.Hostname(), "img.notionusercontent.com") {
+			token := strings.Split(q.Get("tok"), ".")
+			if len(token) == 3 {
+				body, err := base64.RawURLEncoding.DecodeString(token[1])
+				var claims struct {
+					Expires int64 `json:"exp"`
+				}
+				if err == nil && json.Unmarshal(body, &claims) == nil && claims.Expires > 0 && claims.Expires <= now.Unix() {
+					return true
+				}
+			}
+		}
+		raw = proxySource(u)
+	}
+	return false
 }
 
 func SigningSource(raw string) string {

@@ -4,6 +4,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestStableSourcesAndCredentials(t *testing.T) {
@@ -41,5 +42,23 @@ func TestStableSourcesAndCredentials(t *testing.T) {
 	legacy := "https://s3.us-west-2.amazonaws.com/secure.notion-static.com/file/a?X-Amz-Signature=secret"
 	if strings.Contains(ForStorage(legacy), "?") {
 		t.Fatal("legacy signature persisted")
+	}
+}
+
+func TestExpiredImageCDNTokens(t *testing.T) {
+	const cdn = "https://img.notionusercontent.com/image"
+	now := time.Unix(2_000_000_000, 0)
+	for _, tc := range []struct {
+		url     string
+		expired bool
+	}{
+		{cdn + "?tok=header.eyJleHAiOjIwMDAwMDAwMDB9.signature", true},
+		{cdn + "?tok=bad", false},
+		{Origin + "/image/" + url.PathEscape(cdn+"?exp=1&sig=expired") + "?exp=4102444800", true},
+		{"https://images.example.com/image?exp=1", false},
+	} {
+		if got := Expired(tc.url, now); got != tc.expired {
+			t.Errorf("Expired(%q) = %v, want %v", tc.url, got, tc.expired)
+		}
 	}
 }

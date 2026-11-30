@@ -80,3 +80,33 @@ func TestCollectionHiddenTitlesForSingleAndMultipleViews(t *testing.T) {
 		}
 	}
 }
+
+func TestRenderImageAuthorAltText(t *testing.T) {
+	const rootID = "11111111-1111-4111-8111-111111111111"
+	const imageID = "22222222-2222-4222-8222-222222222222"
+	for _, tc := range []struct{ name, source, alt, caption, want string }{
+		{"local", "attachment:image-id:image.png", "Notion image", "Separate caption", "Notion image"},
+		{"external", "https://images.unsplash.com/photo-1500530855697-b586d89ba3ee", "External image", "", "External image"},
+		{"caption fallback", "https://example.com/picture.png", "", "Caption", "Caption"},
+		{"filename fallback", "https://example.com/picture.png", "", "", "picture.png"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			recordMap := marshalRecordMap(t, map[string]any{
+				rootID:  map[string]any{"id": rootID, "type": "page", "content": []string{imageID}},
+				imageID: map[string]any{"id": imageID, "type": "image", "properties": map[string]any{"source": [][]string{{tc.source}}, "alt_text": [][]string{{tc.alt}}, "caption": [][]string{{tc.caption}}}},
+			})
+			input := RenderInput{RecordMap: recordMap, PageID: rootID}
+			if tc.name == "local" {
+				input.AssetURLs = map[string]string{imageID: "/local.png"}
+			}
+			html, err := RenderPage(input)
+			if err != nil {
+				t.Fatal(err)
+			}
+			assertContains(t, html, `alt="`+tc.want+`"`)
+			if tc.caption != "" {
+				assertContains(t, html, "<figcaption>"+tc.caption+"</figcaption>")
+			}
+		})
+	}
+}
