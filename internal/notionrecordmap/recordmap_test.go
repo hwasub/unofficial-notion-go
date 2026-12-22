@@ -100,6 +100,24 @@ func TestGetPageContentBlockIDsFollowsAliasPointersWithoutCycling(t *testing.T) 
 	}
 }
 
+func TestStructuralBlockRefsLeavesOutMentions(t *testing.T) {
+	block := map[string]any{"value": map[string]any{
+		"id":      "block",
+		"content": []any{"child", ""},
+		"format": map[string]any{
+			"alias_pointer":                  map[string]any{"id": "alias"},
+			"transclusion_reference_pointer": map[string]any{"id": "synced"},
+		},
+		"properties": map[string]any{"title": []any{[]any{"‣", []any{[]any{"p", "mention"}}}}},
+	}}
+	if got, want := StructuralBlockRefs(block), []string{"alias", "synced", "child"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("refs = %v, want %v", got, want)
+	}
+	if got := StructuralBlockRefs(map[string]any{"role": "none"}); got != nil {
+		t.Fatalf("refs of an empty record = %v", got)
+	}
+}
+
 func TestGetPageContentBlockIDsIsDeterministicAndDepthBounded(t *testing.T) {
 	blocks := map[string]any{
 		"root": map[string]any{"value": map[string]any{"id": "root", "type": "page", "content": []any{"chain-0"}, "properties": map[string]any{

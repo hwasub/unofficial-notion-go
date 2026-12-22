@@ -151,6 +151,7 @@ type PageOptions struct {
 	CollectionReducerLimit  int  // maximum rows requested per collection reducer (defaults to 999)
 	FetchRelationPages      bool // reserved for relation-page loading; currently ignored
 	MaxBlocks               int  // optional maximum block records allowed while assembling the page
+	MaxMissingBlocks        int  // referenced blocks FetchMissingBlocks may leave unloaded before GetPage fails; 0 requires them all
 }
 
 // CollectionOptions controls a single GetCollectionData query. The zero value is
@@ -309,11 +310,15 @@ func (c *Client) GetPage(ctx context.Context, pageID string, opts PageOptions) (
 				// The upstream returned none of the pending blocks (not found,
 				// access revoked, or keyed differently). Returning a typed error
 				// keeps callers from mistaking a partial record map for a complete
-				// page snapshot.
+				// page snapshot; those that opt in through MaxMissingBlocks can
+				// list the gaps with MissingBlockIDs.
 				if !recordMapHasBlockID(blocks, rootPageID) {
 					return nil, pageNotFoundError(rootPageID)
 				}
-				return nil, missingBlocksError(len(pending))
+				if len(pending) > opts.MaxMissingBlocks {
+					return nil, missingBlocksError(len(pending))
+				}
+				break
 			}
 			// New blocks may reference further content; the traversal is only
 			// recomputed here, after a merge actually changed the block table.
@@ -378,6 +383,38 @@ func (c *Client) GetPage(ctx context.Context, pageID string, opts PageOptions) (
 		}
 	}
 	return recordMap, nil
+}
+
+// MissingBlockIDs returns the IDs of blocks that the page identified by pageID
+// refers to but recordMap does not hold, in traversal order. content lists page
+// content: child blocks, link-to-page targets, and synced block sources.
+// mentions lists targets that only inline page mentions refer to; the page reads
+// complete without them. Both are empty when the root block itself is absent.
+func MissingBlockIDs(recordMap map[string]any, pageID string) (content []string, mentions []string) {
+	blocks := notionrecordmap.AsMap(recordMap["block"])
+	loaded := newRecordKeyIndex(blocks)
+	rootKey := loaded.key(pageID)
+	if rootKey == "" {
+		return nil, nil
+	}
+	ids := notionrecordmap.GetPageContentBlockIDs(recordMap, rootKey)
+	structural := map[string]struct{}{}
+	for _, id := range ids {
+		for _, ref := range notionrecordmap.StructuralBlockRefs(blocks[id]) {
+			structural[ref] = struct{}{}
+		}
+	}
+	for _, id := range ids {
+		if loaded.has(id) {
+			continue
+		}
+		if _, ok := structural[id]; ok {
+			content = append(content, id)
+		} else {
+			mentions = append(mentions, id)
+		}
+	}
+	return content, mentions
 }
 
 // supplementalError decides whether a failed load of referenced records aborts

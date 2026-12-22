@@ -115,6 +115,61 @@ func TestFetchSnapshotSigningFailureIsBestEffort(t *testing.T) {
 	}
 }
 
+func TestFetchSnapshotReportsMissingBlocks(t *testing.T) {
+	const (
+		rootID    = "1ad6e61c-f824-80c9-a6c4-d251043457d3"
+		textID    = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
+		goneID    = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"
+		privateID = "cccccccc-cccc-cccc-cccc-cccccccccccc"
+	)
+	mention := boxed(map[string]any{"id": textID, "type": "text", "parent_id": rootID, "properties": map[string]any{
+		"title": []any{[]any{"‣", []any{[]any{"p", privateID}}}},
+	}})
+	tests := []struct {
+		name     string
+		children []string
+		limit    int
+		missing  int
+		errors   int
+	}{
+		{name: "missing content is counted and reported", children: []string{textID, goneID}, limit: 5, missing: 2, errors: 1},
+		{name: "a private mention is only counted", children: []string{textID}, limit: 5, missing: 1},
+		{name: "strict requests report nothing", children: []string{textID, goneID}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			client := &fakePageClient{getPageRecordMap: map[string]any{"block": map[string]any{
+				rootID: pageBlock(rootID, "Root", tc.children)[1],
+				textID: mention,
+			}}}
+			limits := testLimits()
+			limits.MaxMissingBlocks = tc.limit
+			var logged int
+			snapshot, err := FetchSnapshot(context.Background(), FetchRequest{PageID: rootID}, limits, FetchOptions{
+				Client: client,
+				Now:    fixedNow,
+				Log: func(event string, _ map[string]any) {
+					if event == "notion_blocks_missing" {
+						logged++
+					}
+				},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := client.getPageOptions[0].MaxMissingBlocks; got != tc.limit {
+				t.Fatalf("page client limit = %d, want %d", got, tc.limit)
+			}
+			if snapshot.MissingBlocks != tc.missing || len(snapshot.Errors) != tc.errors {
+				t.Fatalf("missing = %d, errors = %#v", snapshot.MissingBlocks, snapshot.Errors)
+			}
+			if (logged > 0) != (tc.missing > 0) {
+				t.Fatalf("logged %d missing-block events", logged)
+			}
+		})
+	}
+}
+
 func TestFetchSnapshotRejectsMaxBlocks(t *testing.T) {
 	rootID := "1ad6e61c-f824-80c9-a6c4-d251043457d3"
 	childID := "878d7114-b59d-453e-adbb-d56faf9c66d4"

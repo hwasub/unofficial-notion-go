@@ -24,6 +24,21 @@ func TestRequestLimitsClamp(t *testing.T) {
 	}
 }
 
+func TestMaxMissingBlocksIsStrictByDefaultAndClamped(t *testing.T) {
+	for _, tc := range []struct{ request, want int }{{0, 0}, {-1, 0}, {10, 10}, {1000, hardMaxMissingBlocks}} {
+		got := RequestLimitsForRequest(FetchRequest{MaxMissingBlocks: tc.request}, DefaultLimits{})
+		if got.MaxMissingBlocks != tc.want {
+			t.Fatalf("request %d resolved to %d, want %d", tc.request, got.MaxMissingBlocks, tc.want)
+		}
+		if literal := normalizeRequestLimits(RequestLimits{MaxMissingBlocks: tc.request}); literal.MaxMissingBlocks != tc.want {
+			t.Fatalf("literal %d normalized to %d, want %d", tc.request, literal.MaxMissingBlocks, tc.want)
+		}
+	}
+	if got := FetchRequestFromMap(map[string]any{"max_missing_blocks": "7"}).MaxMissingBlocks; got != 7 {
+		t.Fatalf("map request = %d, want 7", got)
+	}
+}
+
 func TestNormalizeRequestLimitsTreatsZeroAsDefault(t *testing.T) {
 	got := normalizeRequestLimits(RequestLimits{})
 	want := RequestLimits{MaxAssets: 0, MaxBlocks: defaultMaxBlocks, TimeoutMS: defaultTimeoutMS, MaxResponseBytes: defaultMaxResponseBytes}

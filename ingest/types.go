@@ -9,11 +9,12 @@ const SnapshotSchemaVersion = 1
 // per-request limit overrides. Either PageID or URL must resolve to a valid
 // page ID. A zero value for a limit field means "use the default".
 type FetchRequest struct {
-	PageID    string `json:"page_id,omitempty"`
-	URL       string `json:"url,omitempty"`
-	MaxAssets int    `json:"max_assets,omitempty"`
-	MaxBlocks int    `json:"max_blocks,omitempty"`
-	TimeoutMS int    `json:"timeout_ms,omitempty"`
+	PageID           string `json:"page_id,omitempty"`
+	URL              string `json:"url,omitempty"`
+	MaxAssets        int    `json:"max_assets,omitempty"`
+	MaxBlocks        int    `json:"max_blocks,omitempty"`
+	MaxMissingBlocks int    `json:"max_missing_blocks,omitempty"`
+	TimeoutMS        int    `json:"timeout_ms,omitempty"`
 }
 
 // DefaultLimits holds the server-wide ingest limits and the hard ceilings that
@@ -34,6 +35,7 @@ type DefaultLimits struct {
 type RequestLimits struct {
 	MaxAssets        int // maximum assets returned in the snapshot; 0 returns none
 	MaxBlocks        int // maximum blocks allowed before the fetch fails; 0 selects 5000
+	MaxMissingBlocks int // referenced blocks Notion may omit before the fetch fails; 0 requires a complete page
 	TimeoutMS        int // page-fetch timeout in milliseconds, clamped to 1-300 s; 0 selects 60 s
 	MaxResponseBytes int // maximum accepted Notion response size in bytes; 0 selects 15 MiB
 }
@@ -56,6 +58,11 @@ type Snapshot struct {
 	Assets        []AssetSnapshot `json:"assets"`         // discovered assets, capped at MaxAssets
 	Errors        []SnapshotError `json:"errors"`         // non-fatal errors encountered during the fetch
 	Truncated     SnapshotFlags   `json:"truncated"`      // whether assets or blocks were truncated
+
+	// MissingBlocks counts the referenced blocks Notion did not return, up to
+	// RequestLimits.MaxMissingBlocks. Missing page content is also reported in
+	// Errors; missing targets of inline page mentions are only counted here.
+	MissingBlocks int `json:"missing_blocks,omitempty"`
 }
 
 // SnapshotLimits records the asset and block limits that applied when a

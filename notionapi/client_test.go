@@ -626,6 +626,53 @@ func TestGetPageRejectsUnresolvedMissingBlocks(t *testing.T) {
 	}
 }
 
+func TestGetPageToleratesBoundedMissingBlocks(t *testing.T) {
+	const (
+		rootID    = "1ad6e61c-f824-80c9-a6c4-d251043457d3"
+		textID    = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
+		goneID    = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"
+		privateID = "cccccccc-cccc-cccc-cccc-cccccccccccc"
+	)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/loadPageChunk":
+			_ = json.NewEncoder(w).Encode(map[string]any{"recordMap": map[string]any{"block": map[string]any{
+				rootID: map[string]any{"value": map[string]any{"id": rootID, "type": "page", "content": []string{textID, goneID}}},
+			}}})
+		case "/syncRecordValuesMain":
+			_ = json.NewEncoder(w).Encode(map[string]any{"recordMap": map[string]any{"block": map[string]any{
+				textID: map[string]any{"value": map[string]any{"id": textID, "type": "text", "properties": map[string]any{
+					"title": []any{[]any{"‣", []any{[]any{"p", privateID}}}},
+				}}},
+				privateID: map[string]any{"role": "none"},
+			}}})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+	client := New(WithAPIBaseURL(server.URL))
+
+	_, err := client.GetPage(context.Background(), rootID, PageOptions{FetchMissingBlocks: true, MaxMissingBlocks: 1})
+	var httpErr *HTTPError
+	if !errors.As(err, &httpErr) || httpErr.Code != ErrorCodeMissingBlocks {
+		t.Fatalf("two missing blocks with a budget of one: error = %#v, want %s", err, ErrorCodeMissingBlocks)
+	}
+
+	recordMap, err := client.GetPage(context.Background(), rootID, PageOptions{FetchMissingBlocks: true, MaxMissingBlocks: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	content, mentions := MissingBlockIDs(recordMap, rootID)
+	if !reflect.DeepEqual(content, []string{goneID}) || !reflect.DeepEqual(mentions, []string{privateID}) {
+		t.Fatalf("missing content = %v, mentions = %v", content, mentions)
+	}
+	if content, mentions := MissingBlockIDs(recordMap, goneID); content != nil || mentions != nil {
+		t.Fatalf("absent root reported content = %v, mentions = %v", content, mentions)
+	}
+}
+
 func TestGetPageRequiresRequestedRootBlock(t *testing.T) {
 	rootID := "1ad6e61c-f824-80c9-a6c4-d251043457d3"
 	otherID := "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"

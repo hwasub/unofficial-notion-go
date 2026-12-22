@@ -16,6 +16,7 @@ const (
 	defaultMaxBlocks        = 5000
 	defaultTimeoutMS        = 60000
 	defaultMaxResponseBytes = 15728640
+	hardMaxMissingBlocks    = 100
 )
 
 // DefaultLimitsFromEnv builds DefaultLimits from NOTION_INGESTOR_* environment
@@ -41,6 +42,7 @@ func RequestLimitsFromMap(body map[string]any, defaults DefaultLimits) RequestLi
 	return RequestLimits{
 		MaxAssets:        clamp(body["max_assets"], defaults.MaxAssets, 0, defaults.HardMaxAssets),
 		MaxBlocks:        clamp(body["max_blocks"], defaults.MaxBlocks, 1, defaults.HardMaxBlocks),
+		MaxMissingBlocks: clamp(body["max_missing_blocks"], 0, 0, hardMaxMissingBlocks),
 		TimeoutMS:        clamp(body["timeout_ms"], defaults.TimeoutMS, 1000, 300000),
 		MaxResponseBytes: defaults.MaxResponseBytes,
 	}
@@ -57,6 +59,9 @@ func RequestLimitsForRequest(req FetchRequest, defaults DefaultLimits) RequestLi
 	if req.MaxBlocks != 0 {
 		body["max_blocks"] = req.MaxBlocks
 	}
+	if req.MaxMissingBlocks != 0 {
+		body["max_missing_blocks"] = req.MaxMissingBlocks
+	}
 	if req.TimeoutMS != 0 {
 		body["timeout_ms"] = req.TimeoutMS
 	}
@@ -64,15 +69,16 @@ func RequestLimitsForRequest(req FetchRequest, defaults DefaultLimits) RequestLi
 }
 
 // FetchRequestFromMap builds a FetchRequest from a raw request body map,
-// reading the page_id, url, max_assets, max_blocks, and timeout_ms fields and
-// parsing numeric values leniently.
+// reading the page_id, url, max_assets, max_blocks, max_missing_blocks, and
+// timeout_ms fields and parsing numeric values leniently.
 func FetchRequestFromMap(body map[string]any) FetchRequest {
 	return FetchRequest{
-		PageID:    notionrecordmap.StringValue(body["page_id"]),
-		URL:       notionrecordmap.StringValue(body["url"]),
-		MaxAssets: intValue(body["max_assets"]),
-		MaxBlocks: intValue(body["max_blocks"]),
-		TimeoutMS: intValue(body["timeout_ms"]),
+		PageID:           notionrecordmap.StringValue(body["page_id"]),
+		URL:              notionrecordmap.StringValue(body["url"]),
+		MaxAssets:        intValue(body["max_assets"]),
+		MaxBlocks:        intValue(body["max_blocks"]),
+		MaxMissingBlocks: intValue(body["max_missing_blocks"]),
+		TimeoutMS:        intValue(body["timeout_ms"]),
 	}
 }
 
@@ -90,6 +96,7 @@ func normalizeDefaultLimits(defaults DefaultLimits) DefaultLimits {
 
 func normalizeRequestLimits(limits RequestLimits) RequestLimits {
 	limits.MaxAssets = max(limits.MaxAssets, 0)
+	limits.MaxMissingBlocks = min(max(limits.MaxMissingBlocks, 0), hardMaxMissingBlocks)
 	if limits.MaxBlocks <= 0 {
 		limits.MaxBlocks = defaultMaxBlocks
 	}

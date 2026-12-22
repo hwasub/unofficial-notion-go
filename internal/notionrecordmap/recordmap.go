@@ -174,16 +174,8 @@ func GetPageContentBlockIDs(recordMap map[string]any, blockID string) []string {
 				}
 			}
 		}
-		if format := AsMap(block["format"]); format != nil {
-			for _, key := range []string{"alias_pointer", "transclusion_reference_pointer"} {
-				pointer := AsMap(format[key])
-				if pointer == nil {
-					continue
-				}
-				if value := StringValue(pointer["id"]); value != "" {
-					addContentBlocks(value, depth+1)
-				}
-			}
+		for _, value := range formatPointers(block) {
+			addContentBlocks(value, depth+1)
 		}
 
 		content := AsSlice(block["content"])
@@ -202,6 +194,37 @@ func GetPageContentBlockIDs(recordMap map[string]any, blockID string) []string {
 	}
 
 	addContentBlocks(rootBlockID, 0)
+	return out
+}
+
+// StructuralBlockRefs returns the IDs of the blocks that value, a block record,
+// includes as content: its children, its link-to-page target, and its synced
+// block source. Inline page mentions are not content and are left out.
+func StructuralBlockRefs(value any) []string {
+	block := GetBlockValue(value)
+	if block == nil {
+		return nil
+	}
+	out := formatPointers(block)
+	for _, child := range AsSlice(block["content"]) {
+		if id := StringValue(child); id != "" {
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
+func formatPointers(block map[string]any) []string {
+	format := AsMap(block["format"])
+	if format == nil {
+		return nil
+	}
+	var out []string
+	for _, key := range []string{"alias_pointer", "transclusion_reference_pointer"} {
+		if value := StringValue(AsMap(format[key])["id"]); value != "" {
+			out = append(out, value)
+		}
+	}
 	return out
 }
 

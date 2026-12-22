@@ -20,6 +20,9 @@ type Snapshot struct {
 	Assets        []AssetSnapshot `json:"assets"`
 	Errors        []SnapshotError `json:"errors"`    // non-fatal fetch errors encountered while capturing
 	Truncated     SnapshotFlags   `json:"truncated"` // which limits were hit during capture
+
+	// MissingBlocks counts the referenced blocks Notion did not return.
+	MissingBlocks int `json:"missing_blocks,omitempty"`
 }
 
 // SnapshotLimits records the asset and block caps applied while capturing a
