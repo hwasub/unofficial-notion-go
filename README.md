@@ -59,7 +59,7 @@ production deployment.
 Install the current release explicitly:
 
 ```sh
-go get gitlab.com/hwasub/unofficial-notion-go@v0.2.5
+go get gitlab.com/hwasub/unofficial-notion-go@v0.2.6
 ```
 
 The following program fetches one page, renders its text and external content,
@@ -428,8 +428,9 @@ Before exposing rendered pages to users:
 
 1. Keep finite fetch and render limits; the library defaults are a useful
    baseline.
-2. Inspect `Snapshot.Errors` and `Snapshot.Truncated` so partial asset or
-   collection results are visible to operators and readers.
+2. Inspect `Snapshot.Errors`, `Snapshot.Truncated`, and `Snapshot.MissingBlocks`
+   so partial page, asset, or collection results are visible to operators and
+   readers.
 3. Download signed asset URLs immediately, store the bytes on an origin you
    control, and pass only those stable URLs to `RenderInput.AssetURLs`.
 4. Map linked pages through `RenderInput.PageURLs` or a route backed by
@@ -461,6 +462,19 @@ Before exposing rendered pages to users:
 
 This section summarizes user-visible changes. Follow the linked comparisons for
 the complete code history.
+
+### v0.2.6 — 2026-12-22
+
+- Add an opt-in bound on blocks Notion does not return, such as a mention of a
+  private page or a deleted child. Set `ingest.FetchRequest.MaxMissingBlocks`
+  (or `notionapi.PageOptions.MaxMissingBlocks`) to accept a page with up to that
+  many gaps. The default stays 0: any gap fails with `missing_blocks`.
+- Report accepted gaps. `Snapshot.MissingBlocks` counts them, missing page
+  content also adds one `Snapshot.Errors` entry, and
+  `notionapi.MissingBlockIDs` lists the IDs.
+
+**Upgrade notes:** Existing calls behave as before. The snapshot gains an
+optional `missing_blocks` field; the schema version is unchanged.
 
 ### v0.2.5 — 2026-11-30
 
