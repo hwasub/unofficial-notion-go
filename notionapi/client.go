@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -300,20 +301,21 @@ func (c *Client) GetPage(ctx context.Context, pageID string, opts PageOptions) (
 				return nil, maxBlocksExceededError(opts.MaxBlocks)
 			}
 			before := len(blocks)
-			for start := 0; start < len(pending); start += opts.ChunkLimit {
+			batches := slices.Collect(slices.Chunk(pending, opts.ChunkLimit))
+			for group := range slices.Chunk(batches, opts.Concurrency) {
 				if err := ctx.Err(); err != nil {
 					return nil, err
 				}
-				end := min(start+opts.ChunkLimit, len(pending))
-				chunk, err := c.GetBlocks(ctx, pending[start:end])
+				answers, err := c.getBlockBatches(ctx, group)
 				if err != nil {
 					return nil, err
 				}
-				newBlocks := notionrecordmap.AsMap(notionrecordmap.AsMap(chunk["recordMap"])["block"])
-				if err := enforceMapMergeMaxBlocks(blocks, newBlocks, opts.MaxBlocks); err != nil {
-					return nil, err
+				for _, newBlocks := range answers {
+					if err := enforceMapMergeMaxBlocks(blocks, newBlocks, opts.MaxBlocks); err != nil {
+						return nil, err
+					}
+					mergeMap(blocks, newBlocks)
 				}
-				mergeMap(blocks, newBlocks)
 			}
 			if len(blocks) == before {
 				// The upstream returned none of the pending blocks (not found,
@@ -597,6 +599,33 @@ func (c *Client) GetBlocks(ctx context.Context, blockIDs []string) (map[string]a
 		requests = append(requests, map[string]any{"table": "block", "id": id, "version": -1})
 	}
 	return c.Fetch(ctx, "syncRecordValuesMain", map[string]any{"requests": requests}, nil, nil)
+}
+
+// getBlockBatches requests several batches of blocks at the same time and
+// returns the blocks of every batch, in the order of batches. The first request
+// that fails cancels the others, and its error is returned.
+func (c *Client) getBlockBatches(ctx context.Context, batches [][]string) ([]map[string]any, error) {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	answers := make([]map[string]any, len(batches))
+	var requests sync.WaitGroup
+	var failure sync.Once
+	var firstErr error
+	for i, blockIDs := range batches {
+		requests.Go(func() {
+			answer, err := c.GetBlocks(ctx, blockIDs)
+			if err != nil {
+				failure.Do(func() {
+					firstErr = err
+					cancel()
+				})
+				return
+			}
+			answers[i] = notionrecordmap.AsMap(notionrecordmap.AsMap(answer["recordMap"])["block"])
+		})
+	}
+	requests.Wait()
+	return answers, firstErr
 }
 
 // GetSignedFileURLs resolves signed download URLs for the given file requests

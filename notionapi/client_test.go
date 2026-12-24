@@ -5,9 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -748,6 +750,7 @@ func TestGetPageBatchesMissingBlockRequests(t *testing.T) {
 		"aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaa4",
 		"aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaa5",
 	}
+	var mu sync.Mutex
 	var batchSizes []int
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -765,7 +768,9 @@ func TestGetPageBatchesMissingBlockRequests(t *testing.T) {
 			if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
 				t.Fatal(err)
 			}
+			mu.Lock()
 			batchSizes = append(batchSizes, len(request.Requests))
+			mu.Unlock()
 			blocks := map[string]any{}
 			for _, item := range request.Requests {
 				blocks[item.ID] = map[string]any{"value": map[string]any{"id": item.ID, "type": "text"}}
@@ -785,8 +790,116 @@ func TestGetPageBatchesMissingBlockRequests(t *testing.T) {
 	if got := len(notionrecordmap.AsMap(recordMap["block"])); got != 1+len(children) {
 		t.Fatalf("block count = %d, want %d", got, 1+len(children))
 	}
-	if !reflect.DeepEqual(batchSizes, []int{2, 2, 1}) {
-		t.Fatalf("batch sizes = %#v, want [2 2 1]", batchSizes)
+	slices.Sort(batchSizes) // the batches are requested at the same time
+	if !reflect.DeepEqual(batchSizes, []int{1, 2, 2}) {
+		t.Fatalf("batch sizes = %#v, want [1 2 2]", batchSizes)
+	}
+}
+
+// pageWithMissingBlocks serves a page of which only the root block is loaded.
+// loadBlocks answers the requests for its children.
+func pageWithMissingBlocks(t *testing.T, rootID string, children []string, loadBlocks http.HandlerFunc) *httptest.Server {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/loadPageChunk":
+			_ = json.NewEncoder(w).Encode(map[string]any{"recordMap": map[string]any{"block": map[string]any{
+				rootID: map[string]any{"value": map[string]any{"id": rootID, "type": "page", "content": children}},
+			}}})
+		case "/syncRecordValuesMain":
+			loadBlocks(w, r)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(server.Close)
+	return server
+}
+
+func TestGetPageLoadsMissingBlocksConcurrently(t *testing.T) {
+	const rootID = "1ad6e61c-f824-80c9-a6c4-d251043457d3"
+	const concurrency = 2
+	children := []string{"block-1", "block-2", "block-3", "block-4", "block-5"}
+	var active, maxActive int32
+	overlap := make(chan struct{}) // closed when enough requests run at the same time
+	var once sync.Once
+	server := pageWithMissingBlocks(t, rootID, children, func(w http.ResponseWriter, r *http.Request) {
+		current := atomic.AddInt32(&active, 1)
+		defer atomic.AddInt32(&active, -1)
+		updateMaxInt32(&maxActive, current)
+		if current == concurrency {
+			once.Do(func() { close(overlap) })
+		}
+		select {
+		case <-overlap:
+			time.Sleep(10 * time.Millisecond) // lets requests beyond the limit show up
+		case <-time.After(5 * time.Second):
+			once.Do(func() { close(overlap) })
+		}
+		var request struct {
+			Requests []struct {
+				ID string `json:"id"`
+			} `json:"requests"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+			t.Error(err)
+		}
+		blocks := map[string]any{}
+		for _, item := range request.Requests {
+			blocks[item.ID] = map[string]any{"value": map[string]any{"id": item.ID, "type": "text"}}
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"recordMap": map[string]any{"block": blocks}})
+	})
+
+	recordMap, err := New(WithAPIBaseURL(server.URL)).GetPage(context.Background(), rootID, PageOptions{FetchMissingBlocks: true, ChunkLimit: 1, Concurrency: concurrency})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := len(notionrecordmap.AsMap(recordMap["block"])); got != 1+len(children) {
+		t.Fatalf("block count = %d, want %d", got, 1+len(children))
+	}
+	if got := atomic.LoadInt32(&maxActive); got != concurrency {
+		t.Fatalf("requests at the same time = %d, want %d", got, concurrency)
+	}
+}
+
+func TestGetPageStopsLoadingMissingBlocksAfterAFailure(t *testing.T) {
+	const rootID = "1ad6e61c-f824-80c9-a6c4-d251043457d3"
+	var calls atomic.Int32
+	var cancelled atomic.Bool
+	waiting := make(chan struct{})
+	server := pageWithMissingBlocks(t, rootID, []string{"block-1", "block-2", "block-3"}, func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		// The server notices a cancelled request only once the body is read.
+		body, err := io.ReadAll(r.Body)
+		if err != nil {
+			t.Error(err)
+		}
+		if strings.Contains(string(body), "block-1") {
+			close(waiting)
+			select {
+			case <-r.Context().Done():
+				cancelled.Store(true)
+			case <-time.After(5 * time.Second):
+			}
+			return
+		}
+		<-waiting
+		w.Header().Set("Retry-After", "7")
+		http.Error(w, "slow down", http.StatusTooManyRequests)
+	})
+
+	_, err := New(WithAPIBaseURL(server.URL)).GetPage(context.Background(), rootID, PageOptions{FetchMissingBlocks: true, ChunkLimit: 1, Concurrency: 2})
+	var upstream *HTTPError
+	if !errors.As(err, &upstream) || upstream.StatusCode != http.StatusTooManyRequests || upstream.RetryAfterMS != 7000 {
+		t.Fatalf("error = %#v, want the rate limit of the failed request", err)
+	}
+	server.Close() // waits for the open request
+	if !cancelled.Load() {
+		t.Error("the other request was not cancelled")
+	}
+	if got := calls.Load(); got != 2 {
+		t.Errorf("syncRecordValuesMain calls = %d, want none after the failure", got)
 	}
 }
 
