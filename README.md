@@ -463,6 +463,37 @@ Before exposing rendered pages to users:
 This section summarizes user-visible changes. Follow the linked comparisons for
 the complete code history.
 
+### v0.2.7 — 2026-12-24
+
+- The module path is `github.com/hwasub/unofficial-notion-go` again.
+- Load the rows of views grouped by status, person or date, and of groups a
+  saved view does not list. Such boards used to be empty.
+- Publish pages and links that are databases themselves, and linked databases
+  that name their source only in the view. They used to be blank.
+- Keep quick filters when a view also has an advanced filter. Rows hidden in
+  Notion were published.
+- Query each complete database view once and load the missing blocks of long
+  pages in parallel.
+- Fail the fetch when a database hits a rate limit or timeout instead of
+  returning an incomplete page, and report unknown pages as such without
+  retrying.
+- Write dates and labels with the `Localizer`, and created and edited times in
+  the new `RenderInput.Location`.
+- Head the title column with its own name, show captions of links and files,
+  keep the first line of code, and name images, covers and players for screen
+  readers.
+- Fix embeds of YouTube, Vimeo and published Google share links, and treat
+  `app.notion.com` links as page links.
+
+**Upgrade notes:** Replace `gitlab.com/hwasub/unofficial-notion-go` with
+`github.com/hwasub/unofficial-notion-go` in imports. Fetches that used to
+succeed with missing database rows can now return a retryable error. A
+`Localizer` receives new `notion.*` keys; unknown keys fall back to English.
+Change your `LocalizationVersion` when you add translations. Cached HTML from
+earlier versions is rendered again.
+
+[Compare v0.2.6...v0.2.7](https://github.com/hwasub/unofficial-notion-go/compare/v0.2.6...v0.2.7)
+
 ### v0.2.6 — 2026-12-22
 
 - Add an opt-in bound on blocks Notion does not return, such as a mention of a
