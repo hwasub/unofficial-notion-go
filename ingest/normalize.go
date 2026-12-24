@@ -5,8 +5,8 @@ import (
 	"sort"
 	"strings"
 
-	"gitlab.com/hwasub/unofficial-notion-go/internal/notionid"
-	"gitlab.com/hwasub/unofficial-notion-go/internal/notionrecordmap"
+	"github.com/hwasub/unofficial-notion-go/internal/notionid"
+	"github.com/hwasub/unofficial-notion-go/internal/notionrecordmap"
 )
 
 var scrubKeys = map[string]struct{}{

@@ -4,8 +4,8 @@ import (
 	"encoding/json"
 	"errors"
 
-	"gitlab.com/hwasub/unofficial-notion-go/internal/notionasset"
-	"gitlab.com/hwasub/unofficial-notion-go/internal/notionrecordmap"
+	"github.com/hwasub/unofficial-notion-go/internal/notionasset"
+	"github.com/hwasub/unofficial-notion-go/internal/notionrecordmap"
 )
 
 // ScrubSnapshotForStorage returns a copy of snapshot safe to persist: it

@@ -4,7 +4,7 @@ import (
 	"context"
 	"sort"
 
-	"gitlab.com/hwasub/unofficial-notion-go/internal/notionrecordmap"
+	"github.com/hwasub/unofficial-notion-go/internal/notionrecordmap"
 )
 
 // pageContentCoverBlocksPerRow bounds how far into a gallery or board row's

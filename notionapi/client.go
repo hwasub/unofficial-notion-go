@@ -15,9 +15,9 @@ import (
 	"sync"
 	"time"
 
-	"gitlab.com/hwasub/unofficial-notion-go/internal/notionasset"
-	"gitlab.com/hwasub/unofficial-notion-go/internal/notionid"
-	"gitlab.com/hwasub/unofficial-notion-go/internal/notionrecordmap"
+	"github.com/hwasub/unofficial-notion-go/internal/notionasset"
+	"github.com/hwasub/unofficial-notion-go/internal/notionid"
+	"github.com/hwasub/unofficial-notion-go/internal/notionrecordmap"
 )
 
 // defaultMaxResponseBytes caps how many bytes Fetch will read from a single
@@ -803,7 +803,7 @@ func (c *Client) Fetch(ctx context.Context, endpoint string, body map[string]any
 		return nil, err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("User-Agent", "unofficial-notion-go (+https://gitlab.com/hwasub/unofficial-notion-go)")
+	req.Header.Set("User-Agent", "unofficial-notion-go (+https://github.com/hwasub/unofficial-notion-go)")
 	for key, value := range extraHeaders {
 		req.Header.Set(key, value)
 	}

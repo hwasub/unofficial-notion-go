@@ -15,7 +15,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"gitlab.com/hwasub/unofficial-notion-go/internal/flight"
+	"github.com/hwasub/unofficial-notion-go/internal/flight"
 )
 
 // CacheStats is a point-in-time snapshot of render cache counters and size,
