@@ -169,3 +169,49 @@ func TestFetchSnapshotNamesDatabasesByTheirCollection(t *testing.T) {
 		})
 	}
 }
+
+func TestFetchSnapshotWritesOutMentionsInTheTitle(t *testing.T) {
+	const (
+		userID    = "3a828f9b-5a82-4ecc-9fa9-a2c27700797c"
+		roadmapID = "878d7114-b59d-453e-adbb-d56faf9c66d4"
+		missingID = "ffffffff-ffff-ffff-ffff-ffffffffffff"
+	)
+	title := func(kind string, target any) []any {
+		return []any{[]any{"Notes "}, []any{"‣", []any{[]any{"b"}, []any{kind, target}}}, []any{" (draft)"}}
+	}
+	tests := []struct {
+		name  string
+		title []any
+		want  string
+	}{
+		{"date", title("d", map[string]any{"type": "date", "start_date": "2026-12-24"}), "Notes 2026-12-24 (draft)"},
+		{"days", title("d", map[string]any{"type": "daterange", "start_date": "2026-12-24", "end_date": "2026-12-26"}), "Notes 2026-12-24 → 2026-12-26 (draft)"},
+		{"hours", title("d", map[string]any{"type": "datetimerange", "start_date": "2026-12-24", "start_time": "09:00", "end_date": "2026-12-24", "end_time": "10:00"}), "Notes 2026-12-24 09:00 → 10:00 (draft)"},
+		{"person", title("u", userID), "Notes Mina Park (draft)"},
+		{"page", title("p", roadmapID), "Notes Roadmap (draft)"},
+		{"page that mentions this page", title("p", databaseBlockID), "Notes See also (draft)"},
+		{"link", title("lm", map[string]any{"href": "https://example.com/report", "title": "Example report"}), "Notes Example report (draft)"},
+		{"missing person", title("u", missingID), "Notes  (draft)"},
+		{"missing page", title("p", missingID), "Notes  (draft)"},
+		{"other mention", title("ce", missingID), "Notes  (draft)"},
+		{"typed character", []any{[]any{"‣ Notes "}, []any{"‣", []any{[]any{"b"}}}}, "‣ Notes ‣"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			page := recordMap(pageBlock(roadmapID, "Roadmap", nil),
+				[2]any{databasePageID, boxed(map[string]any{"id": databasePageID, "type": "page", "properties": map[string]any{"title": tc.title}})},
+				[2]any{databaseBlockID, boxed(map[string]any{"id": databaseBlockID, "type": "page", "properties": map[string]any{
+					"title": []any{[]any{"See also "}, []any{"‣", []any{[]any{"p", databasePageID}}}},
+				}})})
+			page["notion_user"] = map[string]any{userID: boxed(map[string]any{"id": userID, "name": "Mina Park"})}
+			client := &fakePageClient{getPageRecordMap: page}
+			snapshot, err := FetchSnapshot(context.Background(), FetchRequest{PageID: databasePageID}, testLimits(), FetchOptions{Client: client, Now: fixedNow})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if snapshot.Page.Title != tc.want {
+				t.Fatalf("title = %q, want %q", snapshot.Page.Title, tc.want)
+			}
+		})
+	}
+}

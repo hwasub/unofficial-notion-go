@@ -2,6 +2,7 @@ package ingest
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
@@ -323,17 +324,87 @@ func PlainText(property any) string {
 	return strings.TrimSpace(b.String())
 }
 
+// mentionCharacter stands for a mention in rich text. What it refers to is kept
+// in the decorations of the part: ["‣", [["d", {"start_date": "2026-12-24"}]]].
+const mentionCharacter = "‣"
+
 // pageTitle returns the plain-text title of the page with the given root block.
-// A database is named by its collection; a title on its block is a leftover.
+// Unlike GetTitle it writes out mentions, so a title reads "Meeting 2026-12-24"
+// and not "Meeting ‣".
 func pageTitle(recordMap NormalizedRecordMap, block map[string]any) string {
+	title := slices.Clone(notionrecordmap.AsSlice(pageTitleValue(recordMap, block)))
+	for i, value := range title {
+		part := notionrecordmap.AsSlice(value)
+		if text, ok := mentionText(recordMap, part); ok {
+			title[i] = []any{strings.Replace(fmt.Sprint(part[0]), mentionCharacter, text, 1)}
+		}
+	}
+	return PlainText(title)
+}
+
+// pageTitleValue returns the rich-text title of a page. A database is named by
+// its collection; a title on its block is a leftover.
+func pageTitleValue(recordMap NormalizedRecordMap, block map[string]any) any {
 	switch notionrecordmap.StringValue(block["type"]) {
 	case "collection_view", "collection_view_page":
-		collection := recordMap.Collection[blockCollectionID(recordMap, block)]
-		if name := PlainText(collection["name"]); name != "" {
+		name := recordMap.Collection[blockCollectionID(recordMap, block)]["name"]
+		if PlainText(name) != "" {
 			return name
 		}
 	}
-	return GetTitle(block)
+	return notionrecordmap.AsMap(block["properties"])["title"]
+}
+
+// mentionText reports whether a rich-text part is a mention and returns its
+// text, which is empty when the mention has none that fits a title or refers to
+// a record that is not in the record map.
+func mentionText(recordMap NormalizedRecordMap, part []any) (string, bool) {
+	if len(part) < 2 || notionrecordmap.StringValue(part[0]) != mentionCharacter {
+		return "", false
+	}
+	mention := false
+	for _, value := range notionrecordmap.AsSlice(part[1]) {
+		decoration := notionrecordmap.AsSlice(value)
+		if len(decoration) < 2 {
+			continue
+		}
+		mention = true
+		text := ""
+		switch target := decoration[1]; notionrecordmap.StringValue(decoration[0]) {
+		case "d":
+			text = dateMentionText(notionrecordmap.AsMap(target))
+		case "u":
+			text = notionrecordmap.StringValue(recordMap.NotionUser[notionid.NormalizeBlockID(target)]["name"])
+		case "p":
+			// Mentions in the title of the mentioned page are left out, because
+			// they can lead back here.
+			title := PlainText(pageTitleValue(recordMap, recordMap.Block[notionid.NormalizeBlockID(target)]))
+			text = strings.TrimSpace(strings.ReplaceAll(title, mentionCharacter, ""))
+		case "lm":
+			text = notionrecordmap.StringValue(notionrecordmap.AsMap(target)["title"])
+		}
+		if text != "" {
+			return text, true
+		}
+	}
+	return "", mention
+}
+
+// dateMentionText writes a date in ISO form, which reads the same in every
+// language: "2026-12-24 09:00 → 10:00".
+func dateMentionText(date map[string]any) string {
+	start, end := notionrecordmap.StringValue(date["start_date"]), notionrecordmap.StringValue(date["end_date"])
+	if start == "" {
+		return ""
+	}
+	if end == start {
+		end = ""
+	}
+	text := strings.TrimSpace(start + " " + notionrecordmap.StringValue(date["start_time"]))
+	if until := strings.TrimSpace(end + " " + notionrecordmap.StringValue(date["end_time"])); until != "" {
+		text += " → " + until
+	}
+	return text
 }
 
 // PageContentIDs returns the normalized IDs of the blocks reachable from the
