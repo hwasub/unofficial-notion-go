@@ -112,7 +112,8 @@ func isNotionPageLinkHost(host string) bool {
 	if host == "" || host == "file.notion.so" {
 		return false
 	}
-	return host == "notion.so" || host == "www.notion.so" || host == "notion.site" ||
+	return host == "notion.so" || host == "www.notion.so" || host == "app.notion.com" || host == "www.notion.com" ||
+		host == "notion.site" ||
 		strings.HasSuffix(host, ".notion.so") || strings.HasSuffix(host, ".notion.site")
 }
 

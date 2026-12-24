@@ -99,6 +99,17 @@ func TestApplyDecorationsDoesNotNestMentionAnchors(t *testing.T) {
 	}
 }
 
+func TestIsNotionPageLinkHost(t *testing.T) {
+	for host, want := range map[string]bool{
+		"www.notion.so": true, "team.notion.site": true, "app.notion.com": true, "www.notion.com": true,
+		"file.notion.so": false, "api.notion.com": false, "notion.com.example.org": false,
+	} {
+		if got := isNotionPageLinkHost(host); got != want {
+			t.Errorf("isNotionPageLinkHost(%q) = %v, want %v", host, got, want)
+		}
+	}
+}
+
 func TestNotionLinkFragmentAnchor(t *testing.T) {
 	block := "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
 	page := "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
