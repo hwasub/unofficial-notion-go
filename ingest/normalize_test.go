@@ -1,6 +1,7 @@
 package ingest
 
 import (
+	"context"
 	"reflect"
 	"testing"
 )
@@ -132,5 +133,39 @@ func TestNormalizeRecordMapNormalizesSignedURLRoleKeys(t *testing.T) {
 	}
 	if got := normalized.SignedURLs["https://file.notion.so/source.png"]; got == "" {
 		t.Fatalf("source signed URL key was not preserved: %#v", normalized.SignedURLs)
+	}
+}
+
+func TestFetchSnapshotNamesDatabasesByTheirCollection(t *testing.T) {
+	pointer := map[string]any{"collection_pointer": map[string]any{"id": databaseID}}
+	leftover := map[string]any{"title": []any{[]any{"Leftover"}}}
+	named := []any{[]any{"Reading "}, []any{"list", []any{[]any{"b"}}}}
+	tests := []struct {
+		name string
+		root map[string]any
+		want string
+	}{
+		{"full page", map[string]any{"type": "collection_view_page", "collection_id": databaseID}, "Reading list"},
+		{"leftover title", map[string]any{"type": "collection_view_page", "format": pointer, "properties": leftover}, "Reading list"},
+		{"inline database", map[string]any{"type": "collection_view", "collection_id": databaseID}, "Reading list"},
+		{"collection named by the view", map[string]any{"type": "collection_view", "view_ids": []any{databaseViewID}}, "Reading list"},
+		{"unknown collection", map[string]any{"type": "collection_view_page", "collection_id": "missing", "properties": leftover}, "Leftover"},
+		{"ordinary page", map[string]any{"type": "page", "properties": leftover}, "Leftover"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			tc.root["id"] = databasePageID
+			page := recordMap([2]any{databasePageID, boxed(tc.root)})
+			page["collection"] = map[string]any{databaseID: boxed(map[string]any{"id": databaseID, "name": named})}
+			page["collection_view"] = map[string]any{databaseViewID: boxed(map[string]any{"id": databaseViewID, "format": pointer})}
+			client := &fakePageClient{getPageRecordMap: page}
+			snapshot, err := FetchSnapshot(context.Background(), FetchRequest{PageID: databasePageID}, testLimits(), FetchOptions{Client: client, Now: fixedNow})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if snapshot.Page.Title != tc.want {
+				t.Fatalf("title = %q, want %q", snapshot.Page.Title, tc.want)
+			}
+		})
 	}
 }

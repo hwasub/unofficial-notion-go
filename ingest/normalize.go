@@ -323,6 +323,19 @@ func PlainText(property any) string {
 	return strings.TrimSpace(b.String())
 }
 
+// pageTitle returns the plain-text title of the page with the given root block.
+// A database is named by its collection; a title on its block is a leftover.
+func pageTitle(recordMap NormalizedRecordMap, block map[string]any) string {
+	switch notionrecordmap.StringValue(block["type"]) {
+	case "collection_view", "collection_view_page":
+		collection := recordMap.Collection[blockCollectionID(recordMap, block)]
+		if name := PlainText(collection["name"]); name != "" {
+			return name
+		}
+	}
+	return GetTitle(block)
+}
+
 // PageContentIDs returns the normalized IDs of the blocks reachable from the
 // given page, in depth-first content order starting at the page itself.
 // Duplicate and missing blocks are skipped. It returns an empty slice when the

@@ -176,7 +176,7 @@ func FetchSnapshot(ctx context.Context, request FetchRequest, limits RequestLimi
 	}
 	page := PageSnapshot{
 		PageID:     rootPageID,
-		Title:      GetTitle(rootBlock),
+		Title:      pageTitle(normalized, rootBlock),
 		RecordMap:  normalized,
 		AssetCount: len(pageAssets),
 	}
