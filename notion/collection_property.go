@@ -266,11 +266,11 @@ func collectionCoverHTML(rm recordMap, row block, input RenderInput, covers ...m
 }
 
 func collectionPropertyName(coll collection, property string) string {
-	if property == "title" {
-		return "Name"
-	}
 	if schema, ok := coll.Schema[property]; ok && strings.TrimSpace(schema.Name) != "" {
 		return schema.Name
+	}
+	if property == "title" {
+		return "Name"
 	}
 	return property
 }

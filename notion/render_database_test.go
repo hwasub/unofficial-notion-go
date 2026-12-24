@@ -167,3 +167,29 @@ func TestRenderPageFindsCollectionOfLinkedDatabaseInItsViews(t *testing.T) {
 	}
 	assertNotContains(t, html, "notion-collection-placeholder")
 }
+
+func TestRenderPageHeadsTitleColumnWithItsName(t *testing.T) {
+	for schemaName, want := range map[string]string{"작업 이름": "작업 이름", "": "Name"} {
+		recordMap := databaseRecordMap(map[string]any{
+			databaseBlockID: map[string]any{"id": databaseBlockID, "type": "collection_view_page", "collection_id": databaseCollectionID, "view_ids": []string{databaseTableViewID}},
+		})
+		recordMap["collection"].(map[string]any)[databaseCollectionID].(map[string]any)["schema"] = map[string]any{
+			"title": map[string]any{"name": schemaName, "type": "title"},
+		}
+		recordMap["collection_view"].(map[string]any)[databaseTableViewID].(map[string]any)["query2"] = map[string]any{
+			"aggregations": []any{map[string]any{"property": "title", "aggregator": "count"}},
+		}
+		recordMap["collection_query"].(map[string]any)[databaseCollectionID].(map[string]any)[databaseTableViewID] = map[string]any{
+			"collection_group_results": map[string]any{
+				"blockIds":           []string{databaseRowID},
+				"aggregationResults": []any{map[string]any{"type": "number", "value": 1}},
+			},
+		}
+		html, err := RenderPage(RenderInput{RecordMap: marshalRecordMapObject(t, recordMap), PageID: databaseBlockID})
+		if err != nil {
+			t.Fatal(err)
+		}
+		assertContains(t, html, `<span class="notion-property-head__label">`+want+`</span>`)
+		assertContains(t, html, `<strong>`+want+` Count</strong> 1`)
+	}
+}
