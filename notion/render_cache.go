@@ -33,7 +33,7 @@ type CacheStats struct {
 // renderCacheVersion is mixed into disk cache keys so renderer, sanitizer,
 // template-contract, and local JS/CSS contract changes can invalidate cached
 // Notion HTML without rewriting database rows.
-const renderCacheVersion = "v7"
+const renderCacheVersion = "v8"
 
 var (
 	renderCacheMu sync.RWMutex
@@ -126,6 +126,7 @@ func RenderCacheKey(input RenderInput, locale string) string {
 	writeHashPart(h, renderCacheVersion)
 	writeHashPart(h, locale)
 	writeHashPart(h, input.LocalizationVersion)
+	writeHashPart(h, locationHashPart(input.Location))
 	// Defensive: RenderPageCached already bypasses the cache for unsafe renders,
 	// but mixing the flag in keeps the key honest if a caller ever routes an
 	// unsafe render through Do directly.
@@ -148,6 +149,16 @@ func RenderCacheKey(input RenderInput, locale string) string {
 		writeHashPart(h, strconv.Itoa(warning.Count))
 	}
 	return hex.EncodeToString(h.Sum(nil))
+}
+
+// locationHashPart names a time zone together with its winter and summer
+// offsets, which tell fixed zones and time.Local apart.
+func locationHashPart(location *time.Location) string {
+	if location == nil {
+		return ""
+	}
+	winter := time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC).In(location)
+	return winter.Format(time.RFC3339) + winter.AddDate(0, 6, 0).Format(time.RFC3339) + location.String()
 }
 
 // RenderSourceHash hashes the canonical source needed to render one Notion

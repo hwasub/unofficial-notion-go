@@ -3,6 +3,7 @@ package ingest
 import (
 	"context"
 	"fmt"
+	"maps"
 	"net/http"
 	"sort"
 	"strings"
@@ -116,7 +117,7 @@ func repairCollectionQueries(ctx context.Context, client PageClient, recordMap m
 			if blockType != "collection_view" && blockType != "collection_view_page" {
 				continue
 			}
-			collectionID := notionrecordmap.FirstNonEmpty(notionrecordmap.StringValue(block["collection_id"]), collectionPointerID(block["format"]))
+			collectionID := notionrecordmap.GetBlockCollectionID(block, recordMap)
 			viewIDs := notionrecordmap.DedupeStrings(arrayStrings(block["view_ids"]))
 			if collectionID == "" || len(viewIDs) == 0 {
 				continue
@@ -136,8 +137,11 @@ func repairCollectionQueries(ctx context.Context, client PageClient, recordMap m
 					existingViewQuery = existing[viewID]
 				}
 				if !collectionQueryNeedsRepair(existingViewQuery, collectionView, recordMap) {
-					processed[pairKey] = struct{}{}
-					continue
+					collectionView = withUnlistedGroups(collectionView, notionrecordmap.AsMap(existingViewQuery))
+					if collectionView == nil {
+						processed[pairKey] = struct{}{}
+						continue
+					}
 				}
 				if calls >= maxCollectionRepairCalls {
 					log("notion_collection_repair_budget_exhausted", map[string]any{
@@ -163,6 +167,15 @@ func repairCollectionQueries(ctx context.Context, client PageClient, recordMap m
 					),
 				})
 				if err != nil {
+					// Running out of time or into the rate limit concerns the whole
+					// fetch, so the caller has to know about it to retry later. Any
+					// other failure costs only this view.
+					if ctxErr := ctx.Err(); ctxErr != nil {
+						return report, ctxErr
+					}
+					if mapNotionError(err).StatusCode == http.StatusTooManyRequests {
+						return report, err
+					}
 					log("notion_collection_query_repair_failed", map[string]any{
 						"page_id":       rootPageID,
 						"collection_id": collectionID,
@@ -241,83 +254,70 @@ func isRepairableCollectionView(value map[string]any) bool {
 	}
 }
 
+// collectionQueryNeedsRepair reports whether a view has to be queried again: it
+// has no answer in the form that suits its grouping, or the answer lists rows
+// that the record map lacks. A view without rows is complete.
 func collectionQueryNeedsRepair(query any, collectionView map[string]any, recordMap map[string]any) bool {
-	queryMap := notionrecordmap.AsMap(query)
-	if queryMap == nil {
+	results := notionrecordmap.AsMap(query)
+	answer := "collection_group_results"
+	if grouping := notionrecordmap.ViewGrouping(collectionView); grouping != nil {
+		answer = grouping.ResultKey
+	}
+	if notionrecordmap.AsMap(results[answer]) == nil {
 		return true
 	}
-	if notionrecordmap.StringValue(collectionView["type"]) == "board" && notionrecordmap.AsMap(queryMap["board_columns"]) == nil {
-		return true
-	}
-	groupResults := notionrecordmap.AsMap(queryMap["collection_group_results"])
-	blockIDs := arrayStrings(groupResults["blockIds"])
-	if len(blockIDs) == 0 {
-		return true
-	}
-	for _, id := range blockIDs {
+	for _, id := range notionrecordmap.ReducerRowIDs(results) {
 		if !recordMapHasBlock(recordMap, id) {
 			return true
 		}
 	}
-	if collectionViewHasAggregations(collectionView) && !collectionQueryHasAggregationResults(queryMap) {
-		return true
-	}
-	if collectionViewHasGrouping(collectionView) && !collectionQueryHasGroupedResults(queryMap) {
-		return true
-	}
 	return false
 }
 
-func collectionViewHasAggregations(collectionView map[string]any) bool {
-	for _, source := range []map[string]any{
-		notionrecordmap.AsMap(collectionView["format"]),
-		notionrecordmap.AsMap(collectionView["query"]),
-		notionrecordmap.AsMap(collectionView["query2"]),
-	} {
-		if source == nil {
+// withUnlistedGroups returns a copy of view that also lists the groups Notion
+// reported for it but the view does not name, such as an option added after the
+// view was last edited. Rows are requested group by group, so the rows of these
+// groups are still missing. It returns nil when there are no such groups.
+func withUnlistedGroups(view map[string]any, results map[string]any) map[string]any {
+	grouping := notionrecordmap.ViewGrouping(view)
+	if grouping == nil {
+		return nil
+	}
+	groups := []any{}
+	listed, hidden := map[string]bool{}, map[string]bool{}
+	for _, group := range grouping.Groups {
+		groups = append(groups, map[string]any{"property": group.Property, "value": group.Value, "hidden": group.Hidden})
+		listed[group.Key] = true
+		if group.Hidden {
+			// By label, so that a group stays hidden when its property was
+			// converted to another type.
+			hidden[group.Label] = true
+		}
+	}
+	property := grouping.By
+	if settings := notionrecordmap.AsMap(grouping.By); settings != nil {
+		property = settings["property"]
+	}
+	for _, entry := range notionrecordmap.AsSlice(notionrecordmap.AsMap(results[grouping.ResultKey])["results"]) {
+		group := notionrecordmap.ParseCollectionGroup(entry)
+		if listed[group.Key] || group.Hidden || hidden[group.Label] || group.Filter == nil || len(groups) >= collectionReducerLimit {
 			continue
 		}
-		if collectionAggregationConfigPresent(source["aggregations"]) || collectionAggregationConfigPresent(source["aggregate"]) {
-			return true
-		}
+		groups = append(groups, map[string]any{"property": property, "value": group.Value})
+		listed[group.Key] = true
 	}
-	return false
-}
-
-func collectionAggregationConfigPresent(value any) bool {
-	if items := notionrecordmap.AsSlice(value); len(items) > 0 {
-		return true
+	if len(groups) == len(grouping.Groups) {
+		return nil
 	}
-	return len(notionrecordmap.AsMap(value)) > 0
-}
-
-func collectionQueryHasAggregationResults(query map[string]any) bool {
-	groupResults := notionrecordmap.AsMap(query["collection_group_results"])
-	return len(notionrecordmap.AsSlice(groupResults["aggregationResults"])) > 0
-}
-
-func collectionViewHasGrouping(collectionView map[string]any) bool {
-	for _, source := range []map[string]any{
-		notionrecordmap.AsMap(collectionView["format"]),
-		notionrecordmap.AsMap(collectionView["query"]),
-		notionrecordmap.AsMap(collectionView["query2"]),
-	} {
-		for key, value := range source {
-			if strings.Contains(strings.ToLower(key), "group") && notionrecordmap.LooseStringValue(value) != "" {
-				return true
-			}
-		}
+	format := maps.Clone(notionrecordmap.AsMap(view["format"]))
+	if grouping.ResultKey == "board_columns" {
+		format["board_columns"] = groups
+	} else {
+		format["collection_groups"] = groups
 	}
-	return false
-}
-
-func collectionQueryHasGroupedResults(query map[string]any) bool {
-	for key := range query {
-		if strings.HasPrefix(key, "results:") {
-			return true
-		}
-	}
-	return false
+	view = maps.Clone(view)
+	view["format"] = format
+	return view
 }
 
 func recordMapHasBlock(recordMap map[string]any, id string) bool {
@@ -339,14 +339,6 @@ func arrayStrings(value any) []string {
 		}
 	}
 	return out
-}
-
-func collectionPointerID(value any) string {
-	pointer := collectionPointer(value)
-	if pointer == nil {
-		return ""
-	}
-	return notionrecordmap.StringValue(pointer["id"])
 }
 
 func collectionPointerSpaceID(value any) string {

@@ -147,3 +147,31 @@ func TestGetPageContentBlockIDsIsDeterministicAndDepthBounded(t *testing.T) {
 		t.Fatalf("empty root starts at %q, want the smallest block ID", got)
 	}
 }
+
+func TestGetBlockCollectionIDFallsBackToTheViews(t *testing.T) {
+	pointer := func(id string) map[string]any {
+		return map[string]any{"collection_pointer": map[string]any{"id": id, "table": "collection"}}
+	}
+	recordMap := map[string]any{"collection_view": map[string]any{
+		"view-1": map[string]any{"value": map[string]any{"id": "view-1", "type": "table"}},
+		"view-2": map[string]any{"value": map[string]any{"id": "view-2", "format": pointer("collection-2")}},
+		"view-3": map[string]any{"value": map[string]any{"id": "view-3", "format": pointer("collection-3")}},
+	}}
+	tests := []struct {
+		name  string
+		block map[string]any
+		want  string
+	}{
+		{"ID of the block", map[string]any{"collection_id": "collection-1", "format": pointer("collection-2")}, "collection-1"},
+		{"pointer of the block", map[string]any{"format": pointer("collection-1"), "view_ids": []any{"view-2"}}, "collection-1"},
+		{"pointer of the first view", map[string]any{"view_ids": []any{"view-3", "view-2"}}, "collection-3"},
+		{"pointer of a later view", map[string]any{"view_ids": []any{"missing", "view-1", "view-2", "view-3"}}, "collection-2"},
+		{"no pointer", map[string]any{"view_ids": []any{"view-1"}}, ""},
+		{"no block", nil, ""},
+	}
+	for _, tc := range tests {
+		if got := GetBlockCollectionID(tc.block, recordMap); got != tc.want {
+			t.Errorf("%s: collection ID = %q, want %q", tc.name, got, tc.want)
+		}
+	}
+}

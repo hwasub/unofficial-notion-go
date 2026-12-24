@@ -15,14 +15,14 @@ const (
 	ErrorCodeMaxBlocksExceeded = "max_blocks_exceeded"
 	// ErrorCodeUnexpectedContentType marks a response whose Content-Type is not JSON.
 	ErrorCodeUnexpectedContentType = "unexpected_content_type"
-	// ErrorCodeMalformedResponse marks a decoded response that exceeds the
-	// structural limits Fetch enforces (nesting depth, array length).
+	// ErrorCodeMalformedResponse marks a response that is not valid JSON or
+	// exceeds the structural limits Fetch enforces (nesting depth, array length).
 	ErrorCodeMalformedResponse = "malformed_response"
 	// ErrorCodeMissingBlocks marks a page response that remained incomplete
 	// after the client requested every referenced block from Notion.
 	ErrorCodeMissingBlocks = "missing_blocks"
-	// ErrorCodePageNotFound marks a response that did not contain the requested
-	// root page block.
+	// ErrorCodePageNotFound marks a page that Notion does not know or did not
+	// return, for example because it is not shared to the web.
 	ErrorCodePageNotFound = "page_not_found"
 )
 

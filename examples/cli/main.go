@@ -80,7 +80,7 @@ func run(pageURL, outDir, cssPath, jsPath string, maxAssets int) error {
 	if err := os.MkdirAll(assetsDir, 0o755); err != nil {
 		return err
 	}
-	assetURLs, downloaded := downloadAssets(ctx, snapshot.Assets, assetsDir)
+	assetURLs, downloaded := downloadAssets(ctx, assethttp.NewClient(), snapshot.Assets, assetsDir)
 
 	// 3. Render sanitized HTML. The snapshot's normalized record map serializes
 	//    directly into RenderInput.RecordMap.
@@ -135,13 +135,18 @@ func run(pageURL, outDir, cssPath, jsPath string, maxAssets int) error {
 
 // downloadAssets fetches every asset's signed URL into dir and returns a map of
 // caller-controlled URLs keyed by both block ID and source URL, as RenderPage
-// expects, plus the number of assets successfully downloaded. Assets without a
-// signed URL (signing failed upstream) are skipped.
-func downloadAssets(ctx context.Context, assets []ingest.AssetSnapshot, dir string) (map[string]string, int) {
-	client := assethttp.NewClient()
+// expects, plus the number of assets available there. Assets that share a
+// source are downloaded once. Assets without a signed URL (signing failed
+// upstream) are skipped.
+func downloadAssets(ctx context.Context, client *http.Client, assets []ingest.AssetSnapshot, dir string) (map[string]string, int) {
 	urls := make(map[string]string, len(assets)*2)
 	downloaded := 0
 	for i, asset := range assets {
+		if public := urls[asset.Source]; asset.Source != "" && public != "" {
+			urls[asset.BlockID] = public
+			downloaded++
+			continue
+		}
 		if strings.TrimSpace(asset.SignedURL) == "" {
 			log.Printf("skipping asset %s: no signed URL", asset.BlockID)
 			continue

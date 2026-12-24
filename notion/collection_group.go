@@ -10,16 +10,27 @@ import (
 	"github.com/hwasub/unofficial-notion-go/internal/notionrecordmap"
 )
 
+// noGroupValue is the label of the group of rows without a value.
+const noGroupValue = "No value"
+
 type collectionGroup struct {
 	Key       string
-	Label     string
+	Label     string // names the group in the view and in result keys; readers see collectionGroupHeading
 	ValueType string // group value type from the spec (select, status, ...); used to construct result keys
+	Value     any    // group value from the spec
 	RowIDs    []string
 	Hidden    bool
 	Collapsed bool
 }
 
-func renderCollectionGroups(out *strings.Builder, groups []collectionGroup, renderRows func([]string)) {
+// withoutValue reports whether the group collects the rows that have no value.
+// An option may have the same name as that group.
+func (group collectionGroup) withoutValue() bool {
+	label, _ := collectionGroupValueLabel(group.Value)
+	return label == "" && group.Label == noGroupValue
+}
+
+func renderCollectionGroups(out *strings.Builder, rm recordMap, groups []collectionGroup, input RenderInput, renderRows func([]string)) {
 	out.WriteString(`<div class="notion-collection-groups">`)
 	for _, group := range groups {
 		if group.Hidden || len(group.RowIDs) == 0 {
@@ -38,11 +49,11 @@ func renderCollectionGroups(out *strings.Builder, groups []collectionGroup, rend
 		out.WriteString(`">`)
 		if group.Collapsed {
 			out.WriteString(`<summary>`)
-			renderCollectionGroupHeading(out, group)
+			renderCollectionGroupHeading(out, rm, group, input)
 			out.WriteString(`</summary>`)
 		} else {
 			out.WriteString(`<h3>`)
-			renderCollectionGroupHeading(out, group)
+			renderCollectionGroupHeading(out, rm, group, input)
 			out.WriteString(`</h3>`)
 		}
 		renderRows(group.RowIDs)
@@ -53,12 +64,42 @@ func renderCollectionGroups(out *strings.Builder, groups []collectionGroup, rend
 	out.WriteString(`</div>`)
 }
 
-func renderCollectionGroupHeading(out *strings.Builder, group collectionGroup) {
+func renderCollectionGroupHeading(out *strings.Builder, rm recordMap, group collectionGroup, input RenderInput) {
 	out.WriteString(`<span class="notion-collection-group__label">`)
-	out.WriteString(html.EscapeString(group.Label))
+	out.WriteString(html.EscapeString(collectionGroupHeading(rm, group, input)))
 	out.WriteString(`</span><span class="notion-collection-group__count">`)
 	out.WriteString(strconv.Itoa(len(group.RowIDs)))
 	out.WriteString(`</span>`)
+}
+
+// collectionGroupHeading returns the name readers see for a group: a person's
+// name instead of their ID, and dates and fixed labels in the page's language.
+func collectionGroupHeading(rm recordMap, group collectionGroup, input RenderInput) string {
+	if group.withoutValue() {
+		return input.t("notion.no_value", noGroupValue)
+	}
+	switch group.ValueType {
+	case "person", "created_by", "last_edited_by":
+		if IsNormalizedID(NormalizeID(group.Label)) {
+			return firstNonBlank(rm.userName(group.Label), input.t("notion.person", "Person"))
+		}
+	case "date", "created_time", "last_edited_time":
+		return collectionDateGroupHeading(group, rm.dateLayouts(input))
+	case "checkbox":
+		return yesNo(formulaBool(group.Label), input)
+	}
+	return group.Label
+}
+
+func collectionDateGroupHeading(group collectionGroup, layouts dateLayouts) string {
+	value, _ := group.Value.(map[string]any)
+	if stringValue(value["type"]) != "day" {
+		if label, _, _ := formatDateRangeMention(value["range"], layouts); label != "" {
+			return label
+		}
+	}
+	label, _ := collectionDateTextLabel(group.Label, layouts)
+	return firstNonBlank(label, group.Label)
 }
 
 func collectionGroups(query collectionQuery, fallbackRowIDs []string, specs []collectionGroup, input RenderInput) []collectionGroup {
@@ -110,10 +151,12 @@ func collectionGroups(query collectionQuery, fallbackRowIDs []string, specs []co
 		for _, id := range ids {
 			rendered[id] = struct{}{}
 		}
-		label := collectionGroupLabel(key)
+		valueType, _ := splitGroupResultKey(key)
 		groups = append(groups, collectionGroup{
 			Key:       key,
-			Label:     firstNonBlank(spec.Label, label),
+			Label:     firstNonBlank(spec.Label, collectionGroupLabel(key)),
+			ValueType: firstNonBlank(spec.ValueType, valueType),
+			Value:     spec.Value,
 			RowIDs:    ids,
 			Hidden:    spec.Hidden,
 			Collapsed: spec.Collapsed,
@@ -234,9 +277,17 @@ func normalizeGroupLabel(label string) string {
 	return strings.ToLower(strings.TrimSpace(label))
 }
 
-func collectionGroupsFromView(rm recordMap, coll collection, view collectionView, rowIDs []string) []collectionGroup {
-	property := collectionGroupProperty(view)
+// collectionGroupsFromView groups the rows by their own property values when
+// the query returned no groups. Values that only refer to a record or that
+// Notion computes do not name a group, so those rows stay ungrouped.
+func collectionGroupsFromView(rm recordMap, coll collection, property string, specs []collectionGroup, rowIDs []string) []collectionGroup {
 	if property == "" {
+		return nil
+	}
+	schema := coll.Schema[property]
+	switch schema.Type {
+	case "", "title", "text", "select", "multi_select", "status", "checkbox", "url", "email", "phone_number":
+	default:
 		return nil
 	}
 	groupRows := map[string][]string{}
@@ -245,15 +296,15 @@ func collectionGroupsFromView(rm recordMap, coll collection, view collectionView
 		if !ok {
 			continue
 		}
-		labels := collectionGroupRowLabels(row.Properties[property], coll.Schema[property])
+		labels := collectionGroupRowLabels(row.Properties[property], schema)
 		if len(labels) == 0 {
-			labels = []string{"No value"}
+			labels = []string{noGroupValue}
 		}
 		trimmed := make([]string, 0, len(labels))
 		for _, label := range labels {
 			label = strings.TrimSpace(label)
 			if label == "" {
-				label = "No value"
+				label = noGroupValue
 			}
 			trimmed = append(trimmed, label)
 		}
@@ -268,13 +319,13 @@ func collectionGroupsFromView(rm recordMap, coll collection, view collectionView
 	}
 	groups := make([]collectionGroup, 0, len(groupRows))
 	used := map[string]struct{}{}
-	for _, spec := range collectionGroupSpecs(view.Format["collection_groups"], property) {
+	for _, spec := range specs {
 		ids := groupRows[spec.Label]
 		if len(ids) == 0 {
 			continue
 		}
 		used[spec.Label] = struct{}{}
-		groups = append(groups, collectionGroup{Key: spec.Key, Label: spec.Label, RowIDs: ids, Hidden: spec.Hidden, Collapsed: spec.Collapsed})
+		groups = append(groups, collectionGroup{Key: spec.Key, Label: spec.Label, ValueType: schema.Type, RowIDs: ids, Hidden: spec.Hidden, Collapsed: spec.Collapsed})
 	}
 	extraLabels := make([]string, 0, len(groupRows))
 	for label := range groupRows {
@@ -284,7 +335,7 @@ func collectionGroupsFromView(rm recordMap, coll collection, view collectionView
 	}
 	sort.Strings(extraLabels)
 	for _, label := range extraLabels {
-		groups = append(groups, collectionGroup{Key: "derived:" + label, Label: label, RowIDs: groupRows[label]})
+		groups = append(groups, collectionGroup{Key: "derived:" + label, Label: label, ValueType: schema.Type, RowIDs: groupRows[label]})
 	}
 	if len(groups) == 0 {
 		return nil
@@ -327,15 +378,20 @@ func collectionGroupSpecs(value any, fallbackProperty string) []collectionGroup 
 		if fallbackProperty != "" && property != "" && property != fallbackProperty {
 			continue
 		}
-		label := collectionGroupValueLabel(data["value"])
-		if label == "" {
-			label = "No value"
+		groupValue := data["value"]
+		valueObject, isObject := groupValue.(map[string]any)
+		if isObject {
+			groupValue = valueObject["value"]
 		}
-		valueObject, _ := data["value"].(map[string]any)
+		label, ok := collectionGroupValueLabel(groupValue)
+		if !ok {
+			continue
+		}
 		groups = append(groups, collectionGroup{
 			Key:       property,
-			Label:     label,
+			Label:     firstNonBlank(label, noGroupValue),
 			ValueType: stringValue(valueObject["type"]),
+			Value:     groupValue,
 			Hidden:    collectionGroupHidden(data),
 			Collapsed: collectionGroupCollapsed(data),
 		})
@@ -360,12 +416,28 @@ func collectionGroupCollapsed(data map[string]any) bool {
 	return false
 }
 
-func collectionGroupValueLabel(value any) string {
+// collectionGroupValueLabel returns the text that names a group value in result
+// keys: the option or status group, the person's ID, or the first day of a date
+// range. It is "" for the rows without a value, and false for a value that has
+// no such name.
+func collectionGroupValueLabel(value any) (string, bool) {
 	data, ok := value.(map[string]any)
 	if !ok {
-		return strings.TrimSpace(plainText(value))
+		if number, ok := value.(float64); ok {
+			return formatFloat(number), true
+		}
+		return plainText(value), true
 	}
-	return strings.TrimSpace(stringValue(data["value"]))
+	if dates, ok := data["range"].(map[string]any); ok {
+		label := firstNonBlank(stringValue(dates["start_date"]), stringValue(dates["end_date"]))
+		return label, label != ""
+	}
+	for _, key := range []string{"option", "group", "id", "value"} {
+		if data[key] != nil {
+			return collectionGroupValueLabel(data[key])
+		}
+	}
+	return "", false
 }
 
 func collectionGroupRowLabels(value any, schema collectionProperty) []string {
@@ -375,10 +447,10 @@ func collectionGroupRowLabels(value any, schema collectionProperty) []string {
 	case "checkbox":
 		normalized := strings.ToLower(strings.TrimSpace(plainText(value)))
 		if normalized == "yes" || normalized == "true" || normalized == "checked" || normalized == "1" {
-			return []string{"Yes"}
+			return []string{"true"}
 		}
 		if normalized == "no" || normalized == "false" || normalized == "unchecked" || normalized == "0" {
-			return []string{"No"}
+			return []string{"false"}
 		}
 		return nil
 	default:
@@ -401,27 +473,118 @@ func normalizeRowIDs(ids []string) []string {
 	return notionrecordmap.DedupeStrings(out)
 }
 
-func collectionGroupLabel(key string) string {
+// splitGroupResultKey splits "results:<type>:<label>". The label may itself
+// contain colons.
+func splitGroupResultKey(key string) (string, string) {
 	rest := strings.TrimPrefix(strings.TrimSpace(key), "results:")
-	if rest == "" || rest == key {
+	valueType, label, ok := strings.Cut(rest, ":")
+	if !ok {
+		return "", rest
+	}
+	return valueType, label
+}
+
+// currentGroupResultKey returns the key a group result has in current
+// snapshots. Older ones printed object values as Go maps, such as
+// "results:person:map[id:... table:...]", and those queries asked Notion for
+// the rows without a value.
+func currentGroupResultKey(key string) string {
+	key = strings.TrimSpace(key)
+	valueType, label := splitGroupResultKey(key)
+	switch valueType {
+	case "", "select", "multi_select", "text", "url":
+		return key
+	}
+	if strings.HasPrefix(label, "map[") && strings.HasSuffix(label, "]") {
+		return "results:" + valueType + ":uncategorized"
+	}
+	return key
+}
+
+func collectionGroupLabel(key string) string {
+	if !strings.HasPrefix(strings.TrimSpace(key), "results:") {
 		return "Group"
 	}
-	parts := strings.Split(rest, ":")
-	label := strings.TrimSpace(parts[len(parts)-1])
+	_, label := splitGroupResultKey(key)
+	label = strings.TrimSpace(label)
 	if decoded, err := url.QueryUnescape(label); err == nil {
 		label = decoded
 	}
 	if label == "" || strings.EqualFold(label, "uncategorized") {
-		return "No value"
+		return noGroupValue
 	}
 	return label
 }
 
-func boardColumnLabelAndKey(column collectionBoardColumn) (string, string) {
-	valueType := firstNonBlank(stringValue(column.Value["type"]), "select")
-	value := stringValue(column.Value["value"])
-	if value == "" {
-		return "No status", "results:" + valueType + ":uncategorized"
+// reportedGroup returns a group that the query reply lists, or false when its
+// value has no name.
+func reportedGroup(column collectionBoardColumn) (collectionGroup, bool) {
+	label, ok := collectionGroupValueLabel(column.Value["value"])
+	return collectionGroup{
+		Label:     firstNonBlank(label, noGroupValue),
+		ValueType: stringValue(column.Value["type"]),
+		Value:     column.Value["value"],
+		Hidden:    collectionBoardColumnHidden(column),
+	}, ok
+}
+
+// unlistedGroupSpecs returns the reported groups that the saved view does not
+// list. Notion does not add a new option or month to the view.
+func unlistedGroupSpecs(reported []collectionBoardColumn, listed []collectionGroup) []collectionGroup {
+	listedByLabel := collectionGroupSpecsByLabel(listed)
+	specs := make([]collectionGroup, 0, len(reported))
+	for _, column := range reported {
+		group, ok := reportedGroup(column)
+		if _, isListed := listedByLabel[group.Label]; ok && !isListed {
+			specs = append(specs, group)
+		}
 	}
-	return value, "results:" + valueType + ":" + value
+	return specs
+}
+
+// boardColumnGroups returns the board's columns, and which result keys are
+// hidden. A column can be hidden in the saved view, in the query reply, or
+// both, and the reply need not list it.
+func boardColumnGroups(view collectionView, columns []collectionBoardColumn) ([]collectionGroup, map[string]bool) {
+	hidden, hiddenLabels := map[string]bool{}, map[string]bool{}
+	for _, spec := range collectionGroupSpecs(view.Format["board_columns"], collectionFormatPropertyID(view.Format["board_columns_by"])) {
+		key := boardColumnKey(spec)
+		hidden[key] = hidden[key] || spec.Hidden
+		if spec.Hidden {
+			hiddenLabels[spec.Label] = true
+		}
+	}
+	groups := make([]collectionGroup, 0, len(columns))
+	for _, column := range columns {
+		group, ok := reportedGroup(column)
+		if !ok {
+			continue
+		}
+		group.Key = boardColumnKey(group)
+		// By label for a column that the view lists under another type, as it
+		// does after a select property became a status.
+		if _, listed := hidden[group.Key]; group.Hidden || (!listed && hiddenLabels[group.Label]) {
+			hidden[group.Key] = true
+		}
+		groups = append(groups, group)
+	}
+	return groups, hidden
+}
+
+func boardColumnKey(group collectionGroup) string {
+	label := group.Label
+	if group.withoutValue() {
+		label = "uncategorized"
+	}
+	return "results:" + firstNonBlank(group.ValueType, "select") + ":" + label
+}
+
+func boardColumnHeading(rm recordMap, group collectionGroup, input RenderInput) string {
+	if group.withoutValue() {
+		switch group.ValueType {
+		case "", "select", "status":
+			return input.t("notion.no_status", "No status")
+		}
+	}
+	return collectionGroupHeading(rm, group, input)
 }

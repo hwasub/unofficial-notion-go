@@ -48,11 +48,14 @@ type FetchOptions struct {
 // repairs incomplete collection queries, normalizes the record map, and
 // discovers its assets, returning a Snapshot bounded by limits. Asset URL
 // signing is best-effort and reported via Snapshot.Errors rather than failing
-// the call. Validation and upstream failures are returned as an *HTTPError.
+// the call, and so is a database view that cannot be loaded. Validation and
+// upstream failures are returned as an *HTTPError. That includes running into a
+// rate limit or the timeout while databases are loaded, so that callers retry
+// instead of keeping an incomplete page.
 func FetchSnapshot(ctx context.Context, request FetchRequest, limits RequestLimits, opts FetchOptions) (*Snapshot, error) {
 	rootPageID := notionid.ParsePageID(notionrecordmap.FirstNonEmpty(request.PageID, request.URL))
 	if rootPageID == "" {
-		return nil, &HTTPError{StatusCode: 400, Message: "valid Notion page_id or URL is required"}
+		return nil, &HTTPError{StatusCode: 400, Message: "valid Notion page_id or URL is required; it must contain the 32-character ID of the page"}
 	}
 	limits = normalizeRequestLimits(limits)
 	now := opts.Now
@@ -167,16 +170,10 @@ func FetchSnapshot(ctx context.Context, request FetchRequest, limits RequestLimi
 	}
 
 	pageAssets := CollectAssets(normalized, rootPageID)
-	assets := make([]AssetSnapshot, 0, min(len(pageAssets), limits.MaxAssets))
-	for _, asset := range pageAssets {
-		if len(assets) >= limits.MaxAssets {
-			break
-		}
-		assets = append(assets, asset)
-	}
+	assets, truncatedAssets := capAssets(pageAssets, limits.MaxAssets)
 	page := PageSnapshot{
 		PageID:     rootPageID,
-		Title:      GetTitle(rootBlock),
+		Title:      pageTitle(normalized, rootBlock),
 		RecordMap:  normalized,
 		AssetCount: len(pageAssets),
 	}
@@ -191,7 +188,6 @@ func FetchSnapshot(ctx context.Context, request FetchRequest, limits RequestLimi
 		"duration_ms":  int(now().Sub(pageStartedAt) / time.Millisecond),
 	})
 
-	truncatedAssets := len(pageAssets) > len(assets)
 	truncatedBlocks := false
 	truncatedCollections := repairReport.BudgetExhausted || repairReport.PassesExhausted || repairReport.LimitReached || repairReport.FailedViews > 0
 	log("notion_snapshot_completed", map[string]any{
@@ -224,6 +220,38 @@ func FetchSnapshot(ctx context.Context, request FetchRequest, limits RequestLimi
 		},
 		MissingBlocks: len(missingContent) + len(missingMentions),
 	}, nil
+}
+
+// capAssets keeps at most limit assets, in their order, and reports whether a
+// file was left out. The first reference to every file goes before further
+// references, which can be served from the same copy: an icon that hundreds of
+// database rows share must not take the places of the other files.
+func capAssets(assets []AssetSnapshot, limit int) ([]AssetSnapshot, bool) {
+	if len(assets) <= limit {
+		return assets, false
+	}
+	files := map[string]bool{}
+	repeated := make([]bool, len(assets))
+	for i, asset := range assets {
+		file := notionrecordmap.FirstNonEmpty(asset.Source, asset.SignedURL)
+		repeated[i] = files[file]
+		files[file] = true
+	}
+	kept := make([]AssetSnapshot, 0, limit)
+	repeats := max(limit-len(files), 0)
+	for i, asset := range assets {
+		if len(kept) == limit {
+			break
+		}
+		if repeated[i] {
+			if repeats == 0 {
+				continue
+			}
+			repeats--
+		}
+		kept = append(kept, asset)
+	}
+	return kept, len(files) > limit
 }
 
 func mapNotionError(cause error) *HTTPError {

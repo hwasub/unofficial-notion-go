@@ -216,15 +216,6 @@ func pathSegments(value string) []string {
 	return segments
 }
 
-func firstPathSegment(value string) string {
-	for _, part := range strings.Split(value, "/") {
-		if part != "" {
-			return part
-		}
-	}
-	return ""
-}
-
 func linkHostLabel(raw string) string {
 	parsed, err := url.Parse(raw)
 	if err != nil {

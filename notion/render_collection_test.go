@@ -589,8 +589,8 @@ func TestRenderPageRendersComputedCollectionPropertyTypes(t *testing.T) {
 	assertContains(t, html, `<td><span class="notion-date-mention"><time datetime="2026-06-06">Jun 6, 2026 → Jun 8, 2026</time></span></td>`)
 	assertContains(t, html, `<td>Unsafe &lt;formula&gt;</td>`)
 	assertContains(t, html, `<td><span class="notion-property-checkbox"><input type="checkbox" disabled aria-label="Unchecked"></span></td>`)
-	assertContains(t, html, `<td><span class="notion-date-mention"><time datetime="2026-06-01T07:00:00Z">Jun 1, 2026 7:00 AM</time></span></td>`)
-	assertContains(t, html, `<td><span class="notion-date-mention"><time datetime="2026-06-02T09:30:00Z">Jun 2, 2026 9:30 AM</time></span></td>`)
+	assertContains(t, html, `<td><span class="notion-date-mention"><time datetime="2026-06-01T07:00:00Z">Jun 1, 2026 7:00 AM UTC</time></span></td>`)
+	assertContains(t, html, `<td><span class="notion-date-mention"><time datetime="2026-06-02T09:30:00Z">Jun 2, 2026 9:30 AM UTC</time></span></td>`)
 }
 
 func TestRenderCollectionEvaluatesFormulaSchemaWhenValueMissing(t *testing.T) {
@@ -843,7 +843,7 @@ func TestRenderCollectionDatePreservesRFC3339Offset(t *testing.T) {
 	html := renderCollectionDate(map[string]any{
 		"start": "2026-06-01T10:30:00+09:00",
 		"end":   "2026-06-01T12:00:00+09:00",
-	})
+	}, recordMap{}, RenderInput{})
 	assertContains(t, html, `<span class="notion-date-mention"><time datetime="2026-06-01T10:30:00+09:00">Jun 1, 2026 10:30 AM → 12:00 PM</time></span>`)
 	if strings.Contains(html, "01:30") || strings.Contains(html, "03:00") {
 		t.Fatalf("date range was converted to UTC instead of preserving the explicit offset: %s", html)

@@ -5,9 +5,14 @@ import (
 	"errors"
 	"fmt"
 	"html"
+	"maps"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
+	"time"
+
+	"github.com/hwasub/unofficial-notion-go/internal/notionrecordmap"
 )
 
 // Default RenderPage input/output limits. A RenderInput field of 0 selects the
@@ -49,6 +54,10 @@ type RenderInput struct {
 	// Bump it when the Localizer's string table changes; empty matches the prior behavior.
 	LocalizationVersion string
 	T                   Localizer // optional localizer for UI strings; nil uses English fallbacks
+	// Location is the time zone for the created and edited times of database
+	// rows. nil shows them in UTC, marked as such. Dates written by the page's
+	// authors are shown as entered.
+	Location *time.Location
 
 	// MaxRecordMapBytes caps len(RecordMap) before parsing. 0 uses
 	// DefaultMaxRecordMapBytes; a negative value disables the check.
@@ -71,16 +80,35 @@ type RenderInput struct {
 // The renderer currently requests these keys:
 //
 //	Navigation:    nav.breadcrumb
-//	Blocks/UI:     notion.copy, notion.copied, notion.copy_code,
-//	               notion.download_file, notion.embed, notion.pdf,
-//	               notion.todo, notion.tweet, notion.tabs,
-//	               notion.toggle_details, notion.untitled
-//	Databases:     notion.database_view, notion.database_views,
-//	               notion.no_date, notion.other, notion.result
+//	Blocks/UI:     notion.button, notion.copy, notion.copied,
+//	               notion.copy_code, notion.download_file, notion.embed,
+//	               notion.pdf, notion.person, notion.tab, notion.tabs,
+//	               notion.todo, notion.toggle_details, notion.tweet,
+//	               notion.untitled
+//	Databases:     notion.checked, notion.database_view,
+//	               notion.database_views, notion.no, notion.no_date,
+//	               notion.no_status, notion.no_value, notion.other,
+//	               notion.result, notion.unchecked, notion.yes
+//	View names:    notion.view, notion.view_board, notion.view_calendar,
+//	               notion.view_gallery, notion.view_list, notion.view_table,
+//	               notion.view_timeline
+//	Calculations:  notion.calc_average, notion.calc_checked, notion.calc_count,
+//	               notion.calc_count_values, notion.calc_earliest,
+//	               notion.calc_empty, notion.calc_latest, notion.calc_max,
+//	               notion.calc_median, notion.calc_min, notion.calc_not_empty,
+//	               notion.calc_percent_checked, notion.calc_percent_empty,
+//	               notion.calc_percent_not_empty,
+//	               notion.calc_percent_unchecked, notion.calc_range,
+//	               notion.calc_sum, notion.calc_unchecked, notion.calc_unique
+//	Dates:         notion.date_layout, notion.datetime_layout,
+//	               notion.short_date_layout
 //	Warnings:      notion.render_warning_title, notion.warn_fetch,
 //	               notion.warn_asset_download, notion.warn_assets_truncated,
 //	               notion.warn_blocks_truncated,
 //	               notion.warn_collections_truncated
+//
+// The date keys ask for a time.Time.Format layout, such as "2006-01-02". A
+// layout that leaves out part of the date or time is ignored.
 //
 // New keys may be added in minor releases. Implementations must return the
 // supplied fallback for keys they do not recognize.
@@ -148,6 +176,8 @@ func (s *renderState) withinOutput() bool {
 type renderScratch struct {
 	formulaRegexps map[string]*regexp.Regexp
 	elementIDs     map[string]int
+	dates          *dateLayouts
+	location       *time.Location // zone of created, edited, and current times in formulas
 }
 
 // uniqueElementID returns base, or base with a numeric suffix when the same
@@ -364,6 +394,7 @@ type collectionViewProperty struct {
 type collectionQuery struct {
 	CollectionGroupResults collectionResults      `json:"collection_group_results"`
 	BoardColumns           collectionBoardColumns `json:"board_columns"`
+	Groups                 collectionBoardColumns // groups of a table, list, or gallery, such as table_groups
 	Results                map[string]collectionResults
 }
 
@@ -444,13 +475,21 @@ func (q *collectionQuery) UnmarshalJSON(data []byte) error {
 			return err
 		}
 	}
-	for key, value := range raw {
+	for _, key := range slices.Sorted(maps.Keys(raw)) {
 		if !strings.HasPrefix(key, "results:") {
+			if strings.HasSuffix(key, "_groups") {
+				// Rows render without this list, so an unexpected shape is no error.
+				_ = json.Unmarshal(raw[key], &q.Groups)
+			}
 			continue
 		}
 		var results collectionResults
-		if err := json.Unmarshal(value, &results); err != nil {
+		if err := json.Unmarshal(raw[key], &results); err != nil {
 			return err
+		}
+		key = currentGroupResultKey(key)
+		if merged, ok := q.Results[key]; ok {
+			results.BlockIDs = notionrecordmap.DedupeStrings(append(merged.BlockIDs, results.BlockIDs...))
 		}
 		q.Results[key] = results
 	}
@@ -515,7 +554,7 @@ func RenderPage(input RenderInput) (string, error) {
 		out:       &b,
 		maxOutput: maxOutput,
 	}
-	rm.scratch = &renderScratch{}
+	rm.scratch = &renderScratch{location: input.Location}
 	b.WriteString(`<div class="`)
 	b.WriteString(html.EscapeString(strings.Join(notionBodyClasses(root), " ")))
 	b.WriteString(`">`)
@@ -523,6 +562,9 @@ func RenderPage(input RenderInput) (string, error) {
 	renderPageIconHero(&b, rm, root, input)
 	renderPageTitle(&b, rm, root, input)
 	renderWarnings(&b, input.Warnings, input)
+	if isDatabaseBlock(root.Type) {
+		renderDatabasePage(&b, rm, root, input)
+	}
 	renderBlockList(&b, rm, root.Content, input, 0)
 	b.WriteString(`</div>`)
 	if rm.state.overflow || (maxOutput > 0 && b.Len() > maxOutput) {
@@ -862,14 +904,13 @@ func renderToggleBlock(out *strings.Builder, rm recordMap, blk block, input Rend
 }
 
 func renderImageBlock(out *strings.Builder, rm recordMap, blk block, input RenderInput) {
-	source := blockSource(blk)
-	src := resolvedAssetSourceURL(input, rm, blk.ID, source)
+	src := mediaAssetURL(input, rm, blk)
 	if src == "" {
-		src = safeExternalImageURL(source)
+		src = safeExternalImageURL(blockSource(blk))
 	}
 	if src != "" {
 		renderMediaFigureStart(out, blk, "image")
-		alt := firstNonBlank(plainText(blk.Properties["alt_text"]), plainText(blk.Properties["caption"]), fileLabel(source))
+		alt := firstNonBlank(plainText(blk.Properties["alt_text"]), plainText(blk.Properties["caption"]), plainText(blk.Properties["title"]), fileLabel(uploadSource(blk)))
 		if href := imageHyperlinkHref(blk, input); href != "" {
 			renderHyperlinkedImage(out, "notion-media__link", src, alt, href)
 		} else {
@@ -884,57 +925,73 @@ func renderImageBlock(out *strings.Builder, rm recordMap, blk block, input Rende
 	}
 }
 
+// mediaAssetURL returns the resolved URL of a media block's file.
+func mediaAssetURL(input RenderInput, rm recordMap, blk block) string {
+	return firstNonBlank(
+		resolvedAssetSourceURL(input, rm, blk.ID, uploadSource(blk)),
+		resolvedAssetSourceURL(input, rm, blk.ID, blockSource(blk)),
+	)
+}
+
+// mediaUnavailable reports whether a media block without a resolved URL holds a
+// file that only Notion can serve.
+func mediaUnavailable(blk block) bool {
+	return isNotionAssetURL(firstNonBlank(blockSource(blk), uploadSource(blk)))
+}
+
+// mediaLabel gives a player an accessible name, mirroring how images always
+// carry alt text; figcaption alone does not name it.
+func mediaLabel(blk block) string {
+	return firstNonBlank(plainText(blk.Properties["caption"]), fileLabel(uploadSource(blk)), plainText(blk.Properties["title"]))
+}
+
 func renderVideoBlock(out *strings.Builder, rm recordMap, blk block, input RenderInput, text string) {
-	source := blockSource(blk)
-	if src := resolvedAssetSourceURL(input, rm, blk.ID, source); src != "" {
+	fileName := fileLabel(uploadSource(blk))
+	if src := mediaAssetURL(input, rm, blk); src != "" {
 		renderMediaFigureStart(out, blk, "video")
 		out.WriteString(`<video controls preload="metadata"`)
 		out.WriteString(attr("src", src))
-		// Always give the element an accessible name (the caption text, or the
-		// file label) — figcaption alone does not name the video, mirroring
-		// how images always carry alt text. attr escapes the plain-text value.
-		caption := strings.TrimSpace(plainText(blk.Properties["caption"]))
-		out.WriteString(attr("aria-label", firstNonBlank(caption, fileLabel(source))))
+		out.WriteString(attr("aria-label", mediaLabel(blk)))
 		out.WriteString(`></video>`)
-		renderCaptionOrLabel(out, rm, blk, input, firstText(text, fileLabel(source)))
+		renderCaptionOrLabel(out, rm, blk, input, firstText(text, fileName))
 		out.WriteString(`</figure>`)
-	} else if isNotionAssetURL(source) {
-		renderFilePlaceholder(out, firstText(text, fileLabel(source)))
+	} else if mediaUnavailable(blk) {
+		renderFilePlaceholder(out, rm, blk, firstText(text, fileName), input)
 	} else {
 		renderEmbeddedOrExternalLinkBlock(out, rm, blk, text, input)
 	}
 }
 
 func renderAudioBlock(out *strings.Builder, rm recordMap, blk block, input RenderInput, text string) {
-	source := blockSource(blk)
-	if src := resolvedAssetSourceURL(input, rm, blk.ID, source); src != "" {
+	fileName := fileLabel(uploadSource(blk))
+	if src := mediaAssetURL(input, rm, blk); src != "" {
 		renderMediaFigureStart(out, blk, "audio")
 		out.WriteString(`<audio controls preload="metadata"`)
 		out.WriteString(attr("src", src))
-		caption := strings.TrimSpace(plainText(blk.Properties["caption"]))
-		out.WriteString(attr("aria-label", firstNonBlank(caption, fileLabel(source))))
+		out.WriteString(attr("aria-label", mediaLabel(blk)))
 		out.WriteString(`></audio>`)
-		renderCaptionOrLabel(out, rm, blk, input, firstText(text, fileLabel(source)))
+		renderCaptionOrLabel(out, rm, blk, input, firstText(text, fileName))
 		out.WriteString(`</figure>`)
-	} else if isNotionAssetURL(source) {
-		renderFilePlaceholder(out, firstText(text, fileLabel(source)))
+	} else if mediaUnavailable(blk) {
+		renderFilePlaceholder(out, rm, blk, firstText(text, fileName), input)
 	} else {
 		renderExternalLinkBlock(out, rm, blk, text, input)
 	}
 }
 
 func renderFileBlock(out *strings.Builder, rm recordMap, blk block, input RenderInput, text string) {
-	source := blockSource(blk)
-	if src := resolvedAssetSourceURL(input, rm, blk.ID, source); src != "" {
+	fileName := fileLabel(uploadSource(blk))
+	linkLabel := firstText(text, firstNonBlank(fileName, input.t("notion.download_file", "Download file")))
+	if src := mediaAssetURL(input, rm, blk); src != "" {
 		if isLocalPDFURL(src) {
-			renderPDFEmbed(out, src, firstText(text, pdfFilename(src)), input)
+			renderPDFEmbed(out, rm, blk, src, firstText(text, firstNonBlank(fileName, pdfFilename(src))), input)
 		} else {
-			renderFileLink(out, src, firstText(text, input.t("notion.download_file", "Download file")))
+			renderFileLink(out, rm, blk, src, linkLabel, input)
 		}
-	} else if isNotionAssetURL(source) {
-		renderFilePlaceholder(out, firstText(text, fileLabel(source)))
-	} else if src := safeURL(source); src != "" {
-		renderFileLink(out, src, firstText(text, input.t("notion.download_file", "Download file")))
+	} else if mediaUnavailable(blk) {
+		renderFilePlaceholder(out, rm, blk, firstText(text, fileName), input)
+	} else if src := blockSource(blk); src != "" {
+		renderFileLink(out, rm, blk, src, linkLabel, input)
 	}
 }
 

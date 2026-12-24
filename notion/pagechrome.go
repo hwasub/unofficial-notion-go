@@ -93,11 +93,26 @@ func renderPageIconHero(out *strings.Builder, rm recordMap, root block, input Re
 	out.WriteString(`</div>`)
 }
 
-// renderPageTitle emits the page's own <h1> from the root block's title. It is
+// pageTitleValue returns the rich-text title of a page. A database is named by
+// its collection; a title on its block is a leftover.
+func pageTitleValue(rm recordMap, page block) any {
+	if isDatabaseBlock(page.Type) {
+		if name := rm.Collection[blockCollectionID(rm, page)].Name; plainText(name) != "" {
+			return name
+		}
+	}
+	return page.Properties["title"]
+}
+
+// renderPageTitle emits the page's own <h1> from the root page's title. It is
 // the single h1 of the rendered body; Notion content headings start at h2 (see
-// notionHeadingLevel). An untitled page emits nothing, preserving the bare body.
+// notionHeadingLevel). An untitled page emits nothing, preserving the bare body,
+// and so does an inline database whose author hid its name.
 func renderPageTitle(out *strings.Builder, rm recordMap, root block, input RenderInput) {
-	title := richTextWithResolver(root.Properties["title"], notionMentionResolver(rm, input))
+	if root.Type == "collection_view" && hidesCollectionName(root.Format) {
+		return
+	}
+	title := richTextWithResolver(pageTitleValue(rm, root), notionMentionResolver(rm, input))
 	if strings.TrimSpace(title) == "" {
 		return
 	}

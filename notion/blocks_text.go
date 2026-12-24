@@ -115,10 +115,10 @@ func linkedPageTitle(rm recordMap, pageID string, input RenderInput, title, unti
 		return title
 	}
 	page, ok := rm.Block[pageID]
-	if !ok || page.Type != "page" {
+	if !ok || (page.Type != "page" && !isDatabaseBlock(page.Type)) {
 		return untitled
 	}
-	return firstNonBlank(richTextWithResolver(page.Properties["title"], linkedTitleMentionResolver(rm, input)), untitled)
+	return firstNonBlank(richTextWithResolver(pageTitleValue(rm, page), linkedTitleMentionResolver(rm, input)), untitled)
 }
 
 func linkedPageID(blk block) (string, bool) {
@@ -217,7 +217,7 @@ func renderButtonBlock(out *strings.Builder, rm recordMap, blk block, input Rend
 	if color := notionBlockColorClass(blk); color != "" {
 		classes = append(classes, color)
 	}
-	label := buttonLabelHTML(rm, blk, text)
+	label := buttonLabelHTML(rm, blk, text, input)
 	if href := buttonActionHref(rm, blk, input); href != "" {
 		out.WriteString(`<div class="notion-button-block"><a class="`)
 		out.WriteString(html.EscapeString(strings.Join(append(classes, "notion-button--link"), " ")))
@@ -238,14 +238,14 @@ func renderButtonBlock(out *strings.Builder, rm recordMap, blk block, input Rend
 	out.WriteString(`</span></button></div>`)
 }
 
-func buttonLabelHTML(rm recordMap, blk block, text string) string {
+func buttonLabelHTML(rm recordMap, blk block, text string, input RenderInput) string {
 	if strings.TrimSpace(text) != "" {
 		return text
 	}
 	if automation, ok := automationForBlock(rm, blk); ok && strings.TrimSpace(automation.Properties.Name) != "" {
 		return html.EscapeString(automation.Properties.Name)
 	}
-	return html.EscapeString("Button")
+	return html.EscapeString(input.t("notion.button", "Button"))
 }
 
 func buttonActionHref(rm recordMap, blk block, input RenderInput) string {
@@ -355,7 +355,7 @@ func renderTabBlock(out *strings.Builder, rm recordMap, blk block, input RenderI
 		tab := rm.Block[tabID]
 		label := plainText(tab.Properties["title"])
 		if label == "" {
-			label = "Tab " + strconv.Itoa(i+1)
+			label = input.t("notion.tab", "Tab") + " " + strconv.Itoa(i+1)
 		}
 		buttonID, panelID := notionTabIDs(base, i)
 		className := "notion-tab-button"
@@ -431,7 +431,7 @@ func headingAnchor(id string) string {
 }
 
 func renderCode(out *strings.Builder, rm recordMap, blk block, input RenderInput) {
-	code := plainText(blk.Properties["title"])
+	code := strings.TrimRight(untrimmedText(blk.Properties["title"]), "\r\n")
 	languageLabel := plainText(blk.Properties["language"])
 	if languageLabel == "" {
 		languageLabel, _ = blk.Format["code_language"].(string)

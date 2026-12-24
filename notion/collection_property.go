@@ -1,7 +1,6 @@
 package notion
 
 import (
-	"fmt"
 	"html"
 	"math"
 	"net/url"
@@ -115,9 +114,9 @@ func collectionPropertyHTML(rm recordMap, row block, coll collection, property s
 	if collectionPropertyValueEmpty(value) {
 		switch schema.Type {
 		case "created_time":
-			value = blockTimestampValue(row.CreatedTime)
+			return renderBlockTimestamp(row.CreatedTime, rm, input)
 		case "last_edited_time":
-			value = blockTimestampValue(row.LastEditedTime)
+			return renderBlockTimestamp(row.LastEditedTime, rm, input)
 		}
 	}
 	switch schema.Type {
@@ -133,11 +132,11 @@ func collectionPropertyHTML(rm recordMap, row block, coll collection, property s
 	case "select", "multi_select", "status":
 		return renderCollectionPills(collectionPlainValues(value), schema)
 	case "checkbox":
-		return renderCollectionCheckbox(plainText(value))
+		return renderCollectionCheckbox(plainText(value), input)
 	case "number":
 		return renderCollectionNumber(plainText(value), schema.NumberFormat)
 	case "date", "created_time", "last_edited_time":
-		return renderCollectionDate(value)
+		return renderCollectionDate(value, rm, input)
 	case "person", "created_by", "last_edited_by":
 		return renderCollectionPeople(value, rm, input)
 	case "relation":
@@ -187,19 +186,31 @@ func collectionPropertyValueEmpty(value any) bool {
 	return strings.TrimSpace(plainText(value)) == ""
 }
 
-func blockTimestampValue(value any) string {
-	switch typed := value.(type) {
-	case string:
-		return strings.TrimSpace(typed)
-	case float64:
-		return formatUnixTimestamp(typed)
-	case int64:
-		return formatUnixTimestamp(float64(typed))
-	case int:
-		return formatUnixTimestamp(float64(typed))
-	default:
-		return strings.TrimSpace(fmt.Sprint(value))
+// renderBlockTimestamp renders a block's created or edited time in the
+// caller's time zone. Without one it stays in UTC and says so.
+func renderBlockTimestamp(value any, rm recordMap, input RenderInput) string {
+	text := blockTimestampValue(value, input.Location)
+	label, datetime := collectionDateTextLabel(text, rm.dateLayouts(input))
+	if _, err := time.Parse(time.RFC3339, text); err == nil && input.Location == nil {
+		label += " UTC"
 	}
+	return dateMentionHTML(label, datetime)
+}
+
+// blockTimestampValue returns a block's created or edited time as RFC 3339 in
+// location, or in UTC when location is nil.
+func blockTimestampValue(value any, location *time.Location) string {
+	text := stringValue(value)
+	if number, ok := numberValue(value); ok {
+		text = formatUnixTimestamp(number)
+	}
+	if location == nil {
+		location = time.UTC
+	}
+	if parsed, err := time.Parse(time.RFC3339, text); err == nil {
+		return parsed.In(location).Format(time.RFC3339)
+	}
+	return text
 }
 
 func formatUnixTimestamp(value float64) string {
@@ -213,6 +224,8 @@ func formatUnixTimestamp(value float64) string {
 }
 
 func collectionCoverHTML(rm recordMap, row block, input RenderInput, covers ...map[string]any) string {
+	title := strings.ReplaceAll(plainText(row.Properties["title"]), "‣", "")
+	alt := firstNonBlank(strings.TrimSpace(title), input.t("notion.untitled", "Untitled"))
 	if len(covers) > 0 && covers[0] != nil {
 		cover := covers[0]
 		kind := stringValue(cover["type"])
@@ -230,7 +243,7 @@ func collectionCoverHTML(rm recordMap, row block, input RenderInput, covers ...m
 				if current.Type == "image" {
 					src := resolvedAssetSourceURL(input, rm, current.ID, plainText(current.Properties["source"]))
 					if src != "" {
-						return collectionCoverImage(src)
+						return collectionCoverImage(src, alt)
 					}
 				}
 				for _, id := range current.Content {
@@ -246,18 +259,14 @@ func collectionCoverHTML(rm recordMap, row block, input RenderInput, covers ...m
 		case "property":
 			source := plainText(row.Properties[stringValue(cover["property"])])
 			if src := resolvedAssetAliasURL(input, rm, source); src != "" {
-				return collectionCoverImage(src)
+				return collectionCoverImage(src, alt)
 			}
 			return ""
 		}
 	}
 	cover := stringValue(row.Format["page_cover"])
 	if src := resolvedAssetURL(input, rm, row.ID, "cover", cover); src != "" {
-		var b strings.Builder
-		b.WriteString(`<div class="notion-collection-card__cover">`)
-		renderLightboxImage(&b, "notion-collection-card__cover-link", src, "")
-		b.WriteString(`</div>`)
-		return b.String()
+		return collectionCoverImage(src, alt)
 	}
 	if icon := pageIconHTML(rm, row, input); icon != "" && (len(covers) == 0 || covers[0] == nil) {
 		return `<div class="notion-collection-card__cover notion-collection-card__cover--icon">` + icon + `</div>`
@@ -266,11 +275,11 @@ func collectionCoverHTML(rm recordMap, row block, input RenderInput, covers ...m
 }
 
 func collectionPropertyName(coll collection, property string) string {
-	if property == "title" {
-		return "Name"
-	}
 	if schema, ok := coll.Schema[property]; ok && strings.TrimSpace(schema.Name) != "" {
 		return schema.Name
+	}
+	if property == "title" {
+		return "Name"
 	}
 	return property
 }
@@ -341,14 +350,14 @@ func collectionPlainValuesFromText(text string) []string {
 	return out
 }
 
-func renderCollectionCheckbox(value string) string {
+func renderCollectionCheckbox(value string, input RenderInput) string {
 	normalized := strings.ToLower(strings.TrimSpace(value))
 	checked := normalized == "yes" || normalized == "true" || normalized == "checked" || normalized == "1"
-	label := "Unchecked"
+	label := input.t("notion.unchecked", "Unchecked")
 	if checked {
-		label = "Checked"
+		label = input.t("notion.checked", "Checked")
 	}
-	return `<span class="notion-property-checkbox"><input type="checkbox" disabled aria-label="` + label + `"` + checkedAttr(checked) + `></span>`
+	return `<span class="notion-property-checkbox"><input type="checkbox" disabled` + attr("aria-label", label) + checkedAttr(checked) + `></span>`
 }
 
 func checkedAttr(checked bool) string {
@@ -578,11 +587,12 @@ func addCommas(value string) string {
 	return b.String()
 }
 
-func renderCollectionDate(value any) string {
-	if label, datetime, _ := formatDateRangeMention(value); label != "" {
-		return `<span class="notion-date-mention"><time datetime="` + html.EscapeString(datetime) + `">` + html.EscapeString(label) + `</time></span>`
+func renderCollectionDate(value any, rm recordMap, input RenderInput) string {
+	layouts := rm.dateLayouts(input)
+	if label, datetime, _ := formatDateRangeMention(value, layouts); label != "" {
+		return dateMentionHTML(label, datetime)
 	}
-	rendered := richTextWithResolver(value, nil)
+	rendered := richTextWithResolver(value, notionMentionResolver(rm, input))
 	if rendered == "" {
 		return ""
 	}
@@ -593,57 +603,46 @@ func renderCollectionDate(value any) string {
 	if text == "" {
 		text = strings.TrimSpace(rendered)
 	}
-	label, datetime := collectionDateTextLabel(text)
-	if label == "" {
-		return ""
-	}
-	return `<span class="notion-date-mention"><time datetime="` + html.EscapeString(datetime) + `">` + html.EscapeString(label) + `</time></span>`
+	return dateMentionHTML(collectionDateTextLabel(text, layouts))
 }
 
-func collectionDateTextLabel(text string) (string, string) {
+func collectionDateTextLabel(text string, layouts dateLayouts) (string, string) {
 	text = strings.TrimSpace(text)
 	if text == "" || text == "<nil>" {
 		return "", ""
 	}
 	if parsed, err := time.Parse(time.RFC3339, text); err == nil {
-		return parsed.Format("Jan 2, 2006 3:04 PM"), parsed.Format(time.RFC3339)
+		return parsed.Format(layouts.dateTime), parsed.Format(time.RFC3339)
 	}
 	if key := dateKey(text); key != "" {
 		if parsed, ok := parseDateKey(key); ok {
-			return parsed.Format("Jan 2, 2006"), key
+			return parsed.Format(layouts.date), key
 		}
 		return key, key
 	}
 	return text, text
 }
 
-func sameDayEndClockLabel(start string, end string) (bool, string) {
-	startDate, _, okStart := collectionDateTimeParts(start)
-	endDate, endClock, okEnd := collectionDateTimeParts(end)
+func sameDayEndClockLabel(start string, end string, layouts dateLayouts) (bool, string) {
+	startDate, _, okStart := collectionDateTimeParts(start, layouts)
+	endDate, endClock, okEnd := collectionDateTimeParts(end, layouts)
 	return okStart && okEnd && startDate == endDate, endClock
 }
 
-func collectionDateTimeParts(text string) (string, string, bool) {
+func collectionDateTimeParts(text string, layouts dateLayouts) (string, string, bool) {
 	parsed, err := time.Parse(time.RFC3339, strings.TrimSpace(text))
 	if err != nil {
 		return "", "", false
 	}
-	return parsed.Format("2006-01-02"), parsed.Format("3:04 PM"), true
+	return parsed.Format("2006-01-02"), parsed.Format(layouts.clock), true
 }
 
-func collectionClockLabel(value string) string {
+func collectionClockLabel(value string, layouts dateLayouts) string {
 	value = strings.TrimSpace(value)
-	if value == "" {
-		return ""
-	}
-	if parsed, err := time.Parse("15:04", value); err == nil {
-		return parsed.Format("3:04 PM")
-	}
-	if parsed, err := time.Parse("15:04:05", value); err == nil {
-		return parsed.Format("3:04 PM")
-	}
-	if parsed, err := time.Parse("3:04 PM", strings.ToUpper(value)); err == nil {
-		return parsed.Format("3:04 PM")
+	for _, layout := range []string{"15:04", "15:04:05", "3:04 PM"} {
+		if parsed, err := time.Parse(layout, strings.ToUpper(value)); err == nil {
+			return parsed.Format(layouts.clock)
+		}
 	}
 	return value
 }
@@ -653,23 +652,23 @@ func renderCollectionPeople(value any, rm recordMap, input RenderInput) string {
 	// them. richTextWithResolver would stringify a bare map as raw Go text
 	// ("map[...]"), so pull display names out first.
 	if names, ok := computedPersonNames(value); ok {
-		return renderPersonChips(names)
+		return renderPersonChips(names, input)
 	}
 	rendered := richTextWithResolver(value, notionMentionResolver(rm, input))
 	if rendered != "" {
 		return rendered
 	}
-	return renderPersonChips(collectionPlainValues(value))
+	return renderPersonChips(collectionPlainValues(value), input)
 }
 
-func renderPersonChips(names []string) string {
+func renderPersonChips(names []string, input RenderInput) string {
 	if len(names) == 0 {
 		return ""
 	}
 	var b strings.Builder
 	b.WriteString(`<span class="notion-property-people">`)
 	for _, person := range names {
-		b.WriteString(notionMentionHTML("Person", person))
+		b.WriteString(personMentionHTML(person, input))
 	}
 	b.WriteString(`</span>`)
 	return b.String()
@@ -824,6 +823,9 @@ func fileLabel(raw string) string {
 	raw = strings.TrimSpace(raw)
 	if strings.HasPrefix(raw, "attachment:") {
 		label := strings.TrimSpace(strings.TrimPrefix(raw, "attachment:"))
+		if id, name, ok := strings.Cut(label, ":"); ok && IsNormalizedID(NormalizeID(id)) && strings.TrimSpace(name) != "" {
+			label = strings.TrimSpace(name)
+		}
 		if decoded, err := url.PathUnescape(label); err == nil && decoded != "" {
 			return decoded
 		}
@@ -846,10 +848,10 @@ func fileLabel(raw string) string {
 	return label
 }
 
-func collectionCoverImage(src string) string {
+func collectionCoverImage(src string, alt string) string {
 	var out strings.Builder
 	out.WriteString(`<div class="notion-collection-card__cover">`)
-	renderLightboxImage(&out, "notion-collection-card__cover-link", src, "")
+	renderLightboxImage(&out, "notion-collection-card__cover-link", src, alt)
 	out.WriteString(`</div>`)
 	return out.String()
 }

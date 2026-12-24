@@ -73,7 +73,8 @@ type SnapshotLimits struct {
 }
 
 // SnapshotFlags reports whether output was truncated because a limit dropped
-// content. FetchSnapshot drops assets beyond MaxAssets, but it fails rather than
+// content. Assets is set when MaxAssets left out a file; further references to
+// a listed file may be missing without it. FetchSnapshot fails rather than
 // returning a partial block set when MaxBlocks is exceeded. Collections is set
 // when collection-query repair gave up (call or pass budget exhausted, a view
 // failed to repair, or a reducer reached its row limit), so some database views

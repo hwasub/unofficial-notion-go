@@ -78,49 +78,28 @@ func GetBlockValue(value any) map[string]any {
 }
 
 // GetBlockCollectionID resolves the collection ID for block, checking its
-// collection_id and format pointer first and then falling back to the
-// collection view referenced by the block's view_ids within recordMap. It
-// returns the empty string when no collection ID can be determined.
+// collection_id and format pointer first. A linked database may name its
+// collection only in its views, so the first pointer found in the views
+// referenced by the block's view_ids within recordMap comes next. It returns
+// the empty string when no collection ID can be determined.
 func GetBlockCollectionID(block map[string]any, recordMap map[string]any) string {
-	if block == nil {
-		return ""
-	}
 	if id := StringValue(block["collection_id"]); id != "" {
 		return id
 	}
-	if format := AsMap(block["format"]); format != nil {
-		if pointer := AsMap(format["collection_pointer"]); pointer != nil {
-			if id := StringValue(pointer["id"]); id != "" {
-				return id
-			}
-		}
-	}
-
-	viewIDs := AsSlice(block["view_ids"])
-	if len(viewIDs) == 0 {
-		return ""
-	}
-	collectionViewID := StringValue(viewIDs[0])
-	if collectionViewID == "" {
-		return ""
+	if id := collectionPointerID(block); id != "" {
+		return id
 	}
 	collectionViews := AsMap(recordMap["collection_view"])
-	if collectionViews == nil {
-		return ""
+	for _, viewID := range AsSlice(block["view_ids"]) {
+		if id := collectionPointerID(GetBlockValue(collectionViews[StringValue(viewID)])); id != "" {
+			return id
+		}
 	}
-	collectionView := GetBlockValue(collectionViews[collectionViewID])
-	if collectionView == nil {
-		return ""
-	}
-	format := AsMap(collectionView["format"])
-	if format == nil {
-		return ""
-	}
-	pointer := AsMap(format["collection_pointer"])
-	if pointer == nil {
-		return ""
-	}
-	return StringValue(pointer["id"])
+	return ""
+}
+
+func collectionPointerID(record map[string]any) string {
+	return StringValue(AsMap(AsMap(record["format"])["collection_pointer"])["id"])
 }
 
 // MaxContentDepth bounds how deep content traversals follow nested blocks and

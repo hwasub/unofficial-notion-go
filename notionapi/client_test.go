@@ -5,9 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -333,6 +335,196 @@ func TestGetCollectionDataBuildsGroupedBoardReducers(t *testing.T) {
 	}
 }
 
+// queryLoader returns the loader that GetCollectionData sends for view.
+func queryLoader(t *testing.T, view map[string]any) map[string]any {
+	t.Helper()
+	var requestBody map[string]any
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if err := json.NewDecoder(r.Body).Decode(&requestBody); err != nil {
+			t.Error(err)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"result":{"reducerResults":{}}}`))
+	}))
+	defer server.Close()
+	if _, err := New(WithAPIBaseURL(server.URL)).GetCollectionData(context.Background(), "collection-id", "view-id", view, CollectionOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	return notionrecordmap.AsMap(requestBody["loader"])
+}
+
+func groupedBoard(columns ...any) map[string]any {
+	return map[string]any{"type": "board", "format": map[string]any{
+		"board_columns_by": map[string]any{"property": "prop"},
+		"board_columns":    columns,
+	}}
+}
+
+func groupEntry(valueType string, value any) map[string]any {
+	groupValue := map[string]any{"type": valueType}
+	if value != nil {
+		groupValue["value"] = value
+	}
+	return map[string]any{"property": "prop", "value": groupValue}
+}
+
+// The filters are the ones Notion answered with the right rows on public
+// databases; a filter it rejects would fail the query of the whole view.
+func TestGetCollectionDataFiltersRowsByGroup(t *testing.T) {
+	month := map[string]any{"type": "month", "range": map[string]any{"type": "daterange", "start_date": "2026-12-01", "end_date": "2026-12-31"}}
+	user := map[string]any{"id": "user-id", "table": "notion_user"}
+	exact := func(value any) map[string]any { return map[string]any{"type": "exact", "value": value} }
+	tests := []struct {
+		name   string
+		group  map[string]any
+		key    string
+		filter map[string]any
+	}{
+		{"status option", groupEntry("status", map[string]any{"type": "by_option", "option": "In review"}), "status:In review",
+			map[string]any{"operator": "status_is", "value": map[string]any{"type": "is_option", "value": "In review"}}},
+		{"status group", groupEntry("status", map[string]any{"type": "by_group", "group": "To-do"}), "status:To-do",
+			map[string]any{"operator": "status_is", "value": map[string]any{"type": "is_group", "value": "To-do"}}},
+		{"status as plain text", groupEntry("status", "Done"), "status:Done",
+			map[string]any{"operator": "status_is", "value": map[string]any{"type": "is_option", "value": "Done"}}},
+		{"no status", groupEntry("status", nil), "status:uncategorized", map[string]any{"operator": "is_empty"}},
+		{"person", groupEntry("person", user), "person:user-id", map[string]any{"operator": "person_contains", "value": exact(user)}},
+		{"nobody", groupEntry("person", nil), "person:uncategorized", map[string]any{"operator": "is_empty"}},
+		{"month", groupEntry("date", month), "date:2026-12-01",
+			map[string]any{"operator": "date_is_within", "value": exact(month["range"])}},
+		{"select", groupEntry("select", "Ready"), "select:Ready", map[string]any{"operator": "enum_is", "value": exact("Ready")}},
+		{"multi-select", groupEntry("multi_select", "Red"), "multi_select:Red", map[string]any{"operator": "enum_contains", "value": exact("Red")}},
+		{"unchecked box", groupEntry("checkbox", false), "checkbox:false", map[string]any{"operator": "checkbox_is", "value": exact(false)}},
+		{"text prefix", groupEntry("text", map[string]any{"type": "alphabet_prefix", "value": "A"}), "text:A",
+			map[string]any{"operator": "string_starts_with", "value": exact("A")}},
+		{"url", groupEntry("url", "https://example.com"), "url:https://example.com",
+			map[string]any{"operator": "string_starts_with", "value": exact("https://example.com")}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			reducers := notionrecordmap.AsMap(queryLoader(t, groupedBoard(tc.group))["reducers"])
+			filter := map[string]any{"operator": "and", "filters": []any{map[string]any{"property": "prop", "filter": tc.filter}}}
+			want := map[string]any{"type": "results", "limit": 999.0, "filter": filter}
+			if got := reducers["results:"+tc.key]; !reflect.DeepEqual(got, want) {
+				t.Errorf("rows reducer = %#v, want %#v in %#v", got, want, reducers)
+			}
+			want = map[string]any{"type": "aggregation", "aggregation": map[string]any{"aggregator": "count"}, "filter": filter}
+			if got := reducers["board:"+tc.key]; !reflect.DeepEqual(got, want) {
+				t.Errorf("count reducer = %#v, want %#v", got, want)
+			}
+			if reducers["board_columns"] == nil || len(reducers) != 3 {
+				t.Errorf("reducers = %#v, want the columns, one count and one row list", reducers)
+			}
+		})
+	}
+}
+
+func TestGetCollectionDataRequestsRowsOfUnknownGroupsAsOneList(t *testing.T) {
+	month := map[string]any{"type": "month", "range": map[string]any{"type": "daterange", "start_date": "2026-12-01", "end_date": "2026-12-31"}}
+	for name, group := range map[string]map[string]any{
+		"number":                 groupEntry("number", 5),
+		"formula":                groupEntry("formula", map[string]any{"type": "text", "value": "High"}),
+		"created time":           groupEntry("created_time", month),
+		"date without its range": groupEntry("date", map[string]any{"type": "relative"}),
+		"select without a name":  groupEntry("select", map[string]any{"type": "exact"}),
+	} {
+		t.Run(name, func(t *testing.T) {
+			reducers := notionrecordmap.AsMap(queryLoader(t, groupedBoard(group))["reducers"])
+			if reducers["collection_group_results"] == nil || len(reducers) != 1 {
+				t.Fatalf("reducers = %#v, want one plain row list", reducers)
+			}
+		})
+	}
+
+	// Without listed groups there is nothing to filter by yet, but Notion still
+	// names the groups in its answer.
+	reducers := notionrecordmap.AsMap(queryLoader(t, groupedBoard())["reducers"])
+	if reducers["collection_group_results"] == nil || reducers["board_columns"] == nil || len(reducers) != 2 {
+		t.Fatalf("reducers without listed groups = %#v, want the columns and one plain row list", reducers)
+	}
+}
+
+func TestGetCollectionDataLeavesOutRowsOfHiddenGroups(t *testing.T) {
+	hidden := groupEntry("status", map[string]any{"type": "by_option", "option": "Archived"})
+	hidden["hidden"] = true
+	invisible := groupEntry("status", nil)
+	invisible["visible"] = false
+	reducers := notionrecordmap.AsMap(queryLoader(t, groupedBoard(
+		groupEntry("status", map[string]any{"type": "by_option", "option": "Active"}), hidden, invisible,
+	))["reducers"])
+	if reducers["results:status:Active"] == nil || reducers["board:status:Active"] == nil || len(reducers) != 3 {
+		t.Fatalf("reducers = %#v, want only the visible group's rows", reducers)
+	}
+	var flags []any
+	for _, preference := range notionrecordmap.AsSlice(notionrecordmap.AsMap(reducers["board_columns"])["groupSortPreference"]) {
+		flags = append(flags, notionrecordmap.AsMap(preference)["hidden"])
+	}
+	if want := []any{nil, true, true}; !reflect.DeepEqual(flags, want) {
+		t.Fatalf("hidden flags sent to Notion = %#v, want %#v", flags, want)
+	}
+
+	// One plain list would contain the hidden rows, so it is not an option here.
+	unknown := groupEntry("number", 5)
+	unknown["hidden"] = true
+	reducers = notionrecordmap.AsMap(queryLoader(t, groupedBoard(groupEntry("number", 6), unknown))["reducers"])
+	if reducers["board_columns"] == nil || len(reducers) != 1 {
+		t.Fatalf("reducers for unknown groups with a hidden one = %#v, want no rows", reducers)
+	}
+}
+
+// Notion keeps the columns of a former board layout in the view, so a table
+// must follow its own list of groups.
+func TestGetCollectionDataUsesTheGroupsOfTheCurrentLayout(t *testing.T) {
+	column := groupEntry("select", "Ready")
+	column["hidden"] = true
+	reducers := notionrecordmap.AsMap(queryLoader(t, map[string]any{"type": "table", "format": map[string]any{
+		"collection_group_by": map[string]any{"property": "prop"},
+		"collection_groups":   []any{groupEntry("select", "Ready")},
+		"board_columns":       []any{column},
+	}})["reducers"])
+	for _, key := range []string{"results:select:Ready", "group_aggregation:select:Ready", "table_groups"} {
+		if reducers[key] == nil {
+			t.Errorf("missing reducer %q in %#v", key, reducers)
+		}
+	}
+}
+
+// Notion shows only rows that match the quick filters and the advanced filter,
+// so dropping either of them would publish rows the author filtered out.
+func TestGetCollectionDataCombinesQuickAndAdvancedFilters(t *testing.T) {
+	condition := func(property, operator string, value any) map[string]any {
+		return map[string]any{"property": property, "filter": map[string]any{"operator": operator, "value": map[string]any{"type": "exact", "value": value}}}
+	}
+	published := condition("published", "checkbox_is", true)
+	quick := []any{map[string]any{"id": "quick-filter", "filter": published}}
+	advanced := map[string]any{"operator": "or", "filters": []any{condition("kind", "enum_is", "A"), condition("kind", "enum_is", "B")}}
+	table := func(quick []any, query2 map[string]any) map[string]any {
+		return map[string]any{"type": "table", "format": map[string]any{"property_filters": quick}, "query2": query2}
+	}
+	board := groupedBoard(groupEntry("select", "Ready"))
+	board["format"].(map[string]any)["property_filters"] = quick
+	board["query2"] = map[string]any{"filter": advanced}
+
+	both := map[string]any{"operator": "and", "filters": []any{published, advanced}}
+	tests := []struct {
+		name string
+		view map[string]any
+		want map[string]any
+	}{
+		{"no filter", table(nil, nil), map[string]any{"operator": "and", "filters": []any{}}},
+		{"quick filter", table(quick, nil), map[string]any{"operator": "and", "filters": []any{published}}},
+		{"advanced filter", table(nil, map[string]any{"filter": advanced}), advanced},
+		{"both", table(quick, map[string]any{"filter": advanced}), both},
+		{"both on a board", board, both},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := queryLoader(t, tc.view)["filter"]; !reflect.DeepEqual(got, tc.want) {
+				t.Fatalf("loader filter = %#v, want %#v", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestGetCollectionDataForwardsViewSorts(t *testing.T) {
 	sortSpec := []any{map[string]any{"property": "K{tS", "direction": "descending"}}
 	cases := []struct {
@@ -558,6 +750,7 @@ func TestGetPageBatchesMissingBlockRequests(t *testing.T) {
 		"aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaa4",
 		"aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaa5",
 	}
+	var mu sync.Mutex
 	var batchSizes []int
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -575,7 +768,9 @@ func TestGetPageBatchesMissingBlockRequests(t *testing.T) {
 			if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
 				t.Fatal(err)
 			}
+			mu.Lock()
 			batchSizes = append(batchSizes, len(request.Requests))
+			mu.Unlock()
 			blocks := map[string]any{}
 			for _, item := range request.Requests {
 				blocks[item.ID] = map[string]any{"value": map[string]any{"id": item.ID, "type": "text"}}
@@ -595,8 +790,116 @@ func TestGetPageBatchesMissingBlockRequests(t *testing.T) {
 	if got := len(notionrecordmap.AsMap(recordMap["block"])); got != 1+len(children) {
 		t.Fatalf("block count = %d, want %d", got, 1+len(children))
 	}
-	if !reflect.DeepEqual(batchSizes, []int{2, 2, 1}) {
-		t.Fatalf("batch sizes = %#v, want [2 2 1]", batchSizes)
+	slices.Sort(batchSizes) // the batches are requested at the same time
+	if !reflect.DeepEqual(batchSizes, []int{1, 2, 2}) {
+		t.Fatalf("batch sizes = %#v, want [1 2 2]", batchSizes)
+	}
+}
+
+// pageWithMissingBlocks serves a page of which only the root block is loaded.
+// loadBlocks answers the requests for its children.
+func pageWithMissingBlocks(t *testing.T, rootID string, children []string, loadBlocks http.HandlerFunc) *httptest.Server {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/loadPageChunk":
+			_ = json.NewEncoder(w).Encode(map[string]any{"recordMap": map[string]any{"block": map[string]any{
+				rootID: map[string]any{"value": map[string]any{"id": rootID, "type": "page", "content": children}},
+			}}})
+		case "/syncRecordValuesMain":
+			loadBlocks(w, r)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(server.Close)
+	return server
+}
+
+func TestGetPageLoadsMissingBlocksConcurrently(t *testing.T) {
+	const rootID = "1ad6e61c-f824-80c9-a6c4-d251043457d3"
+	const concurrency = 2
+	children := []string{"block-1", "block-2", "block-3", "block-4", "block-5"}
+	var active, maxActive int32
+	overlap := make(chan struct{}) // closed when enough requests run at the same time
+	var once sync.Once
+	server := pageWithMissingBlocks(t, rootID, children, func(w http.ResponseWriter, r *http.Request) {
+		current := atomic.AddInt32(&active, 1)
+		defer atomic.AddInt32(&active, -1)
+		updateMaxInt32(&maxActive, current)
+		if current == concurrency {
+			once.Do(func() { close(overlap) })
+		}
+		select {
+		case <-overlap:
+			time.Sleep(10 * time.Millisecond) // lets requests beyond the limit show up
+		case <-time.After(5 * time.Second):
+			once.Do(func() { close(overlap) })
+		}
+		var request struct {
+			Requests []struct {
+				ID string `json:"id"`
+			} `json:"requests"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+			t.Error(err)
+		}
+		blocks := map[string]any{}
+		for _, item := range request.Requests {
+			blocks[item.ID] = map[string]any{"value": map[string]any{"id": item.ID, "type": "text"}}
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"recordMap": map[string]any{"block": blocks}})
+	})
+
+	recordMap, err := New(WithAPIBaseURL(server.URL)).GetPage(context.Background(), rootID, PageOptions{FetchMissingBlocks: true, ChunkLimit: 1, Concurrency: concurrency})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := len(notionrecordmap.AsMap(recordMap["block"])); got != 1+len(children) {
+		t.Fatalf("block count = %d, want %d", got, 1+len(children))
+	}
+	if got := atomic.LoadInt32(&maxActive); got != concurrency {
+		t.Fatalf("requests at the same time = %d, want %d", got, concurrency)
+	}
+}
+
+func TestGetPageStopsLoadingMissingBlocksAfterAFailure(t *testing.T) {
+	const rootID = "1ad6e61c-f824-80c9-a6c4-d251043457d3"
+	var calls atomic.Int32
+	var cancelled atomic.Bool
+	waiting := make(chan struct{})
+	server := pageWithMissingBlocks(t, rootID, []string{"block-1", "block-2", "block-3"}, func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		// The server notices a cancelled request only once the body is read.
+		body, err := io.ReadAll(r.Body)
+		if err != nil {
+			t.Error(err)
+		}
+		if strings.Contains(string(body), "block-1") {
+			close(waiting)
+			select {
+			case <-r.Context().Done():
+				cancelled.Store(true)
+			case <-time.After(5 * time.Second):
+			}
+			return
+		}
+		<-waiting
+		w.Header().Set("Retry-After", "7")
+		http.Error(w, "slow down", http.StatusTooManyRequests)
+	})
+
+	_, err := New(WithAPIBaseURL(server.URL)).GetPage(context.Background(), rootID, PageOptions{FetchMissingBlocks: true, ChunkLimit: 1, Concurrency: 2})
+	var upstream *HTTPError
+	if !errors.As(err, &upstream) || upstream.StatusCode != http.StatusTooManyRequests || upstream.RetryAfterMS != 7000 {
+		t.Fatalf("error = %#v, want the rate limit of the failed request", err)
+	}
+	server.Close() // waits for the open request
+	if !cancelled.Load() {
+		t.Error("the other request was not cancelled")
+	}
+	if got := calls.Load(); got != 2 {
+		t.Errorf("syncRecordValuesMain calls = %d, want none after the failure", got)
 	}
 }
 
@@ -689,6 +992,38 @@ func TestGetPageRequiresRequestedRootBlock(t *testing.T) {
 	var httpErr *HTTPError
 	if !errors.As(err, &httpErr) || httpErr.StatusCode != http.StatusNotFound || httpErr.Code != ErrorCodePageNotFound {
 		t.Fatalf("error = %#v, want %s HTTPError", err, ErrorCodePageNotFound)
+	}
+}
+
+func TestGetPageExplainsThatThePageWasNotFound(t *testing.T) {
+	const pageID = "0f1e2d3c4b5a69788796a5b4c3d2e1f0"
+	const hint = `notion page not found: "0f1e2d3c4b5a69788796a5b4c3d2e1f0"; check the link and that the page is shared to the web`
+	tests := []struct {
+		name    string
+		status  int
+		body    string
+		message string
+	}{
+		{"unknown page", http.StatusBadRequest,
+			`{"isNotionError":true,"name":"ValidationError","debugMessage":"Invalid input.","message":"Something went wrong. (400)"}`,
+			hint + " (Notion answered: Something went wrong. (400))"},
+		{"private page", http.StatusOK, `{"cursor":{"stack":[]},"recordMap":{"__version__":3}}`, hint},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(tc.status)
+				_, _ = w.Write([]byte(tc.body))
+			}))
+			defer server.Close()
+			_, err := New(WithAPIBaseURL(server.URL)).GetPage(context.Background(), pageID, PageOptions{})
+			want := &HTTPError{StatusCode: http.StatusNotFound, Code: ErrorCodePageNotFound, Message: tc.message}
+			var got *HTTPError
+			if !errors.As(err, &got) || !reflect.DeepEqual(got, want) {
+				t.Fatalf("error = %#v, want %#v", err, want)
+			}
+		})
 	}
 }
 
@@ -858,6 +1193,38 @@ func TestFetchTruncatesLargeErrorMessage(t *testing.T) {
 	}
 	if !strings.HasSuffix(httpErr.Message, "(truncated)") || len(httpErr.Message) > maxErrorMessageBytes+len("…(truncated)") {
 		t.Fatalf("error message not truncated as expected: %d bytes", len(httpErr.Message))
+	}
+}
+
+// Users read these messages, so a proxy's HTML page or a bare decoder error is
+// no help.
+func TestFetchExplainsUnreadableResponses(t *testing.T) {
+	tests := []struct {
+		name   string
+		status int
+		body   string
+		want   *HTTPError
+	}{
+		{"HTML error page", 502, "\n<html><body><h1>Bad gateway</h1></body></html>", &HTTPError{StatusCode: 502, Message: "Bad Gateway"}},
+		{"empty error", 503, "", &HTTPError{StatusCode: 503, Message: "Service Unavailable"}},
+		{"unregistered status", 524, "<!DOCTYPE html>", &HTTPError{StatusCode: 524, Message: "HTTP status 524"}},
+		{"plain text error", 502, "upstream is down", &HTTPError{StatusCode: 502, Message: "upstream is down"}},
+		{"cut-off JSON", 200, `{"recordMap":{"block":`, &HTTPError{StatusCode: 502, Code: ErrorCodeMalformedResponse, Message: "notion response is not valid JSON: unexpected EOF"}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(tc.status)
+				_, _ = w.Write([]byte(tc.body))
+			}))
+			defer server.Close()
+			_, err := New(WithAPIBaseURL(server.URL)).Fetch(context.Background(), "loadPageChunk", map[string]any{}, nil, nil)
+			var got *HTTPError
+			if !errors.As(err, &got) || !reflect.DeepEqual(got, tc.want) {
+				t.Fatalf("error = %#v, want %#v", err, tc.want)
+			}
+		})
 	}
 }
 

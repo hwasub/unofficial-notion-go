@@ -18,8 +18,8 @@ const (
 	ErrorCodeMaxResponseBytesExceeded = notionapi.ErrorCodeMaxResponseBytesExceeded
 	// ErrorCodeUnexpectedContentType marks an upstream response that was not JSON.
 	ErrorCodeUnexpectedContentType = notionapi.ErrorCodeUnexpectedContentType
-	// ErrorCodeMalformedResponse marks an upstream response that exceeded
-	// structural limits (nesting depth, array length).
+	// ErrorCodeMalformedResponse marks an upstream response that was not valid
+	// JSON or exceeded structural limits (nesting depth, array length).
 	ErrorCodeMalformedResponse = notionapi.ErrorCodeMalformedResponse
 	// ErrorCodeMissingBlocks marks an upstream page response that remained
 	// incomplete after referenced blocks were requested explicitly.

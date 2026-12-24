@@ -1817,9 +1817,9 @@
 }
 
 .notion-collection-placeholder,
-.notion-bookmark a,
-.notion-tweet a,
-.notion-file a,
+.notion-bookmark > a,
+.notion-tweet > a,
+.notion-file > a,
 .notion-file__placeholder {
   display: inline-flex;
   gap: var(--space-2);
@@ -1904,7 +1904,7 @@
   background: var(--bg-elev-2);
 }
 
-.notion-bookmark a {
+.notion-bookmark > a {
   width: min(100%, 34rem);
   min-height: 64px;
   display: grid;
@@ -1914,7 +1914,7 @@
   padding: var(--space-3);
 }
 
-.notion-tweet a {
+.notion-tweet > a {
   display: grid;
   width: min(100%, 34rem);
   min-height: 72px;

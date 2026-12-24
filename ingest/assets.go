@@ -117,10 +117,7 @@ func collectionQueryBlockIDs(recordMap NormalizedRecordMap, contentIDs []string)
 		if blockType != "collection_view" && blockType != "collection_view_page" {
 			continue
 		}
-		collectionID := notionrecordmap.FirstNonEmpty(
-			notionid.NormalizeBlockID(block["collection_id"]),
-			notionid.NormalizeBlockID(collectionPointerID(block["format"])),
-		)
+		collectionID := blockCollectionID(recordMap, block)
 		if collectionID == "" {
 			continue
 		}
@@ -142,6 +139,16 @@ func collectionQueryBlockIDs(recordMap NormalizedRecordMap, contentIDs []string)
 		}
 	}
 	return ids
+}
+
+// blockCollectionID returns the normalized ID of the collection that a database
+// block shows.
+func blockCollectionID(recordMap NormalizedRecordMap, block map[string]any) string {
+	views := map[string]any{}
+	for _, viewID := range arrayStrings(block["view_ids"]) {
+		views[viewID] = recordMap.CollectionView[notionid.NormalizeBlockID(viewID)]
+	}
+	return notionid.NormalizeBlockID(notionrecordmap.GetBlockCollectionID(block, map[string]any{"collection_view": views}))
 }
 
 func collectionQueryResultBlockIDs(query map[string]any) []string {

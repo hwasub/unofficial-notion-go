@@ -4,12 +4,14 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"mime"
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -250,6 +252,14 @@ func (c *Client) GetPage(ctx context.Context, pageID string, opts PageOptions) (
 		opts.CollectionReducerLimit = 999
 	}
 	page, err := c.GetPageRaw(ctx, pageID, opts.ChunkLimit, opts.ChunkNumber)
+	var upstream *HTTPError
+	if errors.As(err, &upstream) && upstream.StatusCode == http.StatusBadRequest {
+		// Notion rejects the ID of a page it does not know. Its own text stays
+		// visible in case it ever rejects the request for another reason.
+		notFound := pageNotFoundError(rootPageID)
+		notFound.Message += " (Notion answered: " + upstream.Message + ")"
+		return nil, notFound
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -291,20 +301,21 @@ func (c *Client) GetPage(ctx context.Context, pageID string, opts PageOptions) (
 				return nil, maxBlocksExceededError(opts.MaxBlocks)
 			}
 			before := len(blocks)
-			for start := 0; start < len(pending); start += opts.ChunkLimit {
+			batches := slices.Collect(slices.Chunk(pending, opts.ChunkLimit))
+			for group := range slices.Chunk(batches, opts.Concurrency) {
 				if err := ctx.Err(); err != nil {
 					return nil, err
 				}
-				end := min(start+opts.ChunkLimit, len(pending))
-				chunk, err := c.GetBlocks(ctx, pending[start:end])
+				answers, err := c.getBlockBatches(ctx, group)
 				if err != nil {
 					return nil, err
 				}
-				newBlocks := notionrecordmap.AsMap(notionrecordmap.AsMap(chunk["recordMap"])["block"])
-				if err := enforceMapMergeMaxBlocks(blocks, newBlocks, opts.MaxBlocks); err != nil {
-					return nil, err
+				for _, newBlocks := range answers {
+					if err := enforceMapMergeMaxBlocks(blocks, newBlocks, opts.MaxBlocks); err != nil {
+						return nil, err
+					}
+					mergeMap(blocks, newBlocks)
 				}
-				mergeMap(blocks, newBlocks)
 			}
 			if len(blocks) == before {
 				// The upstream returned none of the pending blocks (not found,
@@ -468,9 +479,10 @@ func (c *Client) GetPageRaw(ctx context.Context, pageID string, chunkLimit int, 
 // endpoint and returns the raw decoded response. collectionView is the view's
 // record value; GetCollectionData inspects its type, format, and query2 fields to
 // build the reducer that fetches results, applying any grouping (board columns or
-// group-by) and filters defined by the view. opts tunes the row limit, search
-// query, time zone, cover loading, and workspace ID. It returns an error if the
-// upstream call fails.
+// group-by) and filters defined by the view. Rows of groups that the view hides
+// are not requested, and rows grouped by a type without a known filter arrive as
+// one ungrouped list. opts tunes the row limit, search query, time zone, cover
+// loading, and workspace ID. It returns an error if the upstream call fails.
 func (c *Client) GetCollectionData(ctx context.Context, collectionID string, collectionViewID string, collectionView any, opts CollectionOptions) (map[string]any, error) {
 	c = c.normalized()
 	if opts.Limit <= 0 {
@@ -483,151 +495,29 @@ func (c *Client) GetCollectionData(ctx context.Context, collectionID string, col
 	// requested; LoadContentCover is reserved.
 	opts.LoadContentCover = true
 	view := notionrecordmap.AsMap(collectionView)
-	viewType := notionrecordmap.StringValue(view["type"])
-	isBoardType := viewType == "board"
-	format := notionrecordmap.AsMap(view["format"])
 	query2 := notionrecordmap.AsMap(view["query2"])
-	var groupBy any
-	if isBoardType {
-		groupBy = format["board_columns_by"]
-	} else {
-		groupBy = format["collection_group_by"]
-	}
 
-	filters := []any{}
-	if propertyFilters := notionrecordmap.AsSlice(format["property_filters"]); len(propertyFilters) > 0 {
-		for _, filterValue := range propertyFilters {
-			filterObject := notionrecordmap.AsMap(filterValue)
-			filter := notionrecordmap.AsMap(filterObject["filter"])
-			filters = append(filters, map[string]any{
-				"filter":   filter["filter"],
-				"property": filter["property"],
-			})
+	reducers := map[string]any{}
+	grouping := notionrecordmap.ViewGrouping(view)
+	if grouping != nil {
+		reducers = groupedReducers(grouping, notionrecordmap.AsMap(query2["filter"]), opts.Limit)
+	}
+	if grouping == nil || len(grouping.Groups) == 0 {
+		reducers["collection_group_results"] = map[string]any{
+			"type":             "results",
+			"limit":            opts.Limit,
+			"loadContentCover": opts.LoadContentCover,
 		}
 	}
-	if filter := notionrecordmap.AsMap(query2["filter"]); filter != nil {
-		if queryFilters := notionrecordmap.AsSlice(filter["filters"]); len(queryFilters) > 0 {
-			filters = append(filters, queryFilters...)
-		}
-	}
-
-	sorts := collectionViewSorts(view, query2)
 	loader := map[string]any{
-		"type": "reducer",
-		"reducers": map[string]any{
-			"collection_group_results": map[string]any{
-				"type":             "results",
-				"limit":            opts.Limit,
-				"loadContentCover": opts.LoadContentCover,
-			},
-		},
-		"filter":       map[string]any{"filters": filters, "operator": "and"},
+		"type":         "reducer",
+		"reducers":     reducers,
 		"searchQuery":  opts.SearchQuery,
 		"userTimeZone": opts.UserTimeZone,
 	}
-	// query2 may overwrite "filter" here; that mirrors the upstream TS
-	// reference implementation and is intentionally left unchanged.
 	mergeMap(loader, query2)
-	loader["sort"] = sorts
-
-	if groupBy != nil {
-		groups := notionrecordmap.AsSlice(format["board_columns"])
-		if len(groups) == 0 {
-			groups = notionrecordmap.AsSlice(format["collection_groups"])
-		}
-		reducers := map[string]any{}
-		for _, groupValue := range groups {
-			group := notionrecordmap.AsMap(groupValue)
-			valueObject := notionrecordmap.AsMap(group["value"])
-			property := group["property"]
-			value := valueObject["value"]
-			valueType := notionrecordmap.StringValue(valueObject["type"])
-			for _, iterator := range []string{boardIterator(isBoardType), "results"} {
-				iteratorProps := map[string]any{}
-				if iterator == "results" {
-					iteratorProps["type"] = iterator
-					iteratorProps["limit"] = opts.Limit
-				} else {
-					iteratorProps["type"] = "aggregation"
-					iteratorProps["aggregation"] = map[string]any{"aggregator": "count"}
-				}
-				isUncategorized := value == nil
-				isDate := notionrecordmap.AsMap(value) != nil && notionrecordmap.AsMap(notionrecordmap.AsMap(value)["range"]) != nil
-				queryLabel := "uncategorized"
-				var queryValue any
-				if !isUncategorized {
-					queryValue = value
-					if isDate {
-						rng := notionrecordmap.AsMap(notionrecordmap.AsMap(value)["range"])
-						queryLabel = notionrecordmap.FirstNonEmpty(notionrecordmap.StringValue(rng["start_date"]), notionrecordmap.StringValue(rng["end_date"]))
-					} else if valueMap := notionrecordmap.AsMap(value); valueMap != nil && valueMap["value"] != nil {
-						queryLabel = notionrecordmap.LooseStringValue(valueMap["value"])
-						queryValue = valueMap["value"]
-					} else {
-						queryLabel = notionrecordmap.LooseStringValue(value)
-					}
-				}
-				operator := "is_empty"
-				if !isUncategorized {
-					operator = collectionOperator(valueType)
-				}
-				filter := map[string]any{
-					"operator": operator,
-				}
-				if !isUncategorized {
-					filter["value"] = map[string]any{"type": "exact", "value": queryValue}
-				}
-				reducers[iterator+":"+valueType+":"+queryLabel] = mergeCopy(iteratorProps, map[string]any{
-					"filter": map[string]any{
-						"operator": "and",
-						"filters": []any{map[string]any{
-							"property": property,
-							"filter":   filter,
-						}},
-					},
-				})
-			}
-		}
-		reducerLabel := viewType + "_groups"
-		if isBoardType {
-			reducerLabel = "board_columns"
-		}
-		groupSortPreference := []any{}
-		for _, groupValue := range groups {
-			group := notionrecordmap.AsMap(groupValue)
-			valueObject := notionrecordmap.AsMap(group["value"])
-			sortValue := map[string]any{}
-			if value, ok := valueObject["type"]; ok {
-				sortValue["type"] = value
-			}
-			if value, ok := valueObject["value"]; ok {
-				sortValue["value"] = value
-			}
-			groupSortPreference = append(groupSortPreference, map[string]any{
-				"property": group["property"],
-				"value":    sortValue,
-			})
-		}
-		reducers[reducerLabel] = map[string]any{
-			"type":                "groups",
-			"version":             "v2",
-			"groupBy":             groupBy,
-			"groupSortPreference": groupSortPreference,
-			"limit":               opts.Limit,
-		}
-		if filter := notionrecordmap.AsMap(query2["filter"]); filter != nil {
-			notionrecordmap.AsMap(reducers[reducerLabel])["filter"] = filter
-		}
-		loader = map[string]any{
-			"type":         "reducer",
-			"reducers":     reducers,
-			"searchQuery":  opts.SearchQuery,
-			"userTimeZone": opts.UserTimeZone,
-			"filter":       map[string]any{"filters": filters, "operator": "and"},
-		}
-		mergeMap(loader, query2)
-		loader["sort"] = sorts
-	}
+	loader["filter"] = collectionViewFilter(view, query2)
+	loader["sort"] = collectionViewSorts(view, query2)
 
 	headers := map[string]string{}
 	if opts.SpaceID != "" {
@@ -642,6 +532,62 @@ func (c *Client) GetCollectionData(ctx context.Context, collectionID string, col
 	}, headers, query)
 }
 
+// groupedReducers builds the reducers for a grouped view: one that lists the
+// groups, plus the row count and the rows of every group that the author left
+// visible. Rows of hidden groups are not requested, so the view cannot publish
+// them.
+func groupedReducers(grouping *notionrecordmap.CollectionGrouping, filter map[string]any, limit int) map[string]any {
+	countPrefix := "group_aggregation:"
+	if grouping.ResultKey == "board_columns" {
+		countPrefix = "board:"
+	}
+	reducers := map[string]any{}
+	groupSortPreference := make([]any, 0, len(grouping.Groups))
+	for _, group := range grouping.Groups {
+		value := map[string]any{}
+		for _, key := range []string{"type", "value"} {
+			if field, ok := group.Value[key]; ok {
+				value[key] = field
+			}
+		}
+		preference := map[string]any{"property": group.Property, "value": value}
+		if group.Hidden {
+			// Without this flag Notion reports the group as visible.
+			preference["hidden"] = true
+		}
+		groupSortPreference = append(groupSortPreference, preference)
+		if group.Hidden || group.Filter == nil {
+			continue
+		}
+		groupFilter := map[string]any{
+			"operator": "and",
+			"filters":  []any{map[string]any{"property": group.Property, "filter": group.Filter}},
+		}
+		reducers[countPrefix+group.Key] = map[string]any{
+			"type":        "aggregation",
+			"aggregation": map[string]any{"aggregator": "count"},
+			"filter":      groupFilter,
+		}
+		reducers["results:"+group.Key] = map[string]any{
+			"type":   "results",
+			"limit":  limit,
+			"filter": groupFilter,
+		}
+	}
+	groups := map[string]any{
+		"type":                "groups",
+		"version":             "v2",
+		"groupBy":             grouping.By,
+		"groupSortPreference": groupSortPreference,
+		"limit":               limit,
+	}
+	if filter != nil {
+		groups["filter"] = filter
+	}
+	reducers[grouping.ResultKey] = groups
+	return reducers
+}
+
 // GetBlocks fetches the current values of the given block IDs through the
 // syncRecordValuesMain endpoint and returns the raw decoded response, whose
 // "recordMap" contains the requested blocks. It returns an error if the upstream
@@ -653,6 +599,33 @@ func (c *Client) GetBlocks(ctx context.Context, blockIDs []string) (map[string]a
 		requests = append(requests, map[string]any{"table": "block", "id": id, "version": -1})
 	}
 	return c.Fetch(ctx, "syncRecordValuesMain", map[string]any{"requests": requests}, nil, nil)
+}
+
+// getBlockBatches requests several batches of blocks at the same time and
+// returns the blocks of every batch, in the order of batches. The first request
+// that fails cancels the others, and its error is returned.
+func (c *Client) getBlockBatches(ctx context.Context, batches [][]string) ([]map[string]any, error) {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	answers := make([]map[string]any, len(batches))
+	var requests sync.WaitGroup
+	var failure sync.Once
+	var firstErr error
+	for i, blockIDs := range batches {
+		requests.Go(func() {
+			answer, err := c.GetBlocks(ctx, blockIDs)
+			if err != nil {
+				failure.Do(func() {
+					firstErr = err
+					cancel()
+				})
+				return
+			}
+			answers[i] = notionrecordmap.AsMap(notionrecordmap.AsMap(answer["recordMap"])["block"])
+		})
+	}
+	requests.Wait()
+	return answers, firstErr
 }
 
 // GetSignedFileURLs resolves signed download URLs for the given file requests
@@ -826,7 +799,7 @@ func (c *Client) Fetch(ctx context.Context, endpoint string, body map[string]any
 	// distinguish "exactly at the limit" from "over the limit".
 	data, err := io.ReadAll(io.LimitReader(resp.Body, c.maxResponseBytes+1))
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("read notion response: %w", err)
 	}
 	if int64(len(data)) > c.maxResponseBytes {
 		return nil, &HTTPError{
@@ -837,6 +810,10 @@ func (c *Client) Fetch(ctx context.Context, endpoint string, body map[string]any
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		message := strings.TrimSpace(string(data))
+		if message == "" || strings.HasPrefix(message, "<") {
+			// An empty body or the HTML page of a proxy explains nothing.
+			message = notionrecordmap.FirstNonEmpty(http.StatusText(resp.StatusCode), fmt.Sprintf("HTTP status %d", resp.StatusCode))
+		}
 		var parsed map[string]any
 		if err := json.Unmarshal(data, &parsed); err == nil {
 			for _, key := range []string{"message", "error", "name"} {
@@ -870,7 +847,11 @@ func (c *Client) Fetch(ctx context.Context, endpoint string, body map[string]any
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.UseNumber()
 	if err := decoder.Decode(&out); err != nil {
-		return nil, err
+		return nil, &HTTPError{
+			StatusCode: http.StatusBadGateway,
+			Code:       ErrorCodeMalformedResponse,
+			Message:    "notion response is not valid JSON: " + err.Error(),
+		}
 	}
 	// Reject responses with extra data after the first JSON value (e.g.
 	// `{"ok":true} trailing`). A well-formed body decodes exactly one value, so
@@ -998,6 +979,25 @@ func (c *Client) fetchCollections(ctx context.Context, recordMap map[string]any,
 	return results
 }
 
+// collectionViewFilter returns the filter of a view. Notion applies the quick
+// filters above a view (format.property_filters) and its advanced filter
+// (query2.filter) together, so rows have to match both. The advanced filter
+// stays nested, because its own conditions may be joined by "or".
+func collectionViewFilter(view map[string]any, query2 map[string]any) map[string]any {
+	filters := []any{}
+	for _, entry := range notionrecordmap.AsSlice(notionrecordmap.AsMap(view["format"])["property_filters"]) {
+		quick := notionrecordmap.AsMap(notionrecordmap.AsMap(entry)["filter"])
+		filters = append(filters, map[string]any{"filter": quick["filter"], "property": quick["property"]})
+	}
+	if advanced := notionrecordmap.AsMap(query2["filter"]); advanced != nil {
+		if len(filters) == 0 {
+			return advanced
+		}
+		filters = append(filters, advanced)
+	}
+	return map[string]any{"filters": filters, "operator": "and"}
+}
+
 // collectionViewSorts extracts the view's sort specs in the shape the
 // queryCollection loader expects ([{property, direction}], passed through
 // verbatim). Modern views store them in query2.sort; legacy views in
@@ -1048,13 +1048,6 @@ func mergeMap(target map[string]any, source map[string]any) {
 	for key, value := range source {
 		target[key] = value
 	}
-}
-
-func mergeCopy(a map[string]any, b map[string]any) map[string]any {
-	out := map[string]any{}
-	mergeMap(out, a)
-	mergeMap(out, b)
-	return out
 }
 
 // recordKeyIndex resolves record IDs to their keys in one record map table,
@@ -1120,7 +1113,7 @@ func pageNotFoundError(pageID string) *HTTPError {
 	return &HTTPError{
 		StatusCode: http.StatusNotFound,
 		Code:       ErrorCodePageNotFound,
-		Message:    fmt.Sprintf("notion page not found: %q", notionid.UUIDToID(pageID)),
+		Message:    fmt.Sprintf("notion page not found: %q; check the link and that the page is shared to the web", notionid.UUIDToID(pageID)),
 	}
 }
 
@@ -1164,30 +1157,6 @@ func maxBlocksExceededError(maxBlocks int) *HTTPError {
 		StatusCode: http.StatusRequestEntityTooLarge,
 		Code:       ErrorCodeMaxBlocksExceeded,
 		Message:    fmt.Sprintf("max block limit exceeded (%d)", maxBlocks),
-	}
-}
-
-func boardIterator(isBoardType bool) string {
-	if isBoardType {
-		return "board"
-	}
-	return "group_aggregation"
-}
-
-func collectionOperator(valueType string) string {
-	switch valueType {
-	case "checkbox":
-		return "checkbox_is"
-	case "url", "text":
-		return "string_starts_with"
-	case "select":
-		return "enum_is"
-	case "multi_select":
-		return "enum_contains"
-	case "created_time":
-		return "date_is_within"
-	default:
-		return "is_empty"
 	}
 }
 

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -229,6 +230,57 @@ func TestFetchSnapshotMarksAssetTruncationOnlyWhenAssetsDropped(t *testing.T) {
 	}
 }
 
+// An icon that many rows share is one file. It must not use up the places of
+// other files, nor make a page that shows all its files look incomplete.
+func TestFetchSnapshotAssetLimitCountsFiles(t *testing.T) {
+	sharedIcon := append(slices.Repeat([]string{"icon"}, 250), "cover")
+	keptIcons := make([]int, 0, 200)
+	for i := range 199 {
+		keptIcons = append(keptIcons, i)
+	}
+	tests := []struct {
+		name      string
+		files     []string // the file that each image of the page shows
+		limit     int
+		want      []int // images whose file is listed
+		truncated bool
+	}{
+		{"shared file before another one", sharedIcon, 200, append(keptIcons, 250), false},
+		{"places left for repeated files", []string{"a", "a", "b", "a"}, 3, []int{0, 1, 2}, false},
+		{"more files than places", []string{"a", "a", "b", "c", "d"}, 3, []int{0, 2, 3}, true},
+		{"no places", []string{"a"}, 0, []int{}, true},
+		{"no files", nil, 0, []int{}, false},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			ids, blocks := []string{}, [][2]any{}
+			for i, file := range tc.files {
+				ids = append(ids, fmt.Sprintf("image-%03d", i))
+				blocks = append(blocks, imageBlock(ids[i], "https://www.notion.so/images/page-cover/"+file+".png"))
+			}
+			client := &fakePageClient{getPageRecordMap: recordMap(append(blocks, pageBlock(databasePageID, "Root", ids))...)}
+			snapshot, err := FetchSnapshot(context.Background(), FetchRequest{PageID: databasePageID}, testLimitsWithMaxAssets(tc.limit), FetchOptions{Client: client, Now: fixedNow})
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := []string{}
+			for _, asset := range snapshot.Assets {
+				got = append(got, asset.BlockID)
+			}
+			want := []string{}
+			for _, i := range tc.want {
+				want = append(want, ids[i])
+			}
+			if !reflect.DeepEqual(got, want) {
+				t.Errorf("listed images = %v, want %v", got, want)
+			}
+			if snapshot.Truncated.Assets != tc.truncated || snapshot.Page.AssetCount != len(tc.files) {
+				t.Errorf("truncated = %v, total = %d, want %v and %d", snapshot.Truncated.Assets, snapshot.Page.AssetCount, tc.truncated, len(tc.files))
+			}
+		})
+	}
+}
+
 func TestFetchSnapshotDoesNotMarkExactBlockLimitAsTruncated(t *testing.T) {
 	rootID := "1ad6e61c-f824-80c9-a6c4-d251043457d3"
 	childID := "878d7114-b59d-453e-adbb-d56faf9c66d4"
@@ -242,6 +294,14 @@ func TestFetchSnapshotDoesNotMarkExactBlockLimitAsTruncated(t *testing.T) {
 	}
 	if snapshot.Truncated.Blocks {
 		t.Fatalf("exact block limit marked truncated: %+v", snapshot.Truncated)
+	}
+}
+
+func TestFetchSnapshotExplainsLinksWithoutAPageID(t *testing.T) {
+	_, err := FetchSnapshot(context.Background(), FetchRequest{URL: "https://team.notion.site/"}, testLimits(), FetchOptions{Client: &fakePageClient{}})
+	httpErr, ok := AsHTTPError(err)
+	if !ok || httpErr.StatusCode != http.StatusBadRequest || !strings.Contains(httpErr.Message, "32-character ID") {
+		t.Fatalf("error = %#v", err)
 	}
 }
 
