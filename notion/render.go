@@ -956,7 +956,7 @@ func renderVideoBlock(out *strings.Builder, rm recordMap, blk block, input Rende
 		renderCaptionOrLabel(out, rm, blk, input, firstText(text, fileName))
 		out.WriteString(`</figure>`)
 	} else if mediaUnavailable(blk) {
-		renderFilePlaceholder(out, firstText(text, fileName))
+		renderFilePlaceholder(out, rm, blk, firstText(text, fileName), input)
 	} else {
 		renderEmbeddedOrExternalLinkBlock(out, rm, blk, text, input)
 	}
@@ -973,7 +973,7 @@ func renderAudioBlock(out *strings.Builder, rm recordMap, blk block, input Rende
 		renderCaptionOrLabel(out, rm, blk, input, firstText(text, fileName))
 		out.WriteString(`</figure>`)
 	} else if mediaUnavailable(blk) {
-		renderFilePlaceholder(out, firstText(text, fileName))
+		renderFilePlaceholder(out, rm, blk, firstText(text, fileName), input)
 	} else {
 		renderExternalLinkBlock(out, rm, blk, text, input)
 	}
@@ -984,14 +984,14 @@ func renderFileBlock(out *strings.Builder, rm recordMap, blk block, input Render
 	linkLabel := firstText(text, firstNonBlank(fileName, input.t("notion.download_file", "Download file")))
 	if src := mediaAssetURL(input, rm, blk); src != "" {
 		if isLocalPDFURL(src) {
-			renderPDFEmbed(out, src, firstText(text, firstNonBlank(fileName, pdfFilename(src))), input)
+			renderPDFEmbed(out, rm, blk, src, firstText(text, firstNonBlank(fileName, pdfFilename(src))), input)
 		} else {
-			renderFileLink(out, src, linkLabel)
+			renderFileLink(out, rm, blk, src, linkLabel, input)
 		}
 	} else if mediaUnavailable(blk) {
-		renderFilePlaceholder(out, firstText(text, fileName))
+		renderFilePlaceholder(out, rm, blk, firstText(text, fileName), input)
 	} else if src := blockSource(blk); src != "" {
-		renderFileLink(out, src, linkLabel)
+		renderFileLink(out, rm, blk, src, linkLabel, input)
 	}
 }
 

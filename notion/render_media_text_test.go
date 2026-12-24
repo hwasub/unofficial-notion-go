@@ -128,3 +128,67 @@ func TestRenderPageNamesCardCovers(t *testing.T) {
 		})
 	}
 }
+
+func TestRenderPageShowsCaptionsOfLinksAndFiles(t *testing.T) {
+	const caption = `<figcaption>캡션 <strong>&lt;텍스트&gt;</strong></figcaption></figure>`
+	for _, tc := range []struct {
+		name      string
+		media     map[string]any
+		source    string
+		assetURLs map[string]string
+		want      []string
+	}{
+		{name: "bookmark", media: map[string]any{"type": "bookmark"}, source: "https://example.com/post", want: []string{`<figure class="notion-bookmark notion-bookmark--bookmark"><a href="https://example.com/post"`, `</a>` + caption}},
+		{name: "embed without a player", media: map[string]any{"type": "embed"}, source: "https://example.com/widget", want: []string{`<figure class="notion-bookmark notion-bookmark--embed">`, `</a>` + caption}},
+		{name: "audio link", media: map[string]any{"type": "audio"}, source: "https://example.com/talk.mp3", want: []string{`</a>` + caption}},
+		{name: "post", media: map[string]any{"type": "tweet"}, source: "https://x.com/notion/status/1234567890", want: []string{`<figure class="notion-tweet"><a href="https://x.com/notion/status/1234567890"`, `</a>` + caption}},
+		{
+			name:  "drive card",
+			media: map[string]any{"type": "drive", "format": map[string]any{"drive_properties": map[string]any{"title": "예산", "url": "https://docs.google.com/spreadsheets/d/abc/edit"}}},
+			want:  []string{`<figure class="notion-google-drive">`, `</a>` + caption},
+		},
+		{
+			name:  "linked issue",
+			media: map[string]any{"type": "external_object_instance", "format": map[string]any{"original_url": "https://github.com/makenotion/notion-sdk-js/pull/1", "attributes": []any{map[string]any{"id": "title", "values": []any{"Fix"}}}}},
+			want:  []string{`<figure class="notion-external-object`, `</a>` + caption},
+		},
+		{name: "file link", media: map[string]any{"type": "file"}, source: "https://example.com/files/report.xlsx", want: []string{`<figure class="notion-file"><a href="https://example.com/files/report.xlsx"`, `<span class="notion-file__name">report.xlsx</span></a>` + caption}},
+		{name: "file that is not stored", media: map[string]any{"type": "file"}, source: uploadedDocument, want: []string{`<figure class="notion-file notion-file--unavailable"><span class="notion-file__placeholder">`, `</span></span>` + caption}},
+		{
+			name:      "PDF",
+			media:     map[string]any{"type": "pdf"},
+			source:    "https://file.notion.so/f/f/1/2/%EC%95%88%EB%82%B4.pdf",
+			assetURLs: map[string]string{mediaBlockID: "/assets/%EC%95%88%EB%82%B4.pdf"},
+			want:      []string{`<figcaption>캡션 <strong>&lt;텍스트&gt;</strong><br><a href="/assets/%EC%95%88%EB%82%B4.pdf">안내.pdf</a></figcaption></figure>`},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			properties := map[string]any{"caption": []any{[]any{"캡션 "}, []any{"<텍스트>", []any{[]any{"b"}}}}}
+			if tc.source != "" {
+				properties["source"] = [][]string{{tc.source}}
+			}
+			tc.media["properties"] = properties
+			html := renderMediaBlock(t, tc.media, tc.assetURLs)
+			for _, want := range tc.want {
+				assertContains(t, html, want)
+			}
+			if got := strings.Count(html, "&lt;텍스트&gt;"); got != 1 {
+				t.Errorf("caption appears %d times: %s", got, html)
+			}
+
+			delete(properties, "caption")
+			withoutCaption := renderMediaBlock(t, tc.media, tc.assetURLs)
+			if tc.name != "PDF" {
+				assertNotContains(t, withoutCaption, "<figcaption>")
+			}
+		})
+	}
+}
+
+func TestRenderPageKeepsCodeVerbatim(t *testing.T) {
+	html := renderMediaBlock(t, map[string]any{"type": "code", "properties": map[string]any{
+		"title":    [][]string{{"    if x:\n        "}, {"y()  \n    return 1\n\n"}},
+		"language": [][]string{{"Python"}},
+	}}, nil)
+	assertContains(t, html, "<pre><code class=\"language-python\">    if x:\n        y()  \n    return 1</code></pre>")
+}

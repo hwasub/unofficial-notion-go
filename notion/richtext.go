@@ -37,12 +37,16 @@ func richTextWithResolver(value any, resolver mentionResolver) string {
 }
 
 func plainText(value any) string {
+	return strings.TrimSpace(untrimmedText(value))
+}
+
+func untrimmedText(value any) string {
 	if value == nil {
 		return ""
 	}
 	raw, ok := value.([]any)
 	if !ok {
-		return strings.TrimSpace(fmt.Sprint(value))
+		return fmt.Sprint(value)
 	}
 	var b strings.Builder
 	for _, part := range raw {
@@ -54,7 +58,7 @@ func plainText(value any) string {
 			b.WriteString(text)
 		}
 	}
-	return strings.TrimSpace(b.String())
+	return b.String()
 }
 
 func escapeRichTextText(text string) string {

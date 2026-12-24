@@ -431,7 +431,7 @@ func headingAnchor(id string) string {
 }
 
 func renderCode(out *strings.Builder, rm recordMap, blk block, input RenderInput) {
-	code := plainText(blk.Properties["title"])
+	code := strings.TrimRight(untrimmedText(blk.Properties["title"]), "\r\n")
 	languageLabel := plainText(blk.Properties["language"])
 	if languageLabel == "" {
 		languageLabel, _ = blk.Format["code_language"].(string)

@@ -5,29 +5,49 @@ import (
 	"strings"
 )
 
-func renderFileLink(out *strings.Builder, src string, label string) {
-	out.WriteString(`<p class="notion-file"><a`)
-	out.WriteString(attr("href", src))
+func renderFileLink(out *strings.Builder, rm recordMap, blk block, src string, label string, input RenderInput) {
+	var link strings.Builder
+	link.WriteString(`<a`)
+	link.WriteString(attr("href", src))
 	if !strings.HasPrefix(src, "/") {
-		out.WriteString(` rel="noopener noreferrer"`)
+		link.WriteString(` rel="noopener noreferrer"`)
 	}
-	out.WriteString(`><span class="notion-file__icon" aria-hidden="true"></span><span class="notion-file__name">`)
-	out.WriteString(label)
-	out.WriteString(`</span></a></p>`)
+	link.WriteString(`><span class="notion-file__icon" aria-hidden="true"></span><span class="notion-file__name">`)
+	link.WriteString(label)
+	link.WriteString(`</span></a>`)
+	renderFileElement(out, rm, blk, "notion-file", link.String(), input)
 }
 
-func renderFilePlaceholder(out *strings.Builder, label string) {
-	out.WriteString(`<p class="notion-file notion-file--unavailable"><span class="notion-file__placeholder"><span class="notion-file__icon" aria-hidden="true"></span><span class="notion-file__name">`)
-	out.WriteString(label)
-	out.WriteString(`</span></span></p>`)
+func renderFilePlaceholder(out *strings.Builder, rm recordMap, blk block, label string, input RenderInput) {
+	renderFileElement(out, rm, blk, "notion-file notion-file--unavailable", `<span class="notion-file__placeholder"><span class="notion-file__icon" aria-hidden="true"></span><span class="notion-file__name">`+label+`</span></span>`, input)
 }
 
-func renderPDFEmbed(out *strings.Builder, src string, label string, input RenderInput) {
+// renderFileElement writes a file's link or placeholder as a paragraph, or as a
+// figure when the block has a caption.
+func renderFileElement(out *strings.Builder, rm recordMap, blk block, class string, content string, input RenderInput) {
+	var caption strings.Builder
+	renderEmbedFigcaption(&caption, rm, blk, "", "", input)
+	tag := "p"
+	if caption.Len() > 0 {
+		tag = "figure"
+	}
+	out.WriteString(`<` + tag + ` class="` + class + `">`)
+	out.WriteString(content)
+	out.WriteString(caption.String())
+	out.WriteString(`</` + tag + `>`)
+}
+
+func renderPDFEmbed(out *strings.Builder, rm recordMap, blk block, src string, label string, input RenderInput) {
 	iframeTitle := firstNonBlank(strings.TrimSpace(pdfFilename(src)), input.t("notion.pdf", "PDF document"))
 	out.WriteString(`<figure class="notion-embed notion-embed--pdf"><iframe`)
 	out.WriteString(attr("title", iframeTitle))
 	out.WriteString(attr("src", src))
-	out.WriteString(` loading="lazy" referrerpolicy="strict-origin-when-cross-origin" sandbox="allow-same-origin"></iframe><figcaption><a`)
+	out.WriteString(` loading="lazy" referrerpolicy="strict-origin-when-cross-origin" sandbox="allow-same-origin"></iframe><figcaption>`)
+	if caption := richTextWithResolver(blk.Properties["caption"], notionMentionResolver(rm, input)); caption != "" {
+		out.WriteString(caption)
+		out.WriteString(`<br>`)
+	}
+	out.WriteString(`<a`)
 	out.WriteString(attr("href", src))
 	out.WriteString(`>`)
 	out.WriteString(label)
@@ -107,7 +127,9 @@ func renderExternalLinkBlock(out *strings.Builder, rm recordMap, blk block, text
 		out.WriteString(attr("src", coverURL))
 		out.WriteString(` loading="lazy" decoding="async" alt=""></span>`)
 	}
-	out.WriteString(`</a></figure>`)
+	out.WriteString(`</a>`)
+	renderEmbedFigcaption(out, rm, blk, "", "", input)
+	out.WriteString(`</figure>`)
 }
 
 func renderDriveCard(out *strings.Builder, rm recordMap, blk block, text string, input RenderInput) bool {
@@ -151,7 +173,9 @@ func renderDriveCard(out *strings.Builder, rm recordMap, blk block, text string,
 		}
 		out.WriteString(`</span>`)
 	}
-	out.WriteString(`</span></a></figure>`)
+	out.WriteString(`</span></a>`)
+	renderEmbedFigcaption(out, rm, blk, "", "", input)
+	out.WriteString(`</figure>`)
 	return true
 }
 
@@ -199,7 +223,9 @@ func renderExternalObjectBlock(out *strings.Builder, rm recordMap, blk block, te
 		}
 		out.WriteString(`</span>`)
 	}
-	out.WriteString(`</span></a></figure>`)
+	out.WriteString(`</span></a>`)
+	renderEmbedFigcaption(out, rm, blk, "", "", input)
+	out.WriteString(`</figure>`)
 	return true
 }
 
@@ -280,7 +306,9 @@ func renderTweetBlock(out *strings.Builder, rm recordMap, blk block, text string
 		out.WriteString(html.EscapeString(info.ID))
 		out.WriteString(`</span>`)
 	}
-	out.WriteString(`</a></figure>`)
+	out.WriteString(`</a>`)
+	renderEmbedFigcaption(out, rm, blk, "", "", input)
+	out.WriteString(`</figure>`)
 }
 
 func renderLightboxImage(out *strings.Builder, className string, src string, alt string) {
