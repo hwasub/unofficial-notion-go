@@ -245,6 +245,14 @@ func TestFetchSnapshotDoesNotMarkExactBlockLimitAsTruncated(t *testing.T) {
 	}
 }
 
+func TestFetchSnapshotExplainsLinksWithoutAPageID(t *testing.T) {
+	_, err := FetchSnapshot(context.Background(), FetchRequest{URL: "https://team.notion.site/"}, testLimits(), FetchOptions{Client: &fakePageClient{}})
+	httpErr, ok := AsHTTPError(err)
+	if !ok || httpErr.StatusCode != http.StatusBadRequest || !strings.Contains(httpErr.Message, "32-character ID") {
+		t.Fatalf("error = %#v", err)
+	}
+}
+
 func TestFetchSnapshotMapsNotFound(t *testing.T) {
 	rootID := "1ad6e61c-f824-80c9-a6c4-d251043457d3"
 	client := &fakePageClient{getPageErr: errors.New(`Notion page not found "root"`)}

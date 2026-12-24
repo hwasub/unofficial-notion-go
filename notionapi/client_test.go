@@ -882,6 +882,38 @@ func TestGetPageRequiresRequestedRootBlock(t *testing.T) {
 	}
 }
 
+func TestGetPageExplainsThatThePageWasNotFound(t *testing.T) {
+	const pageID = "0f1e2d3c4b5a69788796a5b4c3d2e1f0"
+	const hint = `notion page not found: "0f1e2d3c4b5a69788796a5b4c3d2e1f0"; check the link and that the page is shared to the web`
+	tests := []struct {
+		name    string
+		status  int
+		body    string
+		message string
+	}{
+		{"unknown page", http.StatusBadRequest,
+			`{"isNotionError":true,"name":"ValidationError","debugMessage":"Invalid input.","message":"Something went wrong. (400)"}`,
+			hint + " (Notion answered: Something went wrong. (400))"},
+		{"private page", http.StatusOK, `{"cursor":{"stack":[]},"recordMap":{"__version__":3}}`, hint},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(tc.status)
+				_, _ = w.Write([]byte(tc.body))
+			}))
+			defer server.Close()
+			_, err := New(WithAPIBaseURL(server.URL)).GetPage(context.Background(), pageID, PageOptions{})
+			want := &HTTPError{StatusCode: http.StatusNotFound, Code: ErrorCodePageNotFound, Message: tc.message}
+			var got *HTTPError
+			if !errors.As(err, &got) || !reflect.DeepEqual(got, want) {
+				t.Fatalf("error = %#v, want %#v", err, want)
+			}
+		})
+	}
+}
+
 // Redirect responses must surface as errors instead of being followed, so the
 // token_v2 cookie is never re-sent to a redirect target.
 func TestFetchDoesNotFollowRedirects(t *testing.T) {
@@ -1048,6 +1080,38 @@ func TestFetchTruncatesLargeErrorMessage(t *testing.T) {
 	}
 	if !strings.HasSuffix(httpErr.Message, "(truncated)") || len(httpErr.Message) > maxErrorMessageBytes+len("…(truncated)") {
 		t.Fatalf("error message not truncated as expected: %d bytes", len(httpErr.Message))
+	}
+}
+
+// Users read these messages, so a proxy's HTML page or a bare decoder error is
+// no help.
+func TestFetchExplainsUnreadableResponses(t *testing.T) {
+	tests := []struct {
+		name   string
+		status int
+		body   string
+		want   *HTTPError
+	}{
+		{"HTML error page", 502, "\n<html><body><h1>Bad gateway</h1></body></html>", &HTTPError{StatusCode: 502, Message: "Bad Gateway"}},
+		{"empty error", 503, "", &HTTPError{StatusCode: 503, Message: "Service Unavailable"}},
+		{"unregistered status", 524, "<!DOCTYPE html>", &HTTPError{StatusCode: 524, Message: "HTTP status 524"}},
+		{"plain text error", 502, "upstream is down", &HTTPError{StatusCode: 502, Message: "upstream is down"}},
+		{"cut-off JSON", 200, `{"recordMap":{"block":`, &HTTPError{StatusCode: 502, Code: ErrorCodeMalformedResponse, Message: "notion response is not valid JSON: unexpected EOF"}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(tc.status)
+				_, _ = w.Write([]byte(tc.body))
+			}))
+			defer server.Close()
+			_, err := New(WithAPIBaseURL(server.URL)).Fetch(context.Background(), "loadPageChunk", map[string]any{}, nil, nil)
+			var got *HTTPError
+			if !errors.As(err, &got) || !reflect.DeepEqual(got, tc.want) {
+				t.Fatalf("error = %#v, want %#v", err, tc.want)
+			}
+		})
 	}
 }
 

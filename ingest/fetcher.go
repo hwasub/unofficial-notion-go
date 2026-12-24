@@ -52,7 +52,7 @@ type FetchOptions struct {
 func FetchSnapshot(ctx context.Context, request FetchRequest, limits RequestLimits, opts FetchOptions) (*Snapshot, error) {
 	rootPageID := notionid.ParsePageID(notionrecordmap.FirstNonEmpty(request.PageID, request.URL))
 	if rootPageID == "" {
-		return nil, &HTTPError{StatusCode: 400, Message: "valid Notion page_id or URL is required"}
+		return nil, &HTTPError{StatusCode: 400, Message: "valid Notion page_id or URL is required; it must contain the 32-character ID of the page"}
 	}
 	limits = normalizeRequestLimits(limits)
 	now := opts.Now

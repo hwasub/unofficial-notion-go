@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"mime"
@@ -250,6 +251,14 @@ func (c *Client) GetPage(ctx context.Context, pageID string, opts PageOptions) (
 		opts.CollectionReducerLimit = 999
 	}
 	page, err := c.GetPageRaw(ctx, pageID, opts.ChunkLimit, opts.ChunkNumber)
+	var upstream *HTTPError
+	if errors.As(err, &upstream) && upstream.StatusCode == http.StatusBadRequest {
+		// Notion rejects the ID of a page it does not know. Its own text stays
+		// visible in case it ever rejects the request for another reason.
+		notFound := pageNotFoundError(rootPageID)
+		notFound.Message += " (Notion answered: " + upstream.Message + ")"
+		return nil, notFound
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -761,7 +770,7 @@ func (c *Client) Fetch(ctx context.Context, endpoint string, body map[string]any
 	// distinguish "exactly at the limit" from "over the limit".
 	data, err := io.ReadAll(io.LimitReader(resp.Body, c.maxResponseBytes+1))
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("read notion response: %w", err)
 	}
 	if int64(len(data)) > c.maxResponseBytes {
 		return nil, &HTTPError{
@@ -772,6 +781,10 @@ func (c *Client) Fetch(ctx context.Context, endpoint string, body map[string]any
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		message := strings.TrimSpace(string(data))
+		if message == "" || strings.HasPrefix(message, "<") {
+			// An empty body or the HTML page of a proxy explains nothing.
+			message = notionrecordmap.FirstNonEmpty(http.StatusText(resp.StatusCode), fmt.Sprintf("HTTP status %d", resp.StatusCode))
+		}
 		var parsed map[string]any
 		if err := json.Unmarshal(data, &parsed); err == nil {
 			for _, key := range []string{"message", "error", "name"} {
@@ -805,7 +818,11 @@ func (c *Client) Fetch(ctx context.Context, endpoint string, body map[string]any
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.UseNumber()
 	if err := decoder.Decode(&out); err != nil {
-		return nil, err
+		return nil, &HTTPError{
+			StatusCode: http.StatusBadGateway,
+			Code:       ErrorCodeMalformedResponse,
+			Message:    "notion response is not valid JSON: " + err.Error(),
+		}
 	}
 	// Reject responses with extra data after the first JSON value (e.g.
 	// `{"ok":true} trailing`). A well-formed body decodes exactly one value, so
@@ -1067,7 +1084,7 @@ func pageNotFoundError(pageID string) *HTTPError {
 	return &HTTPError{
 		StatusCode: http.StatusNotFound,
 		Code:       ErrorCodePageNotFound,
-		Message:    fmt.Sprintf("notion page not found: %q", notionid.UUIDToID(pageID)),
+		Message:    fmt.Sprintf("notion page not found: %q; check the link and that the page is shared to the web", notionid.UUIDToID(pageID)),
 	}
 }
 
