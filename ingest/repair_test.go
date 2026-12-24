@@ -291,3 +291,39 @@ func TestFetchSnapshotFailsWhenDatabasesHitALimit(t *testing.T) {
 		})
 	}
 }
+
+// The block of a linked database may leave the collection to its views. Its
+// failed queries are repaired like any other, and the files in its rows follow
+// the order of the view.
+func TestFetchSnapshotRepairsLinkedDatabases(t *testing.T) {
+	const (
+		firstRow  = "eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee"
+		secondRow = "dddddddd-dddd-dddd-dddd-dddddddddddd"
+	)
+	row := func(id string, color string) [2]any {
+		return [2]any{id, boxed(map[string]any{"id": id, "type": "page", "format": map[string]any{"page_cover": "/images/page-cover/solid_" + color + ".png"}})}
+	}
+	linked := boxed(map[string]any{"id": databaseBlockID, "type": "collection_view", "view_ids": []any{databaseViewID}})
+	page := recordMap(pageBlock(databasePageID, "Root", []string{databaseBlockID}), [2]any{databaseBlockID, linked})
+	page["collection_view"] = map[string]any{databaseViewID: boxed(databaseView("table", map[string]any{
+		"collection_pointer": map[string]any{"table": "collection", "id": databaseID, "spaceId": "space-id"},
+	}))}
+	client := &fakePageClient{getPageRecordMap: page, collectionData: map[string]any{
+		"result":    map[string]any{"reducerResults": map[string]any{"collection_group_results": map[string]any{"blockIds": []any{firstRow, secondRow}}}},
+		"recordMap": recordMap(row(firstRow, "red"), row(secondRow, "blue")),
+	}}
+	snapshot, err := FetchSnapshot(context.Background(), FetchRequest{PageID: databasePageID}, testLimits(), FetchOptions{Client: client, Now: fixedNow})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []collectionCall{{CollectionID: databaseID, ViewID: databaseViewID, SpaceID: "space-id"}}; !reflect.DeepEqual(client.collectionCalls, want) {
+		t.Fatalf("collection calls = %#v, want %#v", client.collectionCalls, want)
+	}
+	owners := []string{}
+	for _, asset := range snapshot.Assets {
+		owners = append(owners, asset.BlockID)
+	}
+	if want := []string{firstRow, secondRow}; !reflect.DeepEqual(owners, want) {
+		t.Fatalf("assets belong to %v, want %v", owners, want)
+	}
+}

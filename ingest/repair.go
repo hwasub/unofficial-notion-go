@@ -117,7 +117,7 @@ func repairCollectionQueries(ctx context.Context, client PageClient, recordMap m
 			if blockType != "collection_view" && blockType != "collection_view_page" {
 				continue
 			}
-			collectionID := notionrecordmap.FirstNonEmpty(notionrecordmap.StringValue(block["collection_id"]), collectionPointerID(block["format"]))
+			collectionID := notionrecordmap.GetBlockCollectionID(block, recordMap)
 			viewIDs := notionrecordmap.DedupeStrings(arrayStrings(block["view_ids"]))
 			if collectionID == "" || len(viewIDs) == 0 {
 				continue
@@ -339,14 +339,6 @@ func arrayStrings(value any) []string {
 		}
 	}
 	return out
-}
-
-func collectionPointerID(value any) string {
-	pointer := collectionPointer(value)
-	if pointer == nil {
-		return ""
-	}
-	return notionrecordmap.StringValue(pointer["id"])
 }
 
 func collectionPointerSpaceID(value any) string {
