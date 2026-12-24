@@ -486,6 +486,43 @@ func TestGetCollectionDataUsesTheGroupsOfTheCurrentLayout(t *testing.T) {
 	}
 }
 
+// Notion shows only rows that match the quick filters and the advanced filter,
+// so dropping either of them would publish rows the author filtered out.
+func TestGetCollectionDataCombinesQuickAndAdvancedFilters(t *testing.T) {
+	condition := func(property, operator string, value any) map[string]any {
+		return map[string]any{"property": property, "filter": map[string]any{"operator": operator, "value": map[string]any{"type": "exact", "value": value}}}
+	}
+	published := condition("published", "checkbox_is", true)
+	quick := []any{map[string]any{"id": "quick-filter", "filter": published}}
+	advanced := map[string]any{"operator": "or", "filters": []any{condition("kind", "enum_is", "A"), condition("kind", "enum_is", "B")}}
+	table := func(quick []any, query2 map[string]any) map[string]any {
+		return map[string]any{"type": "table", "format": map[string]any{"property_filters": quick}, "query2": query2}
+	}
+	board := groupedBoard(groupEntry("select", "Ready"))
+	board["format"].(map[string]any)["property_filters"] = quick
+	board["query2"] = map[string]any{"filter": advanced}
+
+	both := map[string]any{"operator": "and", "filters": []any{published, advanced}}
+	tests := []struct {
+		name string
+		view map[string]any
+		want map[string]any
+	}{
+		{"no filter", table(nil, nil), map[string]any{"operator": "and", "filters": []any{}}},
+		{"quick filter", table(quick, nil), map[string]any{"operator": "and", "filters": []any{published}}},
+		{"advanced filter", table(nil, map[string]any{"filter": advanced}), advanced},
+		{"both", table(quick, map[string]any{"filter": advanced}), both},
+		{"both on a board", board, both},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := queryLoader(t, tc.view)["filter"]; !reflect.DeepEqual(got, tc.want) {
+				t.Fatalf("loader filter = %#v, want %#v", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestGetCollectionDataForwardsViewSorts(t *testing.T) {
 	sortSpec := []any{map[string]any{"property": "K{tS", "direction": "descending"}}
 	cases := []struct {

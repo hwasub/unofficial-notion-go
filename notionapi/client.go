@@ -484,25 +484,7 @@ func (c *Client) GetCollectionData(ctx context.Context, collectionID string, col
 	// requested; LoadContentCover is reserved.
 	opts.LoadContentCover = true
 	view := notionrecordmap.AsMap(collectionView)
-	format := notionrecordmap.AsMap(view["format"])
 	query2 := notionrecordmap.AsMap(view["query2"])
-
-	filters := []any{}
-	if propertyFilters := notionrecordmap.AsSlice(format["property_filters"]); len(propertyFilters) > 0 {
-		for _, filterValue := range propertyFilters {
-			filterObject := notionrecordmap.AsMap(filterValue)
-			filter := notionrecordmap.AsMap(filterObject["filter"])
-			filters = append(filters, map[string]any{
-				"filter":   filter["filter"],
-				"property": filter["property"],
-			})
-		}
-	}
-	if filter := notionrecordmap.AsMap(query2["filter"]); filter != nil {
-		if queryFilters := notionrecordmap.AsSlice(filter["filters"]); len(queryFilters) > 0 {
-			filters = append(filters, queryFilters...)
-		}
-	}
 
 	reducers := map[string]any{}
 	grouping := notionrecordmap.ViewGrouping(view)
@@ -519,13 +501,11 @@ func (c *Client) GetCollectionData(ctx context.Context, collectionID string, col
 	loader := map[string]any{
 		"type":         "reducer",
 		"reducers":     reducers,
-		"filter":       map[string]any{"filters": filters, "operator": "and"},
 		"searchQuery":  opts.SearchQuery,
 		"userTimeZone": opts.UserTimeZone,
 	}
-	// query2 may overwrite "filter" here; that mirrors the upstream TS
-	// reference implementation and is intentionally left unchanged.
 	mergeMap(loader, query2)
+	loader["filter"] = collectionViewFilter(view, query2)
 	loader["sort"] = collectionViewSorts(view, query2)
 
 	headers := map[string]string{}
@@ -951,6 +931,25 @@ func (c *Client) fetchCollections(ctx context.Context, recordMap map[string]any,
 	close(jobs)
 	wg.Wait()
 	return results
+}
+
+// collectionViewFilter returns the filter of a view. Notion applies the quick
+// filters above a view (format.property_filters) and its advanced filter
+// (query2.filter) together, so rows have to match both. The advanced filter
+// stays nested, because its own conditions may be joined by "or".
+func collectionViewFilter(view map[string]any, query2 map[string]any) map[string]any {
+	filters := []any{}
+	for _, entry := range notionrecordmap.AsSlice(notionrecordmap.AsMap(view["format"])["property_filters"]) {
+		quick := notionrecordmap.AsMap(notionrecordmap.AsMap(entry)["filter"])
+		filters = append(filters, map[string]any{"filter": quick["filter"], "property": quick["property"]})
+	}
+	if advanced := notionrecordmap.AsMap(query2["filter"]); advanced != nil {
+		if len(filters) == 0 {
+			return advanced
+		}
+		filters = append(filters, advanced)
+	}
+	return map[string]any{"filters": filters, "operator": "and"}
 }
 
 // collectionViewSorts extracts the view's sort specs in the shape the
