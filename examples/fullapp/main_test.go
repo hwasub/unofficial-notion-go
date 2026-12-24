@@ -4,9 +4,11 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/hwasub/unofficial-notion-go/ingest"
@@ -48,6 +50,29 @@ func TestRenderFetchRequestAcceptsInternalPageID(t *testing.T) {
 	req, ok := renderFetchRequest(httptest.NewRequest("GET", "/render?id="+pageID, nil), 23)
 	if !ok || req.PageID != pageID || req.URL != "" || req.MaxAssets != 23 {
 		t.Fatalf("render fetch request = %+v, %v", req, ok)
+	}
+}
+
+func TestHandleRenderShowsTheFormAgainAfterAWrongLink(t *testing.T) {
+	a, err := newApp(t.TempDir(), 10, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const link = `https://team.notion.site/"><script>`
+	recorder := httptest.NewRecorder()
+	a.handleRender(recorder, httptest.NewRequest("GET", "/render?url="+url.QueryEscape(link), nil))
+
+	if recorder.Code != http.StatusBadRequest || !strings.HasPrefix(recorder.Header().Get("Content-Type"), "text/html") {
+		t.Fatalf("response = %d %q, want an HTML page with status 400", recorder.Code, recorder.Header().Get("Content-Type"))
+	}
+	body := recorder.Body.String()
+	message := strings.Index(body, `role="alert">valid Notion page_id or URL is required`)
+	form := strings.Index(body, `<form class="fullapp-form"`)
+	if message < 0 || form < message {
+		t.Fatalf("message at %d, form at %d, want the message above the form: %s", message, form, body)
+	}
+	if got := strings.Count(body, `value="https://team.notion.site/&#34;&gt;&lt;script&gt;"`); got != 2 {
+		t.Fatalf("link kept in %d inputs, want both: %s", got, body)
 	}
 }
 
@@ -96,5 +121,39 @@ func TestStoreAssetsRespectsTotalBudget(t *testing.T) {
 	}
 	if errCount == 0 {
 		t.Fatal("expected a non-zero error count so the truncation surfaces as a warning")
+	}
+}
+
+func TestStoreAssetsDownloadsAFileOnce(t *testing.T) {
+	var downloads atomic.Int32
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		downloads.Add(1)
+		_, _ = w.Write([]byte("icon"))
+	}))
+	defer upstream.Close()
+
+	a, err := newApp(t.TempDir(), 10, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.client = upstream.Client()
+	const icon = "https://www.notion.so/icons/star.svg?mode=light"
+	urls, errCount := a.storeAssets(context.Background(), []ingest.AssetSnapshot{
+		{BlockID: "row-1:icon", Source: icon, SignedURL: upstream.URL},
+		{BlockID: "row-2:icon", Source: icon, SignedURL: upstream.URL},
+		{BlockID: "row-3:icon", Source: icon}, // signing failed for this row only
+		{BlockID: "image", Source: "https://www.notion.so/icons/star.svg", SignedURL: upstream.URL},
+	})
+	if errCount != 0 {
+		t.Fatalf("errors = %d, want none", errCount)
+	}
+	if got := downloads.Load(); got != 2 {
+		t.Fatalf("downloads = %d, want one per source", got)
+	}
+	if urls["row-1:icon"] == "" || urls["row-2:icon"] != urls["row-1:icon"] || urls["row-3:icon"] != urls["row-1:icon"] {
+		t.Fatalf("rows do not share the icon: %v", urls)
+	}
+	if urls["image"] == "" || urls["image"] == urls["row-1:icon"] {
+		t.Fatalf("a source with another query is another file: %v", urls)
 	}
 }

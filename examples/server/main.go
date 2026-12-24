@@ -129,7 +129,11 @@ func (s *server) handleRender(w http.ResponseWriter, r *http.Request) {
 
 	snapshot, err := ingest.FetchSnapshot(ctx, req, limits, ingest.FetchOptions{})
 	if err != nil {
-		http.Error(w, "fetch: "+err.Error(), http.StatusBadGateway)
+		status := http.StatusBadGateway
+		if httpErr, ok := ingest.AsHTTPError(err); ok {
+			status = httpErr.StatusCode // 400 for a link without a page ID, for example
+		}
+		http.Error(w, "fetch: "+err.Error(), status)
 		return
 	}
 
@@ -193,6 +197,11 @@ func (s *server) proxyAssets(ctx context.Context, assets []ingest.AssetSnapshot)
 	}
 	var used int64
 	for _, asset := range assets {
+		// Many blocks can show the same file, such as the icon of database rows.
+		if public := urls[asset.Source]; asset.Source != "" && public != "" {
+			urls[asset.BlockID] = public
+			continue
+		}
 		if strings.TrimSpace(asset.SignedURL) == "" {
 			continue
 		}

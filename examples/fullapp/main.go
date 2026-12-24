@@ -128,7 +128,7 @@ func (a *app) handleIndex(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	writeHTML(w, document("Notion renderer starter", "", homeBody("")))
+	writeHTML(w, http.StatusOK, document("Notion renderer starter", "", homeBody("", "")))
 }
 
 func (a *app) handleRender(w http.ResponseWriter, r *http.Request) {
@@ -140,7 +140,7 @@ func (a *app) handleRender(w http.ResponseWriter, r *http.Request) {
 	pageURL := strings.TrimSpace(r.URL.Query().Get("url"))
 	req, ok := renderFetchRequest(r, a.maxAssets)
 	if !ok {
-		writeHTML(w, document("Notion renderer starter", "", homeBody("Enter a public Notion page URL.")))
+		writeHTML(w, http.StatusOK, document("Notion renderer starter", "", homeBody("Enter a public Notion page URL.", "")))
 		return
 	}
 
@@ -149,7 +149,8 @@ func (a *app) handleRender(w http.ResponseWriter, r *http.Request) {
 
 	snapshot, err := ingest.FetchSnapshot(r.Context(), req, limits, ingest.FetchOptions{})
 	if err != nil {
-		http.Error(w, "fetch: "+err.Error(), http.StatusBadGateway)
+		status, message := fetchFailure(err)
+		writeHTML(w, status, document("Notion renderer starter", pageURL, homeBody(message, pageURL)))
 		return
 	}
 
@@ -178,7 +179,16 @@ func (a *app) handleRender(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeHTML(w, document(firstNonEmpty(snapshot.Page.Title, "Rendered Notion page"), pageURL, body))
+	writeHTML(w, http.StatusOK, document(firstNonEmpty(snapshot.Page.Title, "Rendered Notion page"), pageURL, body))
+}
+
+// fetchFailure returns the HTTP status and the message that explain a failed
+// fetch, for example 400 for a link without a page ID.
+func fetchFailure(err error) (int, string) {
+	if httpErr, ok := ingest.AsHTTPError(err); ok {
+		return httpErr.StatusCode, httpErr.Message
+	}
+	return http.StatusBadGateway, err.Error()
 }
 
 func renderFetchRequest(r *http.Request, maxAssets int) (ingest.FetchRequest, bool) {
@@ -206,6 +216,7 @@ func renderPageURLs(pagePaths map[string]string) map[string]string {
 
 func (a *app) storeAssets(ctx context.Context, assets []ingest.AssetSnapshot) (map[string]string, int) {
 	urls := make(map[string]string, len(assets)*3)
+	stored := map[string]string{} // public URL of each downloaded source
 	var errors int
 	var used int64
 	budget := a.maxTotalBytes
@@ -213,6 +224,13 @@ func (a *app) storeAssets(ctx context.Context, assets []ingest.AssetSnapshot) (m
 		budget = defaultMaxTotalAssetBytes
 	}
 	for _, asset := range assets {
+		// Many blocks can show the same file, such as the icon of database rows.
+		if publicURL := stored[asset.Source]; publicURL != "" {
+			if asset.BlockID != "" {
+				urls[asset.BlockID] = publicURL
+			}
+			continue
+		}
 		signedURL := strings.TrimSpace(asset.SignedURL)
 		if signedURL == "" {
 			errors++
@@ -242,6 +260,9 @@ func (a *app) storeAssets(ctx context.Context, assets []ingest.AssetSnapshot) (m
 		publicURL := "/assets/" + key
 		if asset.BlockID != "" {
 			urls[asset.BlockID] = publicURL
+		}
+		if asset.Source != "" {
+			stored[asset.Source] = publicURL
 		}
 		for _, source := range sourceURLKeys(asset.Source) {
 			urls[source] = publicURL
@@ -339,24 +360,26 @@ func cacheStatic(next http.Handler) http.Handler {
 	})
 }
 
-func writeHTML(w http.ResponseWriter, html string) {
+func writeHTML(w http.ResponseWriter, status int, html string) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(status)
 	io.WriteString(w, html)
 }
 
-func homeBody(message string) string {
+func homeBody(message, currentURL string) string {
 	var out strings.Builder
 	out.WriteString(`<section class="fullapp-home"><h1>Notion renderer starter</h1>`)
-	out.WriteString(`<form class="fullapp-form" action="/render" method="get">`)
-	out.WriteString(`<label for="notion-url">Public Notion URL</label>`)
-	out.WriteString(`<div class="fullapp-form__row"><input id="notion-url" name="url" type="url" autocomplete="url" placeholder="https://www.notion.so/..." required>`)
-	out.WriteString(`<button type="submit">Render</button></div></form>`)
 	if message != "" {
-		out.WriteString(`<p class="fullapp-message">`)
+		out.WriteString(`<p class="fullapp-message" role="alert">`)
 		out.WriteString(html.EscapeString(message))
 		out.WriteString(`</p>`)
 	}
-	out.WriteString(`</section>`)
+	out.WriteString(`<form class="fullapp-form" action="/render" method="get">`)
+	out.WriteString(`<label for="notion-url">Public Notion URL</label>`)
+	out.WriteString(`<div class="fullapp-form__row"><input id="notion-url" name="url" type="url" autocomplete="url" value="`)
+	out.WriteString(html.EscapeString(currentURL))
+	out.WriteString(`" placeholder="https://www.notion.so/..." required>`)
+	out.WriteString(`<button type="submit">Render</button></div></form></section>`)
 	return out.String()
 }
 

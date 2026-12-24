@@ -5,8 +5,10 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 
+	"github.com/hwasub/unofficial-notion-go/ingest"
 	"github.com/hwasub/unofficial-notion-go/notion"
 )
 
@@ -77,6 +79,36 @@ func TestRenderFetchRequestAcceptsInternalPageID(t *testing.T) {
 	req, ok := renderFetchRequest(httptest.NewRequest("GET", "/render?id="+pageID, nil), 17)
 	if !ok || req.PageID != pageID || req.URL != "" || req.MaxAssets != 17 {
 		t.Fatalf("render fetch request = %+v, %v", req, ok)
+	}
+}
+
+func TestHandleRenderReportsTheStatusOfAFailedFetch(t *testing.T) {
+	recorder := httptest.NewRecorder()
+	(&server{}).handleRender(recorder, httptest.NewRequest("GET", "/render?url=https://team.notion.site/", nil))
+	if recorder.Code != http.StatusBadRequest || !strings.Contains(recorder.Body.String(), "valid Notion page_id or URL is required") {
+		t.Fatalf("response = %d %q, want status 400 with the reason", recorder.Code, recorder.Body.String())
+	}
+}
+
+func TestProxyAssetsDownloadsAFileOnce(t *testing.T) {
+	var downloads atomic.Int32
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		downloads.Add(1)
+		_, _ = w.Write([]byte("icon"))
+	}))
+	defer upstream.Close()
+
+	s := &server{assets: map[string][]byte{}, client: upstream.Client()}
+	urls := s.proxyAssets(context.Background(), []ingest.AssetSnapshot{
+		{BlockID: "row-1:icon", Source: "icon", SignedURL: upstream.URL},
+		{BlockID: "row-2:icon", Source: "icon", SignedURL: upstream.URL},
+		{BlockID: "image", Source: "image", SignedURL: upstream.URL},
+	})
+	if got := downloads.Load(); got != 2 {
+		t.Fatalf("downloads = %d, want one per source", got)
+	}
+	if urls["row-1:icon"] == "" || urls["row-2:icon"] != urls["row-1:icon"] || urls["image"] == urls["row-1:icon"] {
+		t.Fatalf("asset URLs = %v, want one shared by the rows", urls)
 	}
 }
 
