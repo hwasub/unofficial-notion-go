@@ -204,7 +204,7 @@ func renderCollectionViewTabs(out *strings.Builder, rm recordMap, blk block, col
 		out.WriteString(`<span class="notion-tab-button__icon notion-tab-button__icon--`)
 		out.WriteString(html.EscapeString(sanitizeClassToken(firstNonBlank(view.View.Type, "view"))))
 		out.WriteString(`" aria-hidden="true"></span><span class="notion-tab-button__label">`)
-		out.WriteString(html.EscapeString(collectionViewLabel(view.View, i)))
+		out.WriteString(html.EscapeString(collectionViewLabel(view.View, i, input)))
 		out.WriteString(`</span></button>`)
 	}
 	out.WriteString(`</div>`)
@@ -242,31 +242,31 @@ func notionCollectionViewTabIDs(base string, index int) (string, string) {
 	return "notion-collection-view-" + base + "-tab-" + suffix, "notion-collection-view-" + base + "-panel-" + suffix
 }
 
-func collectionViewLabel(view collectionView, index int) string {
+func collectionViewLabel(view collectionView, index int, input RenderInput) string {
 	if label := strings.TrimSpace(plainText(view.Name)); label != "" {
 		return label
 	}
 	switch strings.ToLower(strings.TrimSpace(view.Type)) {
 	case "table":
-		return "Table"
+		return input.t("notion.view_table", "Table")
 	case "list":
-		return "List"
+		return input.t("notion.view_list", "List")
 	case "gallery":
-		return "Gallery"
+		return input.t("notion.view_gallery", "Gallery")
 	case "board":
-		return "Board"
+		return input.t("notion.view_board", "Board")
 	case "calendar":
-		return "Calendar"
+		return input.t("notion.view_calendar", "Calendar")
 	case "timeline":
-		return "Timeline"
+		return input.t("notion.view_timeline", "Timeline")
 	default:
-		return "View " + strconv.Itoa(index+1)
+		return input.t("notion.view", "View") + " " + strconv.Itoa(index+1)
 	}
 }
 
 func renderCollectionViewBody(out *strings.Builder, rm recordMap, coll collection, view collectionView, query collectionQuery, rowIDs []string, input RenderInput) {
 	if len(rowIDs) == 0 {
-		renderCollectionPlaceholder(out, input.t("notion.database_view", "Database view"), input)
+		renderCollectionPlaceholder(out, "", input)
 		return
 	}
 	groupsForView := func() []collectionGroup {
@@ -537,7 +537,7 @@ func collectionBoardColumnHidden(column collectionBoardColumn) bool {
 
 func renderCollectionCalendar(out *strings.Builder, rm recordMap, coll collection, view collectionView, rowIDs []string, properties []string, input RenderInput) {
 	dateProperty := collectionDateProperty(view, coll, properties, "calendar")
-	buckets, unscheduled := collectionDateBuckets(rm, coll, rowIDs, dateProperty)
+	buckets, unscheduled := collectionDateBuckets(rm, coll, rowIDs, dateProperty, input)
 	if len(buckets) == 0 && len(unscheduled) == 0 {
 		renderCollectionCards(out, rm, coll, rowIDs, properties, "calendar", input)
 		return
@@ -592,7 +592,7 @@ func renderCollectionCalendar(out *strings.Builder, rm recordMap, coll collectio
 
 func renderCollectionTimeline(out *strings.Builder, rm recordMap, coll collection, view collectionView, rowIDs []string, properties []string, input RenderInput) {
 	dateProperty := collectionDateProperty(view, coll, properties, "timeline")
-	entries, unscheduled := collectionTimelineEntries(rm, coll, rowIDs, dateProperty)
+	entries, unscheduled := collectionTimelineEntries(rm, coll, rowIDs, dateProperty, input)
 	if len(entries) == 0 && len(unscheduled) == 0 {
 		renderCollectionCards(out, rm, coll, rowIDs, properties, "timeline", input)
 		return
@@ -623,10 +623,11 @@ func renderCollectionTimeline(out *strings.Builder, rm recordMap, coll collectio
 	out.WriteString(`<div class="notion-collection-timeline__axis" style="--notion-timeline-days:`)
 	out.WriteString(strconv.Itoa(dayCount))
 	out.WriteString(`" aria-hidden="true">`)
+	axisLayout := rm.dateLayouts(input).shortDate
 	for day := 0; day < dayCount; day++ {
 		current := minDate.AddDate(0, 0, day)
 		out.WriteString(`<span>`)
-		out.WriteString(html.EscapeString(current.Format("Jan 2")))
+		out.WriteString(html.EscapeString(current.Format(axisLayout)))
 		out.WriteString(`</span>`)
 	}
 	out.WriteString(`</div>`)
@@ -748,11 +749,11 @@ func renderCollectionAggregations(out *strings.Builder, view collectionView, col
 		if i < len(configs) {
 			config = configs[i]
 		}
-		value := collectionAggregationValue(result, config, coll)
+		value := collectionAggregationValue(result, config, coll, input)
 		if value == "" {
 			continue
 		}
-		label := collectionAggregationLabel(config, coll)
+		label := collectionAggregationLabel(config, coll, input)
 		if label == "" {
 			label = input.t("notion.result", "Result")
 		}
@@ -807,8 +808,8 @@ func appendCollectionAggregationConfigs(out []collectionAggregationConfig, value
 	return out
 }
 
-func collectionAggregationLabel(config collectionAggregationConfig, coll collection) string {
-	aggregator := collectionAggregatorLabel(config.Aggregator)
+func collectionAggregationLabel(config collectionAggregationConfig, coll collection, input RenderInput) string {
+	aggregator := collectionAggregatorLabel(config.Aggregator, input)
 	property := strings.TrimSpace(config.Property)
 	if property == "" {
 		return aggregator
@@ -820,73 +821,77 @@ func collectionAggregationLabel(config collectionAggregationConfig, coll collect
 	return propertyName + " " + aggregator
 }
 
-func collectionAggregatorLabel(value string) string {
+func collectionAggregatorLabel(value string, input RenderInput) string {
 	switch strings.ToLower(strings.TrimSpace(value)) {
 	case "count":
-		return "Count"
+		return input.t("notion.calc_count", "Count")
 	case "count_values":
-		return "Count values"
+		return input.t("notion.calc_count_values", "Count values")
 	case "count_unique", "count_unique_values", "unique":
-		return "Unique"
+		return input.t("notion.calc_unique", "Unique")
 	case "empty", "count_empty":
-		return "Empty"
+		return input.t("notion.calc_empty", "Empty")
 	case "not_empty", "count_not_empty":
-		return "Not empty"
+		return input.t("notion.calc_not_empty", "Not empty")
 	case "percent_empty":
-		return "% empty"
+		return input.t("notion.calc_percent_empty", "% empty")
 	case "percent_not_empty":
-		return "% not empty"
+		return input.t("notion.calc_percent_not_empty", "% not empty")
 	case "sum":
-		return "Sum"
+		return input.t("notion.calc_sum", "Sum")
 	case "average", "mean":
-		return "Average"
+		return input.t("notion.calc_average", "Average")
 	case "median":
-		return "Median"
+		return input.t("notion.calc_median", "Median")
 	case "min", "minimum":
-		return "Min"
+		return input.t("notion.calc_min", "Min")
 	case "max", "maximum":
-		return "Max"
+		return input.t("notion.calc_max", "Max")
 	case "range":
-		return "Range"
+		return input.t("notion.calc_range", "Range")
 	case "earliest_date":
-		return "Earliest"
+		return input.t("notion.calc_earliest", "Earliest")
 	case "latest_date":
-		return "Latest"
+		return input.t("notion.calc_latest", "Latest")
 	case "checked":
-		return "Checked"
+		return input.t("notion.calc_checked", "Checked")
 	case "unchecked":
-		return "Unchecked"
+		return input.t("notion.calc_unchecked", "Unchecked")
 	case "percent_checked":
-		return "% checked"
+		return input.t("notion.calc_percent_checked", "% checked")
 	case "percent_unchecked":
-		return "% unchecked"
+		return input.t("notion.calc_percent_unchecked", "% unchecked")
 	default:
 		return ""
 	}
 }
 
-func collectionAggregationValue(result collectionAggregationResult, config collectionAggregationConfig, coll collection) string {
-	return collectionAggregationValueAny(result.Value, result.Type, config, coll)
+func yesNo(value bool, input RenderInput) string {
+	if value {
+		return input.t("notion.yes", "Yes")
+	}
+	return input.t("notion.no", "No")
 }
 
-func collectionAggregationValueAny(value any, resultType string, config collectionAggregationConfig, coll collection) string {
+func collectionAggregationValue(result collectionAggregationResult, config collectionAggregationConfig, coll collection, input RenderInput) string {
+	return collectionAggregationValueAny(result.Value, result.Type, config, coll, input)
+}
+
+func collectionAggregationValueAny(value any, resultType string, config collectionAggregationConfig, coll collection, input RenderInput) string {
 	if value == nil {
 		return ""
 	}
 	if nested, ok := value.(map[string]any); ok {
 		if nestedValue, exists := nested["value"]; exists {
-			return collectionAggregationValueAny(nestedValue, stringValue(nested["type"]), config, coll)
+			return collectionAggregationValueAny(nestedValue, stringValue(nested["type"]), config, coll, input)
 		}
 		return ""
 	}
 	if number, ok := numberValue(value); ok && !math.IsNaN(number) && !math.IsInf(number, 0) {
 		return formatCollectionAggregationNumber(number, resultType, config, coll)
 	}
-	if boolValue, ok := value.(bool); ok {
-		if boolValue {
-			return "Yes"
-		}
-		return "No"
+	if checked, ok := value.(bool); ok {
+		return yesNo(checked, input)
 	}
 	if text := plainText(value); strings.TrimSpace(text) != "" {
 		return strings.TrimSpace(text)

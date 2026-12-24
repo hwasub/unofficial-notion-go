@@ -164,7 +164,7 @@ func renderExternalObjectBlock(out *strings.Builder, rm recordMap, blk block, te
 	provider := externalObjectProvider(blk, href)
 	titleHTML := firstText(firstNonBlank(text, html.EscapeString(title)), provider.DefaultTitle)
 	owner := externalObjectOwner(blk)
-	updated := externalObjectUpdatedAt(blk)
+	updated := externalObjectUpdatedAt(blk, rm.dateLayouts(input))
 	iconURL := externalObjectVisualURL(input, rm, blk)
 	out.WriteString(`<figure class="notion-external-object notion-external-object--`)
 	out.WriteString(html.EscapeString(provider.Class))

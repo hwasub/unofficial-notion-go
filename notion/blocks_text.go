@@ -217,7 +217,7 @@ func renderButtonBlock(out *strings.Builder, rm recordMap, blk block, input Rend
 	if color := notionBlockColorClass(blk); color != "" {
 		classes = append(classes, color)
 	}
-	label := buttonLabelHTML(rm, blk, text)
+	label := buttonLabelHTML(rm, blk, text, input)
 	if href := buttonActionHref(rm, blk, input); href != "" {
 		out.WriteString(`<div class="notion-button-block"><a class="`)
 		out.WriteString(html.EscapeString(strings.Join(append(classes, "notion-button--link"), " ")))
@@ -238,14 +238,14 @@ func renderButtonBlock(out *strings.Builder, rm recordMap, blk block, input Rend
 	out.WriteString(`</span></button></div>`)
 }
 
-func buttonLabelHTML(rm recordMap, blk block, text string) string {
+func buttonLabelHTML(rm recordMap, blk block, text string, input RenderInput) string {
 	if strings.TrimSpace(text) != "" {
 		return text
 	}
 	if automation, ok := automationForBlock(rm, blk); ok && strings.TrimSpace(automation.Properties.Name) != "" {
 		return html.EscapeString(automation.Properties.Name)
 	}
-	return html.EscapeString("Button")
+	return html.EscapeString(input.t("notion.button", "Button"))
 }
 
 func buttonActionHref(rm recordMap, blk block, input RenderInput) string {
@@ -355,7 +355,7 @@ func renderTabBlock(out *strings.Builder, rm recordMap, blk block, input RenderI
 		tab := rm.Block[tabID]
 		label := plainText(tab.Properties["title"])
 		if label == "" {
-			label = "Tab " + strconv.Itoa(i+1)
+			label = input.t("notion.tab", "Tab") + " " + strconv.Itoa(i+1)
 		}
 		buttonID, panelID := notionTabIDs(base, i)
 		className := "notion-tab-button"

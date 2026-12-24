@@ -4,6 +4,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestRenderPageCachedStoresRenderedHTMLOnDisk(t *testing.T) {
@@ -62,6 +63,24 @@ func TestRenderCacheKeyIncludesLocalizationVersion(t *testing.T) {
 	withVersion.LocalizationVersion = "fr-v2"
 	if RenderCacheKey(input, "en") == RenderCacheKey(withVersion, "en") {
 		t.Fatal("RenderCacheKey did not include LocalizationVersion")
+	}
+}
+
+func TestRenderCacheKeyIncludesLocation(t *testing.T) {
+	input := RenderInput{PageID: "page", RecordMap: []byte(`{"block":{}}`)}
+	names := map[string]string{}
+	for name, location := range map[string]*time.Location{
+		"no location":      nil,
+		"UTC":              time.UTC,
+		"unnamed, 1 hour":  time.FixedZone("", 60*60),
+		"unnamed, 2 hours": time.FixedZone("", 2*60*60),
+	} {
+		input.Location = location
+		key := RenderCacheKey(input, "en")
+		if other, ok := names[key]; ok {
+			t.Fatalf("RenderCacheKey is the same for %q and %q", name, other)
+		}
+		names[key] = name
 	}
 }
 

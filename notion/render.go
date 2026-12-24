@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // Default RenderPage input/output limits. A RenderInput field of 0 selects the
@@ -49,6 +50,10 @@ type RenderInput struct {
 	// Bump it when the Localizer's string table changes; empty matches the prior behavior.
 	LocalizationVersion string
 	T                   Localizer // optional localizer for UI strings; nil uses English fallbacks
+	// Location is the time zone for the created and edited times of database
+	// rows. nil shows them in UTC, marked as such. Dates written by the page's
+	// authors are shown as entered.
+	Location *time.Location
 
 	// MaxRecordMapBytes caps len(RecordMap) before parsing. 0 uses
 	// DefaultMaxRecordMapBytes; a negative value disables the check.
@@ -71,16 +76,35 @@ type RenderInput struct {
 // The renderer currently requests these keys:
 //
 //	Navigation:    nav.breadcrumb
-//	Blocks/UI:     notion.copy, notion.copied, notion.copy_code,
-//	               notion.download_file, notion.embed, notion.pdf,
-//	               notion.todo, notion.tweet, notion.tabs,
-//	               notion.toggle_details, notion.untitled
-//	Databases:     notion.database_view, notion.database_views,
-//	               notion.no_date, notion.other, notion.result
+//	Blocks/UI:     notion.button, notion.copy, notion.copied,
+//	               notion.copy_code, notion.download_file, notion.embed,
+//	               notion.pdf, notion.person, notion.tab, notion.tabs,
+//	               notion.todo, notion.toggle_details, notion.tweet,
+//	               notion.untitled
+//	Databases:     notion.checked, notion.database_view,
+//	               notion.database_views, notion.no, notion.no_date,
+//	               notion.other, notion.result, notion.unchecked,
+//	               notion.yes
+//	View names:    notion.view, notion.view_board, notion.view_calendar,
+//	               notion.view_gallery, notion.view_list, notion.view_table,
+//	               notion.view_timeline
+//	Calculations:  notion.calc_average, notion.calc_checked, notion.calc_count,
+//	               notion.calc_count_values, notion.calc_earliest,
+//	               notion.calc_empty, notion.calc_latest, notion.calc_max,
+//	               notion.calc_median, notion.calc_min, notion.calc_not_empty,
+//	               notion.calc_percent_checked, notion.calc_percent_empty,
+//	               notion.calc_percent_not_empty,
+//	               notion.calc_percent_unchecked, notion.calc_range,
+//	               notion.calc_sum, notion.calc_unchecked, notion.calc_unique
+//	Dates:         notion.date_layout, notion.datetime_layout,
+//	               notion.short_date_layout
 //	Warnings:      notion.render_warning_title, notion.warn_fetch,
 //	               notion.warn_asset_download, notion.warn_assets_truncated,
 //	               notion.warn_blocks_truncated,
 //	               notion.warn_collections_truncated
+//
+// The date keys ask for a time.Time.Format layout, such as "2006-01-02". A
+// layout that leaves out part of the date or time is ignored.
 //
 // New keys may be added in minor releases. Implementations must return the
 // supplied fallback for keys they do not recognize.
@@ -148,6 +172,8 @@ func (s *renderState) withinOutput() bool {
 type renderScratch struct {
 	formulaRegexps map[string]*regexp.Regexp
 	elementIDs     map[string]int
+	dates          *dateLayouts
+	location       *time.Location // zone of created, edited, and current times in formulas
 }
 
 // uniqueElementID returns base, or base with a numeric suffix when the same
@@ -515,7 +541,7 @@ func RenderPage(input RenderInput) (string, error) {
 		out:       &b,
 		maxOutput: maxOutput,
 	}
-	rm.scratch = &renderScratch{}
+	rm.scratch = &renderScratch{location: input.Location}
 	b.WriteString(`<div class="`)
 	b.WriteString(html.EscapeString(strings.Join(notionBodyClasses(root), " ")))
 	b.WriteString(`">`)

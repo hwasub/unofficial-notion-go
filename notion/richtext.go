@@ -161,8 +161,15 @@ func applyDecorations(text string, rawText string, decorations any, resolver men
 			}
 		case "d":
 			if len(item) > 1 {
-				if label, datetime := formatDateMention(item[1]); label != "" {
-					text = `<span class="notion-date-mention"><time datetime="` + html.EscapeString(datetime) + `">` + html.EscapeString(label) + `</time></span>`
+				rendered := ""
+				if resolver != nil {
+					rendered = resolver("d", item[1], rawText)
+				}
+				if rendered == "" {
+					rendered = dateMentionHTML(formatDateMention(item[1], englishDateLayouts))
+				}
+				if rendered != "" {
+					text = rendered
 				}
 			}
 		case "e":
@@ -415,7 +422,9 @@ func notionMentionResolver(rm recordMap, input RenderInput) mentionResolver {
 		case "ce":
 			return customEmojiHTML(stringValue(value), rawText, rm, input)
 		case "u":
-			return userMentionHTML(rm, value)
+			return userMentionHTML(rm, value, rawText, input)
+		case "d":
+			return dateMentionHTML(formatDateMention(value, rm.dateLayouts(input)))
 		default:
 			return ""
 		}
@@ -426,7 +435,9 @@ func linkedTitleMentionResolver(rm recordMap, input RenderInput) mentionResolver
 	return func(kind string, value any, rawText string) string {
 		switch kind {
 		case "u":
-			return userMentionHTML(rm, value)
+			return userMentionHTML(rm, value, rawText, input)
+		case "d":
+			return dateMentionHTML(formatDateMention(value, rm.dateLayouts(input)))
 		case "ce":
 			return customEmojiHTML(stringValue(value), rawText, rm, input)
 		default:
@@ -435,14 +446,18 @@ func linkedTitleMentionResolver(rm recordMap, input RenderInput) mentionResolver
 	}
 }
 
-// userMentionHTML renders a user mention with the user's display name, or ""
-// when the user record is unavailable so the caller keeps its fallback.
-func userMentionHTML(rm recordMap, value any) string {
-	user, ok := rm.NotionUser[NormalizeID(stringValue(value))]
-	if !ok || strings.TrimSpace(user.Name) == "" {
-		return ""
-	}
-	return notionMentionHTML("Person", user.Name)
+// userMentionHTML renders a user mention with the user's display name, or with
+// the mention's own text when the user record is unavailable.
+func userMentionHTML(rm recordMap, value any, rawText string, input RenderInput) string {
+	return personMentionHTML(firstNonBlank(rm.userName(value), rawText), input)
+}
+
+func personMentionHTML(name string, input RenderInput) string {
+	return notionMentionHTML("Person", firstNonBlank(mentionRawTextLabel(name), input.t("notion.person", "Person")))
+}
+
+func (rm recordMap) userName(id any) string {
+	return strings.TrimSpace(rm.NotionUser[NormalizeID(stringValue(id))].Name)
 }
 
 func externalObjectMentionHTML(blk block, href string, rawText string) string {
@@ -544,9 +559,9 @@ func externalObjectOwner(blk block) string {
 	return owner
 }
 
-func externalObjectUpdatedAt(blk block) string {
+func externalObjectUpdatedAt(blk block, layouts dateLayouts) string {
 	for _, raw := range externalObjectAttributeValues(blk, "updated_at") {
-		if label, _ := formatDateMention(raw); label != "" {
+		if label, _ := formatDateMention(raw, layouts); label != "" {
 			return label
 		}
 		if label := stringValue(raw); label != "" {
@@ -599,7 +614,7 @@ func externalObjectIconURL(blk block) string {
 
 func externalObjectAttributeText(blk block, keys ...string) string {
 	for _, raw := range externalObjectAttributeValues(blk, keys...) {
-		if label, _ := formatDateMention(raw); label != "" {
+		if label, _ := formatDateMention(raw, englishDateLayouts); label != "" {
 			return label
 		}
 		if label := stringValue(raw); label != "" {

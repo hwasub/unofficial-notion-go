@@ -22,10 +22,11 @@ type collectionTimelineEntry struct {
 	End      time.Time
 }
 
-func collectionDateBuckets(rm recordMap, coll collection, rowIDs []string, dateProperty string) ([]collectionDateBucket, []string) {
+func collectionDateBuckets(rm recordMap, coll collection, rowIDs []string, dateProperty string, input RenderInput) ([]collectionDateBucket, []string) {
 	if dateProperty == "" {
 		return nil, rowIDs
 	}
+	layouts := rm.dateLayouts(input)
 	byKey := map[string]*collectionDateBucket{}
 	unscheduled := make([]string, 0)
 	for _, rawID := range rowIDs {
@@ -34,7 +35,7 @@ func collectionDateBuckets(rm recordMap, coll collection, rowIDs []string, dateP
 		if !ok {
 			continue
 		}
-		label, key := collectionDateLabelAndKey(row.Properties[dateProperty])
+		label, key := collectionDateLabelAndKey(row.Properties[dateProperty], layouts)
 		if key == "" {
 			unscheduled = append(unscheduled, id)
 			continue
@@ -58,10 +59,11 @@ func collectionDateBuckets(rm recordMap, coll collection, rowIDs []string, dateP
 	return out, unscheduled
 }
 
-func collectionTimelineEntries(rm recordMap, coll collection, rowIDs []string, dateProperty string) ([]collectionTimelineEntry, []string) {
+func collectionTimelineEntries(rm recordMap, coll collection, rowIDs []string, dateProperty string, input RenderInput) ([]collectionTimelineEntry, []string) {
 	if dateProperty == "" {
 		return nil, rowIDs
 	}
+	layouts := rm.dateLayouts(input)
 	entries := make([]collectionTimelineEntry, 0, len(rowIDs))
 	unscheduled := make([]string, 0)
 	for _, rawID := range rowIDs {
@@ -70,7 +72,7 @@ func collectionTimelineEntries(rm recordMap, coll collection, rowIDs []string, d
 		if !ok {
 			continue
 		}
-		entry, ok := collectionTimelineEntryForRow(id, row.Properties[dateProperty])
+		entry, ok := collectionTimelineEntryForRow(id, row.Properties[dateProperty], layouts)
 		if !ok {
 			unscheduled = append(unscheduled, id)
 			continue
@@ -89,8 +91,8 @@ func collectionTimelineEntries(rm recordMap, coll collection, rowIDs []string, d
 	return entries, unscheduled
 }
 
-func collectionTimelineEntryForRow(rowID string, value any) (collectionTimelineEntry, bool) {
-	label, startKey, endKey := collectionDateRangeLabelAndKeys(value)
+func collectionTimelineEntryForRow(rowID string, value any, layouts dateLayouts) (collectionTimelineEntry, bool) {
+	label, startKey, endKey := collectionDateRangeLabelAndKeys(value, layouts)
 	if startKey == "" {
 		return collectionTimelineEntry{}, false
 	}
@@ -233,11 +235,11 @@ func collectionSchemaIsDate(coll collection, property string) bool {
 	}
 }
 
-func collectionDateLabelAndKey(value any) (string, string) {
-	if label, start := richTextDateMention(value); label != "" {
+func collectionDateLabelAndKey(value any, layouts dateLayouts) (string, string) {
+	if label, start := richTextDateMention(value, layouts); label != "" {
 		return label, dateKey(start)
 	}
-	if label, start, _ := formatDateRangeMention(value); label != "" {
+	if label, start, _ := formatDateRangeMention(value, layouts); label != "" {
 		return label, dateKey(start)
 	}
 	text := plainText(value)
@@ -251,11 +253,11 @@ func collectionDateLabelAndKey(value any) (string, string) {
 	return text, dateKey(text)
 }
 
-func collectionDateRangeLabelAndKeys(value any) (string, string, string) {
-	if label, start, end := richTextDateRangeMention(value); label != "" {
+func collectionDateRangeLabelAndKeys(value any, layouts dateLayouts) (string, string, string) {
+	if label, start, end := richTextDateRangeMention(value, layouts); label != "" {
 		return label, dateKey(start), dateKey(firstNonBlank(end, start))
 	}
-	if label, start, end := formatDateRangeMention(value); label != "" {
+	if label, start, end := formatDateRangeMention(value, layouts); label != "" {
 		return label, dateKey(start), dateKey(firstNonBlank(end, start))
 	}
 	text := plainText(value)
@@ -270,12 +272,12 @@ func collectionDateRangeLabelAndKeys(value any) (string, string, string) {
 	return text, key, key
 }
 
-func richTextDateMention(value any) (string, string) {
-	label, start, _ := richTextDateRangeMention(value)
+func richTextDateMention(value any, layouts dateLayouts) (string, string) {
+	label, start, _ := richTextDateRangeMention(value, layouts)
 	return label, start
 }
 
-func richTextDateRangeMention(value any) (string, string, string) {
+func richTextDateRangeMention(value any, layouts dateLayouts) (string, string, string) {
 	raw, ok := value.([]any)
 	if !ok {
 		return "", "", ""
@@ -298,48 +300,48 @@ func richTextDateRangeMention(value any) (string, string, string) {
 			if kind != "d" {
 				continue
 			}
-			return formatDateRangeMention(item[1])
+			return formatDateRangeMention(item[1], layouts)
 		}
 	}
 	return "", "", ""
 }
 
-func formatDateMention(value any) (string, string) {
-	label, start, _ := formatDateRangeMention(value)
+func formatDateMention(value any, layouts dateLayouts) (string, string) {
+	label, start, _ := formatDateRangeMention(value, layouts)
 	return label, start
 }
 
-func formatDateRangeMention(value any) (string, string, string) {
+func formatDateRangeMention(value any, layouts dateLayouts) (string, string, string) {
 	start, end, startTime, endTime, ok := dateRangeFields(value)
 	if !ok || start == "" {
 		return "", "", ""
 	}
-	startLabel, startDatetime := collectionDateTextLabel(start)
+	startLabel, startDatetime := collectionDateTextLabel(start, layouts)
 	if startLabel == "" {
 		return "", "", ""
 	}
 	endLabel := ""
 	endDatetime := ""
 	if end != "" {
-		endLabel, endDatetime = collectionDateTextLabel(end)
+		endLabel, endDatetime = collectionDateTextLabel(end, layouts)
 	}
 	label := startLabel
 	if startTime != "" {
-		label += " " + collectionClockLabel(startTime)
+		label += " " + collectionClockLabel(startTime, layouts)
 	}
 	if endLabel != "" && endLabel != startLabel {
 		usedEndClock := false
-		if sameDay, endClock := sameDayEndClockLabel(start, end); sameDay && endClock != "" {
+		if sameDay, endClock := sameDayEndClockLabel(start, end, layouts); sameDay && endClock != "" {
 			label += " → " + endClock
 			usedEndClock = true
 		} else {
 			label += " → " + endLabel
 		}
 		if endTime != "" && !usedEndClock {
-			label += " " + collectionClockLabel(endTime)
+			label += " " + collectionClockLabel(endTime, layouts)
 		}
 	} else if endTime != "" {
-		label += " → " + collectionClockLabel(endTime)
+		label += " → " + collectionClockLabel(endTime, layouts)
 	}
 	return label, startDatetime, endDatetime
 }

@@ -20,9 +20,9 @@ func renderCollectionComputedProperty(value any, schema collectionProperty, rm r
 	case "number":
 		return renderCollectionNumber(plainText(value), schema.NumberFormat)
 	case "date":
-		return renderCollectionDate(value)
+		return renderCollectionDate(value, rm, input)
 	case "checkbox", "boolean":
-		return renderCollectionCheckbox(plainText(value))
+		return renderCollectionCheckbox(plainText(value), input)
 	case "person", "people", "created_by", "last_edited_by":
 		return renderCollectionPeople(value, rm, input)
 	case "relation":
@@ -117,12 +117,12 @@ func renderCollectionComputedSingleValue(value any, resultType string, schema co
 		}
 		return renderCollectionNumber(computedPlainText(value), schema.NumberFormat)
 	case "date":
-		return renderCollectionDate(value)
+		return renderCollectionDate(value, rm, input)
 	case "checkbox", "boolean":
 		if checked, ok := value.(bool); ok {
-			return renderCollectionCheckbox(strconv.FormatBool(checked))
+			return renderCollectionCheckbox(strconv.FormatBool(checked), input)
 		}
-		return renderCollectionCheckbox(computedPlainText(value))
+		return renderCollectionCheckbox(computedPlainText(value), input)
 	case "person", "people", "created_by", "last_edited_by":
 		return renderCollectionPeople(value, rm, input)
 	case "relation":
@@ -161,21 +161,21 @@ func renderCollectionFormulaResult(value any, schema collectionProperty, rm reco
 	case nil:
 		return ""
 	case bool:
-		return renderCollectionCheckbox(strconv.FormatBool(typed))
+		return renderCollectionCheckbox(strconv.FormatBool(typed), input)
 	case float64:
 		return `<span class="notion-property-number">` + html.EscapeString(formatCollectionNumber(typed, schema.NumberFormat)) + `</span>`
 	case int:
 		return `<span class="notion-property-number">` + html.EscapeString(formatCollectionNumber(float64(typed), schema.NumberFormat)) + `</span>`
 	case time.Time:
-		return renderCollectionDate(typed.Format(time.RFC3339))
+		return renderCollectionDate(typed.Format(time.RFC3339), rm, input)
 	case string:
 		switch strings.ToLower(strings.TrimSpace(schema.ResultType)) {
 		case "number":
 			return renderCollectionNumber(typed, schema.NumberFormat)
 		case "checkbox", "boolean":
-			return renderCollectionCheckbox(typed)
+			return renderCollectionCheckbox(typed, input)
 		case "date":
-			return renderCollectionDate(typed)
+			return renderCollectionDate(typed, rm, input)
 		case "select", "multi_select", "status":
 			return renderCollectionPills(collectionPlainValuesFromText(typed), schema)
 		case "url":
@@ -206,10 +206,14 @@ type formulaEvalContext struct {
 }
 
 func evalCollectionFormula(formula map[string]any, row block, coll collection, scratch *renderScratch) (any, bool) {
+	location := time.UTC
+	if scratch != nil && scratch.location != nil {
+		location = scratch.location
+	}
 	return evalCollectionFormulaNode(formula, formulaEvalContext{
 		row:     row,
 		coll:    coll,
-		now:     time.Now().UTC(),
+		now:     time.Now().In(location),
 		scratch: scratch,
 	})
 }
@@ -274,9 +278,9 @@ func evalCollectionFormulaProperty(data map[string]any, ctx formulaEvalContext) 
 	if collectionPropertyValueEmpty(value) {
 		switch schema.Type {
 		case "created_time":
-			value = blockTimestampValue(ctx.row.CreatedTime)
+			value = blockTimestampValue(ctx.row.CreatedTime, ctx.now.Location())
 		case "last_edited_time":
-			value = blockTimestampValue(ctx.row.LastEditedTime)
+			value = blockTimestampValue(ctx.row.LastEditedTime, ctx.now.Location())
 		default:
 			return nil, resultType == "text" || resultType == "string"
 		}
@@ -608,7 +612,7 @@ func formulaBool(value string) bool {
 }
 
 func formulaDate(value any, end bool) (time.Time, bool) {
-	if _, start, finish := richTextDateRangeMention(value); start != "" {
+	if _, start, finish := richTextDateRangeMention(value, englishDateLayouts); start != "" {
 		dateValue := start
 		if end && finish != "" {
 			dateValue = finish
