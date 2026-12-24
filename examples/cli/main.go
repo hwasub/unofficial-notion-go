@@ -34,9 +34,9 @@ import (
 	"path/filepath"
 	"strings"
 
-	"gitlab.com/hwasub/unofficial-notion-go/examples/internal/assethttp"
-	"gitlab.com/hwasub/unofficial-notion-go/ingest"
-	"gitlab.com/hwasub/unofficial-notion-go/notion"
+	"github.com/hwasub/unofficial-notion-go/examples/internal/assethttp"
+	"github.com/hwasub/unofficial-notion-go/ingest"
+	"github.com/hwasub/unofficial-notion-go/notion"
 )
 
 func main() {

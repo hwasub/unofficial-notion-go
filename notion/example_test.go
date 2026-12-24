@@ -6,9 +6,9 @@ import (
 	"fmt"
 	"strings"
 
-	"gitlab.com/hwasub/unofficial-notion-go/ingest"
-	"gitlab.com/hwasub/unofficial-notion-go/notion"
-	"gitlab.com/hwasub/unofficial-notion-go/notionapi"
+	"github.com/hwasub/unofficial-notion-go/ingest"
+	"github.com/hwasub/unofficial-notion-go/notion"
+	"github.com/hwasub/unofficial-notion-go/notionapi"
 )
 
 // fakePageClient is a tiny in-memory implementation of ingest.PageClient. It
