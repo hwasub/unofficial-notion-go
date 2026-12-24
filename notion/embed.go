@@ -3,7 +3,9 @@ package notion
 import (
 	"fmt"
 	"net/url"
+	"strconv"
 	"strings"
+	"time"
 )
 
 func safeEmbedURL(blockType string, raw string) string {
@@ -27,19 +29,16 @@ func safeEmbedURL(blockType string, raw string) string {
 	segments := pathSegments(parsed.Path)
 	switch {
 	case host == "youtu.be":
-		videoID := firstPathSegment(parsed.Path)
-		if videoID != "" {
-			return "https://www.youtube-nocookie.com/embed/" + url.PathEscape(videoID)
+		if len(segments) > 0 {
+			return youtubeEmbedURL(segments[0], parsed.Query())
 		}
 	case host == "youtube.com" || host == "www.youtube.com" || host == "m.youtube.com":
-		if embed := youtubeEmbedURL(parsed, cleanPath); embed != "" {
-			return embed
+		if len(segments) >= 2 && (segments[0] == "embed" || segments[0] == "shorts" || segments[0] == "live") {
+			return youtubeEmbedURL(segments[1], parsed.Query())
 		}
+		return youtubeEmbedURL(parsed.Query().Get("v"), parsed.Query())
 	case host == "vimeo.com" || host == "www.vimeo.com":
-		videoID := firstPathSegment(parsed.Path)
-		if videoID != "" {
-			return "https://player.vimeo.com/video/" + url.PathEscape(videoID)
-		}
+		return vimeoEmbedURL(segments, parsed.Query())
 	case host == "player.vimeo.com" && strings.HasPrefix(cleanPath, "video/"):
 		return raw
 	case host == "www.figma.com" || host == "figma.com":
@@ -55,7 +54,7 @@ func safeEmbedURL(blockType string, raw string) string {
 		if embed := googleMapsEmbedURL(parsed, segments, raw); embed != "" {
 			return embed
 		}
-	case host == "www.google.com" || host == "google.com":
+	case (host == "www.google.com" || host == "google.com") && len(segments) > 0 && segments[0] == "maps":
 		if embed := googleMapsEmbedURL(parsed, segments, raw); embed != "" {
 			return embed
 		}
@@ -130,24 +129,63 @@ func safeEmbedURL(blockType string, raw string) string {
 	return ""
 }
 
-func youtubeEmbedURL(parsed *url.URL, cleanPath string) string {
-	if strings.HasPrefix(cleanPath, "embed/") {
-		return "https://www.youtube-nocookie.com/" + cleanPath
+func youtubeEmbedURL(videoID string, query url.Values) string {
+	embed := embedPath("https://www.youtube-nocookie.com/embed", videoID)
+	if start := youtubeStartSeconds(firstNonBlank(query.Get("start"), query.Get("t"))); embed != "" && start > 0 {
+		embed += "?start=" + strconv.Itoa(start)
 	}
-	if videoID := parsed.Query().Get("v"); videoID != "" {
-		return "https://www.youtube-nocookie.com/embed/" + url.PathEscape(videoID)
+	return embed
+}
+
+// youtubeStartSeconds reads the start time of a share link: 90, 90s or 1h2m3s.
+func youtubeStartSeconds(value string) int {
+	if seconds, err := strconv.Atoi(value); err == nil {
+		return seconds
 	}
-	return ""
+	duration, _ := time.ParseDuration(value)
+	return int(duration.Seconds())
+}
+
+// vimeoEmbedURL supports the address of a video, also inside a channel, group
+// or showcase. The hash of an unlisted video is kept because the player
+// refuses to play it without one.
+func vimeoEmbedURL(segments []string, query url.Values) string {
+	switch {
+	case len(segments) >= 3 && segments[0] == "channels":
+		segments = segments[2:]
+	case len(segments) >= 4 && (segments[2] == "video" || segments[2] == "videos"):
+		segments = segments[3:]
+	}
+	if len(segments) == 0 || strings.Trim(segments[0], "0123456789") != "" {
+		return ""
+	}
+	embed := embedPath("https://player.vimeo.com/video", segments[0])
+	hash := query.Get("h")
+	if len(segments) > 1 {
+		hash = segments[1]
+	}
+	if hash != "" && strings.Trim(hash, "0123456789abcdef") == "" {
+		embed += "?h=" + hash
+	}
+	return embed
 }
 
 func spotifyEmbedURL(segments []string) string {
-	if len(segments) >= 3 && segments[0] == "embed" && segments[1] != "" && segments[2] != "" {
-		return embedPath("https://open.spotify.com/embed", segments[1], segments[2])
+	if len(segments) > 0 && strings.HasPrefix(segments[0], "intl-") {
+		segments = segments[1:]
 	}
-	if len(segments) >= 2 && segments[0] != "" && segments[0] != "embed" && segments[1] != "" {
+	if len(segments) > 0 && segments[0] == "embed" {
+		segments = segments[1:]
+	}
+	if len(segments) < 2 {
+		return ""
+	}
+	switch segments[0] {
+	case "track", "album", "playlist", "episode", "show", "artist":
 		return embedPath("https://open.spotify.com/embed", segments[0], segments[1])
+	default:
+		return ""
 	}
-	return ""
 }
 
 func airtableEmbedURL(segments []string, raw string) string {
@@ -361,6 +399,9 @@ func googleDriveEmbedURL(parsed *url.URL, host string, segments []string, raw st
 	}
 	switch segments[0] {
 	case "document", "spreadsheets", "presentation", "drawings":
+		if segments[1] == "d" && segments[2] == "e" {
+			return publishedGoogleDocEmbedURL(segments, parsed.Query())
+		}
 		if segments[1] == "d" {
 			return embedPath("https://docs.google.com", segments[0], "d", segments[2]) + "/preview"
 		}
@@ -373,6 +414,31 @@ func googleDriveEmbedURL(parsed *url.URL, host string, segments []string, raw st
 		}
 	}
 	return ""
+}
+
+// publishedGoogleDocEmbedURL returns the frame address of a document that was
+// published to the web (/d/e/<id>/...). Those have no /preview page.
+func publishedGoogleDocEmbedURL(segments []string, query url.Values) string {
+	if len(segments) < 4 {
+		return ""
+	}
+	base := embedPath("https://docs.google.com", segments[0], "d", "e", segments[3])
+	switch segments[0] {
+	case "document":
+		return base + "/pub?embedded=true"
+	case "spreadsheets":
+		values := url.Values{"widget": {"true"}, "headers": {"false"}}
+		for _, key := range []string{"gid", "single"} {
+			if value := query.Get(key); value != "" {
+				values.Set(key, value)
+			}
+		}
+		return base + "/pubhtml?" + values.Encode()
+	case "presentation":
+		return base + "/embed"
+	default:
+		return base + "/pub"
+	}
 }
 
 func soundCloudEmbedURL(raw string) string {
