@@ -167,6 +167,15 @@ func repairCollectionQueries(ctx context.Context, client PageClient, recordMap m
 					),
 				})
 				if err != nil {
+					// Running out of time or into the rate limit concerns the whole
+					// fetch, so the caller has to know about it to retry later. Any
+					// other failure costs only this view.
+					if ctxErr := ctx.Err(); ctxErr != nil {
+						return report, ctxErr
+					}
+					if mapNotionError(err).StatusCode == http.StatusTooManyRequests {
+						return report, err
+					}
 					log("notion_collection_query_repair_failed", map[string]any{
 						"page_id":       rootPageID,
 						"collection_id": collectionID,

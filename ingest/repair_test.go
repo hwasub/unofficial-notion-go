@@ -8,6 +8,7 @@ import (
 	"reflect"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/hwasub/unofficial-notion-go/internal/notionrecordmap"
 	"github.com/hwasub/unofficial-notion-go/notionapi"
@@ -240,6 +241,52 @@ func TestFetchSnapshotLoadsGroupsTheViewDoesNotList(t *testing.T) {
 			filter := notionrecordmap.AsMap(notionrecordmap.AsMap(database.queries[1]["results:status:Done"])["filter"])
 			if got := notionrecordmap.AsMap(notionrecordmap.AsSlice(filter["filters"])[0])["property"]; got != "status" {
 				t.Errorf("unlisted group filters property %v, want the group-by property", got)
+			}
+		})
+	}
+}
+
+// An incomplete page must not pass for a complete one when a later attempt
+// would load it, because callers replace their stored copy with it.
+func TestFetchSnapshotFailsWhenDatabasesHitALimit(t *testing.T) {
+	expired, cancelExpired := context.WithDeadline(context.Background(), time.Now().Add(-time.Second))
+	defer cancelExpired()
+	cancelled, cancel := context.WithCancel(context.Background())
+	cancel()
+	rateLimited := &notionapi.HTTPError{StatusCode: http.StatusTooManyRequests, Message: "slow down", RetryAfterMS: 30_000}
+	tests := []struct {
+		name     string
+		ctx      context.Context
+		queryErr error
+		want     *HTTPError // nil when the page is returned without the failed views
+		queries  int
+	}{
+		{"rate limit", context.Background(), rateLimited, &HTTPError{StatusCode: 429, Code: ErrorCodeRateLimited, Message: "slow down", RetryAfterMS: 30_000}, 1},
+		{"timeout", expired, context.DeadlineExceeded, &HTTPError{StatusCode: 504, Code: ErrorCodeFetchTimeout, Message: "Notion page fetch timed out"}, 1},
+		{"cancellation", cancelled, context.Canceled, &HTTPError{StatusCode: 500, Code: ErrorCodeInternal, Message: "context canceled"}, 1},
+		{"broken view", context.Background(), &notionapi.HTTPError{StatusCode: http.StatusBadRequest, Message: "bad filter"}, nil, 2},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			database := boxed(map[string]any{"id": databaseBlockID, "type": "collection_view", "collection_id": databaseID, "view_ids": []any{"view-1", "view-2"}})
+			page := recordMap(pageBlock(databasePageID, "Root", []string{databaseBlockID}), [2]any{databaseBlockID, database})
+			page["collection_view"] = map[string]any{
+				"view-1": boxed(map[string]any{"id": "view-1", "type": "table"}),
+				"view-2": boxed(map[string]any{"id": "view-2", "type": "table"}),
+			}
+			client := &fakePageClient{getPageRecordMap: page, collectionDataFunc: func(string, string) (map[string]any, error) { return nil, tc.queryErr }}
+			snapshot, err := FetchSnapshot(tc.ctx, FetchRequest{PageID: databasePageID}, testLimits(), FetchOptions{Client: client, Now: fixedNow})
+			if len(client.collectionCalls) != tc.queries {
+				t.Errorf("queries = %d, want %d", len(client.collectionCalls), tc.queries)
+			}
+			if tc.want == nil {
+				if err != nil || len(snapshot.Errors) != 2 || !snapshot.Truncated.Collections {
+					t.Fatalf("snapshot = %+v, error = %v, want the page with both views reported", snapshot, err)
+				}
+				return
+			}
+			if got, _ := AsHTTPError(err); snapshot != nil || !reflect.DeepEqual(got, tc.want) {
+				t.Fatalf("snapshot returned = %v, error = %#v, want %#v", snapshot != nil, err, tc.want)
 			}
 		})
 	}
