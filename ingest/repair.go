@@ -241,79 +241,20 @@ func isRepairableCollectionView(value map[string]any) bool {
 	}
 }
 
+// collectionQueryNeedsRepair reports whether a view has to be queried again: it
+// has no answer in the form that suits its grouping, or the answer lists rows
+// that the record map lacks. A view without rows is complete.
 func collectionQueryNeedsRepair(query any, collectionView map[string]any, recordMap map[string]any) bool {
-	queryMap := notionrecordmap.AsMap(query)
-	if queryMap == nil {
+	results := notionrecordmap.AsMap(query)
+	answer := "collection_group_results"
+	if grouping := notionrecordmap.ViewGrouping(collectionView); grouping != nil {
+		answer = grouping.ResultKey
+	}
+	if notionrecordmap.AsMap(results[answer]) == nil {
 		return true
 	}
-	if notionrecordmap.StringValue(collectionView["type"]) == "board" && notionrecordmap.AsMap(queryMap["board_columns"]) == nil {
-		return true
-	}
-	groupResults := notionrecordmap.AsMap(queryMap["collection_group_results"])
-	blockIDs := arrayStrings(groupResults["blockIds"])
-	if len(blockIDs) == 0 {
-		return true
-	}
-	for _, id := range blockIDs {
+	for _, id := range notionrecordmap.ReducerRowIDs(results) {
 		if !recordMapHasBlock(recordMap, id) {
-			return true
-		}
-	}
-	if collectionViewHasAggregations(collectionView) && !collectionQueryHasAggregationResults(queryMap) {
-		return true
-	}
-	if collectionViewHasGrouping(collectionView) && !collectionQueryHasGroupedResults(queryMap) {
-		return true
-	}
-	return false
-}
-
-func collectionViewHasAggregations(collectionView map[string]any) bool {
-	for _, source := range []map[string]any{
-		notionrecordmap.AsMap(collectionView["format"]),
-		notionrecordmap.AsMap(collectionView["query"]),
-		notionrecordmap.AsMap(collectionView["query2"]),
-	} {
-		if source == nil {
-			continue
-		}
-		if collectionAggregationConfigPresent(source["aggregations"]) || collectionAggregationConfigPresent(source["aggregate"]) {
-			return true
-		}
-	}
-	return false
-}
-
-func collectionAggregationConfigPresent(value any) bool {
-	if items := notionrecordmap.AsSlice(value); len(items) > 0 {
-		return true
-	}
-	return len(notionrecordmap.AsMap(value)) > 0
-}
-
-func collectionQueryHasAggregationResults(query map[string]any) bool {
-	groupResults := notionrecordmap.AsMap(query["collection_group_results"])
-	return len(notionrecordmap.AsSlice(groupResults["aggregationResults"])) > 0
-}
-
-func collectionViewHasGrouping(collectionView map[string]any) bool {
-	for _, source := range []map[string]any{
-		notionrecordmap.AsMap(collectionView["format"]),
-		notionrecordmap.AsMap(collectionView["query"]),
-		notionrecordmap.AsMap(collectionView["query2"]),
-	} {
-		for key, value := range source {
-			if strings.Contains(strings.ToLower(key), "group") && notionrecordmap.LooseStringValue(value) != "" {
-				return true
-			}
-		}
-	}
-	return false
-}
-
-func collectionQueryHasGroupedResults(query map[string]any) bool {
-	for key := range query {
-		if strings.HasPrefix(key, "results:") {
 			return true
 		}
 	}
