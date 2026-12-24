@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"sync"
 	"testing"
 
@@ -186,5 +187,60 @@ func TestCollectionQueryNeedsRepairForMissingRows(t *testing.T) {
 		if got := collectionQueryNeedsRepair(tc.query, tc.view, recordMap); got != tc.want {
 			t.Errorf("%s: needs repair = %v, want %v", tc.name, got, tc.want)
 		}
+	}
+}
+
+// Notion does not add a new option to the saved groups of a view, but it does
+// report it as a group. Its rows must arrive like all others, while the rows of
+// a group that the author hid must not.
+func TestFetchSnapshotLoadsGroupsTheViewDoesNotList(t *testing.T) {
+	const (
+		activeRow   = "dddddddd-dddd-dddd-dddd-dddddddddd01"
+		doneRow     = "dddddddd-dddd-dddd-dddd-dddddddddd02"
+		archivedRow = "dddddddd-dddd-dddd-dddd-dddddddddd03"
+	)
+	groupBy := map[string]any{"property": "status", "type": "status"}
+	hide := func(group map[string]any) map[string]any {
+		group["hidden"] = true
+		return group
+	}
+	listed := []any{statusGroup("Active"), hide(statusGroup("Archived"))}
+	tests := []struct {
+		name         string
+		view         map[string]any
+		wantArchived bool
+	}{
+		{"board", databaseView("board", map[string]any{"board_columns_by": groupBy, "board_columns": listed}), false},
+		{"table", databaseView("table", map[string]any{"collection_group_by": groupBy, "collection_groups": listed}), false},
+		{"hidden before the property became a status", databaseView("board", map[string]any{"board_columns_by": groupBy, "board_columns": []any{
+			hide(map[string]any{"property": "status", "value": map[string]any{"type": "select", "value": "Archived"}}),
+		}}), false},
+		{"no saved groups", databaseView("board", map[string]any{"board_columns_by": "status"}), true},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			database := &fakeDatabase{
+				view:    tc.view,
+				options: []string{"Active", "Done", "Archived"},
+				rows:    map[string]string{activeRow: "Active", doneRow: "Done", archivedRow: "Archived"},
+			}
+			recordMap := database.fetch(t).Page.RecordMap
+			for id, want := range map[string]bool{activeRow: true, doneRow: true, archivedRow: tc.wantArchived} {
+				if got := recordMap.Block[id] != nil; got != want {
+					t.Errorf("row %s loaded = %v, want %v", id, got, want)
+				}
+			}
+			query := recordMap.CollectionQuery.(map[string]any)[databaseID].(map[string]any)[databaseViewID].(map[string]any)
+			if want := []any{doneRow}; !reflect.DeepEqual(notionrecordmap.AsMap(query["results:status:Done"])["blockIds"], want) {
+				t.Errorf("rows of the unlisted group = %#v, want %v", query["results:status:Done"], want)
+			}
+			if len(database.queries) != 2 {
+				t.Fatalf("queries = %d, want one more for the unlisted groups", len(database.queries))
+			}
+			filter := notionrecordmap.AsMap(notionrecordmap.AsMap(database.queries[1]["results:status:Done"])["filter"])
+			if got := notionrecordmap.AsMap(notionrecordmap.AsSlice(filter["filters"])[0])["property"]; got != "status" {
+				t.Errorf("unlisted group filters property %v, want the group-by property", got)
+			}
+		})
 	}
 }

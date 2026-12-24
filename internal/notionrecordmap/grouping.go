@@ -13,6 +13,7 @@ type CollectionGrouping struct {
 type CollectionGroup struct {
 	Property any            // ID of the property the rows are grouped by
 	Value    map[string]any // group value as Notion stores it, such as {"type": "select", "value": "Ready"}
+	Label    string         // option or group name, person ID, or start date; "uncategorized" without a value
 	Key      string         // "<type>:<label>", which follows "results:" in the query result
 	Filter   map[string]any // selects the rows of the group; nil when no filter is known for its type
 	Hidden   bool           // the author hid the group in this view
@@ -62,6 +63,7 @@ func ParseCollectionGroup(entry any) CollectionGroup {
 	return CollectionGroup{
 		Property: record["property"],
 		Value:    value,
+		Label:    label,
 		Key:      valueType + ":" + label,
 		Filter:   filter,
 		Hidden:   hidden || (explicit && !visible),

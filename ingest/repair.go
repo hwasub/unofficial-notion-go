@@ -3,6 +3,7 @@ package ingest
 import (
 	"context"
 	"fmt"
+	"maps"
 	"net/http"
 	"sort"
 	"strings"
@@ -136,8 +137,11 @@ func repairCollectionQueries(ctx context.Context, client PageClient, recordMap m
 					existingViewQuery = existing[viewID]
 				}
 				if !collectionQueryNeedsRepair(existingViewQuery, collectionView, recordMap) {
-					processed[pairKey] = struct{}{}
-					continue
+					collectionView = withUnlistedGroups(collectionView, notionrecordmap.AsMap(existingViewQuery))
+					if collectionView == nil {
+						processed[pairKey] = struct{}{}
+						continue
+					}
 				}
 				if calls >= maxCollectionRepairCalls {
 					log("notion_collection_repair_budget_exhausted", map[string]any{
@@ -259,6 +263,52 @@ func collectionQueryNeedsRepair(query any, collectionView map[string]any, record
 		}
 	}
 	return false
+}
+
+// withUnlistedGroups returns a copy of view that also lists the groups Notion
+// reported for it but the view does not name, such as an option added after the
+// view was last edited. Rows are requested group by group, so the rows of these
+// groups are still missing. It returns nil when there are no such groups.
+func withUnlistedGroups(view map[string]any, results map[string]any) map[string]any {
+	grouping := notionrecordmap.ViewGrouping(view)
+	if grouping == nil {
+		return nil
+	}
+	groups := []any{}
+	listed, hidden := map[string]bool{}, map[string]bool{}
+	for _, group := range grouping.Groups {
+		groups = append(groups, map[string]any{"property": group.Property, "value": group.Value, "hidden": group.Hidden})
+		listed[group.Key] = true
+		if group.Hidden {
+			// By label, so that a group stays hidden when its property was
+			// converted to another type.
+			hidden[group.Label] = true
+		}
+	}
+	property := grouping.By
+	if settings := notionrecordmap.AsMap(grouping.By); settings != nil {
+		property = settings["property"]
+	}
+	for _, entry := range notionrecordmap.AsSlice(notionrecordmap.AsMap(results[grouping.ResultKey])["results"]) {
+		group := notionrecordmap.ParseCollectionGroup(entry)
+		if listed[group.Key] || group.Hidden || hidden[group.Label] || group.Filter == nil || len(groups) >= collectionReducerLimit {
+			continue
+		}
+		groups = append(groups, map[string]any{"property": property, "value": group.Value})
+		listed[group.Key] = true
+	}
+	if len(groups) == len(grouping.Groups) {
+		return nil
+	}
+	format := maps.Clone(notionrecordmap.AsMap(view["format"]))
+	if grouping.ResultKey == "board_columns" {
+		format["board_columns"] = groups
+	} else {
+		format["collection_groups"] = groups
+	}
+	view = maps.Clone(view)
+	view["format"] = format
+	return view
 }
 
 func recordMapHasBlock(recordMap map[string]any, id string) bool {
