@@ -2,6 +2,7 @@ package notion
 
 import (
 	"html"
+	"maps"
 	"math"
 	"sort"
 	"strconv"
@@ -10,8 +11,43 @@ import (
 	"github.com/hwasub/unofficial-notion-go/internal/notionrecordmap"
 )
 
+func isDatabaseBlock(blockType string) bool {
+	return blockType == "collection_view" || blockType == "collection_view_page"
+}
+
+func hidesCollectionName(format map[string]any) bool {
+	return boolValue(format["hide_inline_collection_name"]) || boolValue(format["hide_linked_collection_name"])
+}
+
+// blockCollectionID returns the ID of the collection a database block shows.
+// Linked databases may carry it only in their views; the rows of all views of
+// the block are then stored under the first ID found, in view order.
+func blockCollectionID(rm recordMap, blk block) string {
+	if id := firstNonBlank(blk.CollectionID, pointerID(blk.Format["collection_pointer"])); id != "" {
+		return id
+	}
+	for _, viewID := range blk.ViewIDs {
+		if id := pointerID(rm.CollectionView[NormalizeID(viewID)].Format["collection_pointer"]); id != "" {
+			return id
+		}
+	}
+	return ""
+}
+
+// renderDatabasePage renders the views of a root block that is itself a
+// database. The page title already shows the database name.
+func renderDatabasePage(out *strings.Builder, rm recordMap, root block, input RenderInput) {
+	format := maps.Clone(root.Format)
+	if format == nil {
+		format = map[string]any{}
+	}
+	format["hide_inline_collection_name"] = true
+	root.Format = format
+	renderCollectionView(out, rm, root, "", input)
+}
+
 func renderCollectionView(out *strings.Builder, rm recordMap, blk block, text string, input RenderInput) {
-	collectionID := firstNonBlank(blk.CollectionID, pointerID(blk.Format["collection_pointer"]))
+	collectionID := blockCollectionID(rm, blk)
 	if collectionID == "" {
 		renderCollectionPlaceholder(out, text, input)
 		return
@@ -20,14 +56,14 @@ func renderCollectionView(out *strings.Builder, rm recordMap, blk block, text st
 		return
 	}
 	coll := rm.Collection[collectionID]
+	title := ""
+	if !hidesCollectionName(blk.Format) {
+		title = firstNonBlank(richText(coll.Name), text, escapeText(input.t("notion.database_view", "Database view")))
+	}
 	views := collectionRenderableViews(rm, collectionID, blk.ViewIDs)
 	if len(views) == 0 {
-		renderCollectionPlaceholder(out, firstText(richText(coll.Name), text), input)
+		renderCollectionPlaceholder(out, title, input)
 		return
-	}
-	title := firstText(richText(coll.Name), firstText(text, input.t("notion.database_view", "Database view")))
-	if boolValue(blk.Format["hide_inline_collection_name"]) || boolValue(blk.Format["hide_linked_collection_name"]) {
-		title = ""
 	}
 	sourceClass := collectionViewSourceClass(blk.Type)
 	if len(views) == 1 {
@@ -109,7 +145,7 @@ func renderCollectionViewSection(out *strings.Builder, rm recordMap, coll collec
 	if showViewName {
 		viewName = richText(view.View.Name)
 	}
-	if boolValue(view.View.Format["hide_linked_collection_name"]) || boolValue(view.View.Format["hide_inline_collection_name"]) {
+	if hidesCollectionName(view.View.Format) {
 		title = ""
 	}
 	renderCollectionHead(out, title, viewName)
@@ -174,7 +210,7 @@ func renderCollectionViewTabs(out *strings.Builder, rm recordMap, blk block, col
 	out.WriteString(`</div>`)
 	sharedTitle := true
 	for _, view := range views {
-		if boolValue(view.View.Format["hide_linked_collection_name"]) || boolValue(view.View.Format["hide_inline_collection_name"]) {
+		if hidesCollectionName(view.View.Format) {
 			sharedTitle = false
 		}
 	}
@@ -191,7 +227,7 @@ func renderCollectionViewTabs(out *strings.Builder, rm recordMap, blk block, col
 		out.WriteString(`" aria-labelledby="`)
 		out.WriteString(html.EscapeString(buttonID))
 		out.WriteString(`" data-notion-tab-panel>`)
-		if !sharedTitle && !boolValue(view.View.Format["hide_linked_collection_name"]) && !boolValue(view.View.Format["hide_inline_collection_name"]) {
+		if !sharedTitle && !hidesCollectionName(view.View.Format) {
 			renderCollectionHead(out, title, "")
 		}
 		renderCollectionViewBody(out, rm, coll, view.View, view.Query, view.RowIDs, input)

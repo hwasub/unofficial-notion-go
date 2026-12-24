@@ -405,7 +405,7 @@ func notionMentionResolver(rm recordMap, input RenderInput) mentionResolver {
 			if !ok {
 				return ""
 			}
-			label := firstNonBlank(plainText(rm.Block[pageID].Properties["title"]), mentionRawTextLabel(rawText), "Page")
+			label := firstNonBlank(plainText(pageTitleValue(rm, rm.Block[pageID])), mentionRawTextLabel(rawText), "Page")
 			if href := notionPageHrefForInput(input, pageID); href != "" {
 				return `<a class="notion-mention notion-mention--page"` + attr("href", href) + `>` + escapeText(label) + `</a>`
 			}

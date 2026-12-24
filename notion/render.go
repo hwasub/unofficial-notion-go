@@ -523,6 +523,9 @@ func RenderPage(input RenderInput) (string, error) {
 	renderPageIconHero(&b, rm, root, input)
 	renderPageTitle(&b, rm, root, input)
 	renderWarnings(&b, input.Warnings, input)
+	if isDatabaseBlock(root.Type) {
+		renderDatabasePage(&b, rm, root, input)
+	}
 	renderBlockList(&b, rm, root.Content, input, 0)
 	b.WriteString(`</div>`)
 	if rm.state.overflow || (maxOutput > 0 && b.Len() > maxOutput) {

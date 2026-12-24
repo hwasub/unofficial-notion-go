@@ -115,10 +115,10 @@ func linkedPageTitle(rm recordMap, pageID string, input RenderInput, title, unti
 		return title
 	}
 	page, ok := rm.Block[pageID]
-	if !ok || page.Type != "page" {
+	if !ok || (page.Type != "page" && !isDatabaseBlock(page.Type)) {
 		return untitled
 	}
-	return firstNonBlank(richTextWithResolver(page.Properties["title"], linkedTitleMentionResolver(rm, input)), untitled)
+	return firstNonBlank(richTextWithResolver(pageTitleValue(rm, page), linkedTitleMentionResolver(rm, input)), untitled)
 }
 
 func linkedPageID(blk block) (string, bool) {
