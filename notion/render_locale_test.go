@@ -17,6 +17,9 @@ var koreanTexts = map[string]string{
 	"notion.database_views":       "데이터베이스 보기",
 	"notion.date_layout":          "2006년 1월 2일",
 	"notion.datetime_layout":      "2006년 1월 2일 15:04",
+	"notion.no":                   "아니요",
+	"notion.no_status":            "상태 없음",
+	"notion.no_value":             "값 없음",
 	"notion.person":               "사용자",
 	"notion.short_date_layout":    "1월 2일",
 	"notion.tab":                  "탭",
@@ -27,6 +30,7 @@ var koreanTexts = map[string]string{
 	"notion.view_list":            "리스트",
 	"notion.view_table":           "표",
 	"notion.view_timeline":        "타임라인",
+	"notion.yes":                  "예",
 }
 
 func korean(key, fallback string) string {
@@ -136,6 +140,52 @@ func TestRenderPageLocalizesDatesAndLabels(t *testing.T) {
 	}
 }
 
+func TestRenderPageLocalizesGroupHeadings(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		view groupedView
+		want string
+	}{
+		{
+			name: "dates and rows without one",
+			view: groupedView{
+				viewType: "list", schemaType: "date",
+				listed: []any{groupOf("date", dateGroup("month", "2026-06-01", "2026-06-30")), groupOf("date", dateGroup("day", "2026-07-03", "2026-07-04")), groupOf("date", nil)},
+				rows:   map[string][]string{"results:date:2026-06-01": {"계획"}, "results:date:2026-07-03": {"초안"}, "results:date:uncategorized": {"생각"}},
+			},
+			want: "2026년 6월 1일 → 2026년 6월 30일 | 1 | 계획 | 2026년 7월 3일 | 1 | 초안 | 값 없음 | 1 | 생각",
+		},
+		{
+			name: "checkboxes",
+			view: groupedView{
+				viewType: "list", schemaType: "checkbox",
+				listed: []any{groupOf("checkbox", true), groupOf("checkbox", false)},
+				rows:   map[string][]string{"results:checkbox:true": {"계획"}, "results:checkbox:false": {"초안"}},
+			},
+			want: "예 | 1 | 계획 | 아니요 | 1 | 초안",
+		},
+		{
+			name: "status board",
+			view: groupedView{
+				viewType: "board", schemaType: "status",
+				reported: []any{groupOf("status", nil)},
+				rows:     map[string][]string{"results:status:uncategorized": {"생각"}},
+			},
+			want: "상태 없음 | 생각",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			page, err := RenderPage(RenderInput{RecordMap: marshalRecordMapObject(t, tc.view.recordMap()), PageID: databasePageID, T: korean})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := visibleText(page); got != tc.want {
+				t.Fatalf("visible text = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
 // A layout that is not one for time.Format would print the same date for every
 // row, so it must not replace the English one.
 func TestRenderPageIgnoresUnusableDateLayouts(t *testing.T) {
@@ -162,16 +212,32 @@ func TestRenderPageIgnoresUnusableDateLayouts(t *testing.T) {
 }
 
 func TestRenderPageEscapesLocalizedLabels(t *testing.T) {
-	labels := map[string]bool{}
-	page, err := RenderPage(RenderInput{RecordMap: marshalRecordMapObject(t, localizedRecordMap()), PageID: databasePageID, T: func(key, fallback string) string {
-		labels[key] = true
-		return `<b>&"` + key
-	}})
-	if err != nil {
-		t.Fatal(err)
+	personView := groupedView{
+		viewType: "list", schemaType: "person",
+		listed: []any{groupOf("person", personGroup(unknownPersonID)), groupOf("person", nil)},
+		rows:   map[string][]string{"results:person:" + unknownPersonID: {"Plan"}, "results:person:uncategorized": {"Idea"}},
 	}
-	assertNotContains(t, page, "<b>")
-	assertNotContains(t, page, `&"`)
+	statusView := groupedView{
+		viewType: "board", schemaType: "status",
+		reported: []any{groupOf("status", nil)},
+		rows:     map[string][]string{"results:status:uncategorized": {"Idea"}},
+	}
+	checkboxView := groupedView{
+		viewType: "list", schemaType: "checkbox",
+		rows: map[string][]string{"results:checkbox:true": {"Plan"}, "results:checkbox:false": {"Idea"}},
+	}
+	labels := map[string]bool{}
+	for _, recordMap := range []map[string]any{localizedRecordMap(), personView.recordMap(), statusView.recordMap(), checkboxView.recordMap()} {
+		page, err := RenderPage(RenderInput{RecordMap: marshalRecordMapObject(t, recordMap), PageID: databasePageID, T: func(key, fallback string) string {
+			labels[key] = true
+			return `<b>&"` + key
+		}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		assertNotContains(t, page, "<b>")
+		assertNotContains(t, page, `&"`)
+	}
 	for key := range koreanTexts {
 		if !labels[key] {
 			t.Errorf("no page asked for %s", key)

@@ -5,10 +5,14 @@ import (
 	"errors"
 	"fmt"
 	"html"
+	"maps"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/hwasub/unofficial-notion-go/internal/notionrecordmap"
 )
 
 // Default RenderPage input/output limits. A RenderInput field of 0 selects the
@@ -83,8 +87,8 @@ type RenderInput struct {
 //	               notion.untitled
 //	Databases:     notion.checked, notion.database_view,
 //	               notion.database_views, notion.no, notion.no_date,
-//	               notion.other, notion.result, notion.unchecked,
-//	               notion.yes
+//	               notion.no_status, notion.no_value, notion.other,
+//	               notion.result, notion.unchecked, notion.yes
 //	View names:    notion.view, notion.view_board, notion.view_calendar,
 //	               notion.view_gallery, notion.view_list, notion.view_table,
 //	               notion.view_timeline
@@ -390,6 +394,7 @@ type collectionViewProperty struct {
 type collectionQuery struct {
 	CollectionGroupResults collectionResults      `json:"collection_group_results"`
 	BoardColumns           collectionBoardColumns `json:"board_columns"`
+	Groups                 collectionBoardColumns // groups of a table, list, or gallery, such as table_groups
 	Results                map[string]collectionResults
 }
 
@@ -470,13 +475,21 @@ func (q *collectionQuery) UnmarshalJSON(data []byte) error {
 			return err
 		}
 	}
-	for key, value := range raw {
+	for _, key := range slices.Sorted(maps.Keys(raw)) {
 		if !strings.HasPrefix(key, "results:") {
+			if strings.HasSuffix(key, "_groups") {
+				// Rows render without this list, so an unexpected shape is no error.
+				_ = json.Unmarshal(raw[key], &q.Groups)
+			}
 			continue
 		}
 		var results collectionResults
-		if err := json.Unmarshal(value, &results); err != nil {
+		if err := json.Unmarshal(raw[key], &results); err != nil {
 			return err
+		}
+		key = currentGroupResultKey(key)
+		if merged, ok := q.Results[key]; ok {
+			results.BlockIDs = notionrecordmap.DedupeStrings(append(merged.BlockIDs, results.BlockIDs...))
 		}
 		q.Results[key] = results
 	}

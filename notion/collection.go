@@ -272,10 +272,11 @@ func renderCollectionViewBody(out *strings.Builder, rm recordMap, coll collectio
 	groupsForView := func() []collectionGroup {
 		property := collectionGroupProperty(view)
 		specs := collectionGroupSpecs(view.Format["collection_groups"], property)
+		specs = append(specs, unlistedGroupSpecs(query.Groups.Results, specs)...)
 		if groups := collectionGroups(query, rowIDs, specs, input); len(groups) > 0 {
 			return groups
 		}
-		return collectionGroupsFromView(rm, coll, view, rowIDs)
+		return collectionGroupsFromView(rm, coll, property, specs, rowIDs)
 	}
 	if view.Type == "table" {
 		properties := visibleCollectionPropertySpecs(view, coll)
@@ -295,7 +296,7 @@ func renderCollectionViewBody(out *strings.Builder, rm recordMap, coll collectio
 			renderCollectionList(out, rm, coll, rowIDs, properties, input)
 		}
 	case "board":
-		renderCollectionBoard(out, rm, coll, query, rowIDs, properties, input)
+		renderCollectionBoard(out, rm, coll, view, query, rowIDs, properties, input)
 	case "calendar":
 		renderCollectionCalendar(out, rm, coll, view, rowIDs, properties, input)
 	case "timeline":
@@ -422,7 +423,7 @@ func renderCollectionPropertyHead(out *strings.Builder, coll collection, propert
 }
 
 func renderCollectionGroupedTable(out *strings.Builder, rm recordMap, coll collection, view collectionView, groups []collectionGroup, properties []collectionViewProperty, input RenderInput) {
-	renderCollectionGroups(out, groups, func(rowIDs []string) {
+	renderCollectionGroups(out, rm, groups, input, func(rowIDs []string) {
 		renderCollectionTable(out, rm, coll, view, rowIDs, properties, input)
 	})
 }
@@ -440,7 +441,7 @@ func renderCollectionCards(out *strings.Builder, rm recordMap, coll collection, 
 }
 
 func renderCollectionGroupedCards(out *strings.Builder, rm recordMap, coll collection, groups []collectionGroup, properties []string, viewType string, input RenderInput, covers ...map[string]any) {
-	renderCollectionGroups(out, groups, func(rowIDs []string) {
+	renderCollectionGroups(out, rm, groups, input, func(rowIDs []string) {
 		renderCollectionCards(out, rm, coll, rowIDs, properties, viewType, input, covers...)
 	})
 }
@@ -476,26 +477,33 @@ func renderCollectionCard(out *strings.Builder, rm recordMap, row block, coll co
 	out.WriteString(`</article>`)
 }
 
-func renderCollectionBoard(out *strings.Builder, rm recordMap, coll collection, query collectionQuery, fallbackRowIDs []string, properties []string, input RenderInput) {
-	if len(query.BoardColumns.Results) == 0 {
+func renderCollectionBoard(out *strings.Builder, rm recordMap, coll collection, view collectionView, query collectionQuery, fallbackRowIDs []string, properties []string, input RenderInput) {
+	if len(query.BoardColumns.Results) == 0 || len(query.Results) == 0 {
 		renderCollectionCards(out, rm, coll, fallbackRowIDs, properties, "board", input)
 		return
 	}
+	columns, hidden := boardColumnGroups(view, query.BoardColumns.Results)
 	out.WriteString(`<div class="notion-collection-board">`)
 	renderedRows := map[string]struct{}{}
-	for _, column := range query.BoardColumns.Results {
-		label, key := boardColumnLabelAndKey(column)
-		ids := query.Results[key].BlockIDs
-		if collectionBoardColumnHidden(column) {
-			for _, id := range ids {
-				renderedRows[NormalizeID(id)] = struct{}{}
-			}
+	for key, isHidden := range hidden {
+		if !isHidden {
+			continue
+		}
+		for _, id := range query.Results[key].BlockIDs {
+			renderedRows[NormalizeID(id)] = struct{}{}
+		}
+	}
+	for _, column := range columns {
+		results, queried := query.Results[column.Key]
+		if hidden[column.Key] || !queried {
+			// The cards of a column that was not queried are unknown; an empty
+			// lane would claim that there are none.
 			continue
 		}
 		out.WriteString(`<section class="notion-collection-board__lane"><h3>`)
-		out.WriteString(html.EscapeString(label))
+		out.WriteString(html.EscapeString(boardColumnHeading(rm, column, input)))
 		out.WriteString(`</h3><div class="notion-collection-board__cards">`)
-		for _, id := range ids {
+		for _, id := range results.BlockIDs {
 			row, ok := rm.Block[NormalizeID(id)]
 			if !ok {
 				continue
@@ -732,7 +740,7 @@ func renderCollectionList(out *strings.Builder, rm recordMap, coll collection, r
 }
 
 func renderCollectionGroupedList(out *strings.Builder, rm recordMap, coll collection, groups []collectionGroup, properties []string, input RenderInput) {
-	renderCollectionGroups(out, groups, func(rowIDs []string) {
+	renderCollectionGroups(out, rm, groups, input, func(rowIDs []string) {
 		renderCollectionList(out, rm, coll, rowIDs, properties, input)
 	})
 }
