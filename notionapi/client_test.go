@@ -333,6 +333,159 @@ func TestGetCollectionDataBuildsGroupedBoardReducers(t *testing.T) {
 	}
 }
 
+// queryLoader returns the loader that GetCollectionData sends for view.
+func queryLoader(t *testing.T, view map[string]any) map[string]any {
+	t.Helper()
+	var requestBody map[string]any
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if err := json.NewDecoder(r.Body).Decode(&requestBody); err != nil {
+			t.Error(err)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"result":{"reducerResults":{}}}`))
+	}))
+	defer server.Close()
+	if _, err := New(WithAPIBaseURL(server.URL)).GetCollectionData(context.Background(), "collection-id", "view-id", view, CollectionOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	return notionrecordmap.AsMap(requestBody["loader"])
+}
+
+func groupedBoard(columns ...any) map[string]any {
+	return map[string]any{"type": "board", "format": map[string]any{
+		"board_columns_by": map[string]any{"property": "prop"},
+		"board_columns":    columns,
+	}}
+}
+
+func groupEntry(valueType string, value any) map[string]any {
+	groupValue := map[string]any{"type": valueType}
+	if value != nil {
+		groupValue["value"] = value
+	}
+	return map[string]any{"property": "prop", "value": groupValue}
+}
+
+// The filters are the ones Notion answered with the right rows on public
+// databases; a filter it rejects would fail the query of the whole view.
+func TestGetCollectionDataFiltersRowsByGroup(t *testing.T) {
+	month := map[string]any{"type": "month", "range": map[string]any{"type": "daterange", "start_date": "2026-12-01", "end_date": "2026-12-31"}}
+	user := map[string]any{"id": "user-id", "table": "notion_user"}
+	exact := func(value any) map[string]any { return map[string]any{"type": "exact", "value": value} }
+	tests := []struct {
+		name   string
+		group  map[string]any
+		key    string
+		filter map[string]any
+	}{
+		{"status option", groupEntry("status", map[string]any{"type": "by_option", "option": "In review"}), "status:In review",
+			map[string]any{"operator": "status_is", "value": map[string]any{"type": "is_option", "value": "In review"}}},
+		{"status group", groupEntry("status", map[string]any{"type": "by_group", "group": "To-do"}), "status:To-do",
+			map[string]any{"operator": "status_is", "value": map[string]any{"type": "is_group", "value": "To-do"}}},
+		{"status as plain text", groupEntry("status", "Done"), "status:Done",
+			map[string]any{"operator": "status_is", "value": map[string]any{"type": "is_option", "value": "Done"}}},
+		{"no status", groupEntry("status", nil), "status:uncategorized", map[string]any{"operator": "is_empty"}},
+		{"person", groupEntry("person", user), "person:user-id", map[string]any{"operator": "person_contains", "value": exact(user)}},
+		{"nobody", groupEntry("person", nil), "person:uncategorized", map[string]any{"operator": "is_empty"}},
+		{"month", groupEntry("date", month), "date:2026-12-01",
+			map[string]any{"operator": "date_is_within", "value": exact(month["range"])}},
+		{"select", groupEntry("select", "Ready"), "select:Ready", map[string]any{"operator": "enum_is", "value": exact("Ready")}},
+		{"multi-select", groupEntry("multi_select", "Red"), "multi_select:Red", map[string]any{"operator": "enum_contains", "value": exact("Red")}},
+		{"unchecked box", groupEntry("checkbox", false), "checkbox:false", map[string]any{"operator": "checkbox_is", "value": exact(false)}},
+		{"text prefix", groupEntry("text", map[string]any{"type": "alphabet_prefix", "value": "A"}), "text:A",
+			map[string]any{"operator": "string_starts_with", "value": exact("A")}},
+		{"url", groupEntry("url", "https://example.com"), "url:https://example.com",
+			map[string]any{"operator": "string_starts_with", "value": exact("https://example.com")}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			reducers := notionrecordmap.AsMap(queryLoader(t, groupedBoard(tc.group))["reducers"])
+			filter := map[string]any{"operator": "and", "filters": []any{map[string]any{"property": "prop", "filter": tc.filter}}}
+			want := map[string]any{"type": "results", "limit": 999.0, "filter": filter}
+			if got := reducers["results:"+tc.key]; !reflect.DeepEqual(got, want) {
+				t.Errorf("rows reducer = %#v, want %#v in %#v", got, want, reducers)
+			}
+			want = map[string]any{"type": "aggregation", "aggregation": map[string]any{"aggregator": "count"}, "filter": filter}
+			if got := reducers["board:"+tc.key]; !reflect.DeepEqual(got, want) {
+				t.Errorf("count reducer = %#v, want %#v", got, want)
+			}
+			if reducers["board_columns"] == nil || len(reducers) != 3 {
+				t.Errorf("reducers = %#v, want the columns, one count and one row list", reducers)
+			}
+		})
+	}
+}
+
+func TestGetCollectionDataRequestsRowsOfUnknownGroupsAsOneList(t *testing.T) {
+	month := map[string]any{"type": "month", "range": map[string]any{"type": "daterange", "start_date": "2026-12-01", "end_date": "2026-12-31"}}
+	for name, group := range map[string]map[string]any{
+		"number":                 groupEntry("number", 5),
+		"formula":                groupEntry("formula", map[string]any{"type": "text", "value": "High"}),
+		"created time":           groupEntry("created_time", month),
+		"date without its range": groupEntry("date", map[string]any{"type": "relative"}),
+		"select without a name":  groupEntry("select", map[string]any{"type": "exact"}),
+	} {
+		t.Run(name, func(t *testing.T) {
+			reducers := notionrecordmap.AsMap(queryLoader(t, groupedBoard(group))["reducers"])
+			if reducers["collection_group_results"] == nil || len(reducers) != 1 {
+				t.Fatalf("reducers = %#v, want one plain row list", reducers)
+			}
+		})
+	}
+
+	// Without listed groups there is nothing to filter by yet, but Notion still
+	// names the groups in its answer.
+	reducers := notionrecordmap.AsMap(queryLoader(t, groupedBoard())["reducers"])
+	if reducers["collection_group_results"] == nil || reducers["board_columns"] == nil || len(reducers) != 2 {
+		t.Fatalf("reducers without listed groups = %#v, want the columns and one plain row list", reducers)
+	}
+}
+
+func TestGetCollectionDataLeavesOutRowsOfHiddenGroups(t *testing.T) {
+	hidden := groupEntry("status", map[string]any{"type": "by_option", "option": "Archived"})
+	hidden["hidden"] = true
+	invisible := groupEntry("status", nil)
+	invisible["visible"] = false
+	reducers := notionrecordmap.AsMap(queryLoader(t, groupedBoard(
+		groupEntry("status", map[string]any{"type": "by_option", "option": "Active"}), hidden, invisible,
+	))["reducers"])
+	if reducers["results:status:Active"] == nil || reducers["board:status:Active"] == nil || len(reducers) != 3 {
+		t.Fatalf("reducers = %#v, want only the visible group's rows", reducers)
+	}
+	var flags []any
+	for _, preference := range notionrecordmap.AsSlice(notionrecordmap.AsMap(reducers["board_columns"])["groupSortPreference"]) {
+		flags = append(flags, notionrecordmap.AsMap(preference)["hidden"])
+	}
+	if want := []any{nil, true, true}; !reflect.DeepEqual(flags, want) {
+		t.Fatalf("hidden flags sent to Notion = %#v, want %#v", flags, want)
+	}
+
+	// One plain list would contain the hidden rows, so it is not an option here.
+	unknown := groupEntry("number", 5)
+	unknown["hidden"] = true
+	reducers = notionrecordmap.AsMap(queryLoader(t, groupedBoard(groupEntry("number", 6), unknown))["reducers"])
+	if reducers["board_columns"] == nil || len(reducers) != 1 {
+		t.Fatalf("reducers for unknown groups with a hidden one = %#v, want no rows", reducers)
+	}
+}
+
+// Notion keeps the columns of a former board layout in the view, so a table
+// must follow its own list of groups.
+func TestGetCollectionDataUsesTheGroupsOfTheCurrentLayout(t *testing.T) {
+	column := groupEntry("select", "Ready")
+	column["hidden"] = true
+	reducers := notionrecordmap.AsMap(queryLoader(t, map[string]any{"type": "table", "format": map[string]any{
+		"collection_group_by": map[string]any{"property": "prop"},
+		"collection_groups":   []any{groupEntry("select", "Ready")},
+		"board_columns":       []any{column},
+	}})["reducers"])
+	for _, key := range []string{"results:select:Ready", "group_aggregation:select:Ready", "table_groups"} {
+		if reducers[key] == nil {
+			t.Errorf("missing reducer %q in %#v", key, reducers)
+		}
+	}
+}
+
 func TestGetCollectionDataForwardsViewSorts(t *testing.T) {
 	sortSpec := []any{map[string]any{"property": "K{tS", "direction": "descending"}}
 	cases := []struct {

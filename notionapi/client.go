@@ -468,9 +468,10 @@ func (c *Client) GetPageRaw(ctx context.Context, pageID string, chunkLimit int, 
 // endpoint and returns the raw decoded response. collectionView is the view's
 // record value; GetCollectionData inspects its type, format, and query2 fields to
 // build the reducer that fetches results, applying any grouping (board columns or
-// group-by) and filters defined by the view. opts tunes the row limit, search
-// query, time zone, cover loading, and workspace ID. It returns an error if the
-// upstream call fails.
+// group-by) and filters defined by the view. Rows of groups that the view hides
+// are not requested, and rows grouped by a type without a known filter arrive as
+// one ungrouped list. opts tunes the row limit, search query, time zone, cover
+// loading, and workspace ID. It returns an error if the upstream call fails.
 func (c *Client) GetCollectionData(ctx context.Context, collectionID string, collectionViewID string, collectionView any, opts CollectionOptions) (map[string]any, error) {
 	c = c.normalized()
 	if opts.Limit <= 0 {
@@ -483,16 +484,8 @@ func (c *Client) GetCollectionData(ctx context.Context, collectionID string, col
 	// requested; LoadContentCover is reserved.
 	opts.LoadContentCover = true
 	view := notionrecordmap.AsMap(collectionView)
-	viewType := notionrecordmap.StringValue(view["type"])
-	isBoardType := viewType == "board"
 	format := notionrecordmap.AsMap(view["format"])
 	query2 := notionrecordmap.AsMap(view["query2"])
-	var groupBy any
-	if isBoardType {
-		groupBy = format["board_columns_by"]
-	} else {
-		groupBy = format["collection_group_by"]
-	}
 
 	filters := []any{}
 	if propertyFilters := notionrecordmap.AsSlice(format["property_filters"]); len(propertyFilters) > 0 {
@@ -511,16 +504,21 @@ func (c *Client) GetCollectionData(ctx context.Context, collectionID string, col
 		}
 	}
 
-	sorts := collectionViewSorts(view, query2)
+	reducers := map[string]any{}
+	grouping := notionrecordmap.ViewGrouping(view)
+	if grouping != nil {
+		reducers = groupedReducers(grouping, notionrecordmap.AsMap(query2["filter"]), opts.Limit)
+	}
+	if grouping == nil || len(grouping.Groups) == 0 {
+		reducers["collection_group_results"] = map[string]any{
+			"type":             "results",
+			"limit":            opts.Limit,
+			"loadContentCover": opts.LoadContentCover,
+		}
+	}
 	loader := map[string]any{
-		"type": "reducer",
-		"reducers": map[string]any{
-			"collection_group_results": map[string]any{
-				"type":             "results",
-				"limit":            opts.Limit,
-				"loadContentCover": opts.LoadContentCover,
-			},
-		},
+		"type":         "reducer",
+		"reducers":     reducers,
 		"filter":       map[string]any{"filters": filters, "operator": "and"},
 		"searchQuery":  opts.SearchQuery,
 		"userTimeZone": opts.UserTimeZone,
@@ -528,106 +526,7 @@ func (c *Client) GetCollectionData(ctx context.Context, collectionID string, col
 	// query2 may overwrite "filter" here; that mirrors the upstream TS
 	// reference implementation and is intentionally left unchanged.
 	mergeMap(loader, query2)
-	loader["sort"] = sorts
-
-	if groupBy != nil {
-		groups := notionrecordmap.AsSlice(format["board_columns"])
-		if len(groups) == 0 {
-			groups = notionrecordmap.AsSlice(format["collection_groups"])
-		}
-		reducers := map[string]any{}
-		for _, groupValue := range groups {
-			group := notionrecordmap.AsMap(groupValue)
-			valueObject := notionrecordmap.AsMap(group["value"])
-			property := group["property"]
-			value := valueObject["value"]
-			valueType := notionrecordmap.StringValue(valueObject["type"])
-			for _, iterator := range []string{boardIterator(isBoardType), "results"} {
-				iteratorProps := map[string]any{}
-				if iterator == "results" {
-					iteratorProps["type"] = iterator
-					iteratorProps["limit"] = opts.Limit
-				} else {
-					iteratorProps["type"] = "aggregation"
-					iteratorProps["aggregation"] = map[string]any{"aggregator": "count"}
-				}
-				isUncategorized := value == nil
-				isDate := notionrecordmap.AsMap(value) != nil && notionrecordmap.AsMap(notionrecordmap.AsMap(value)["range"]) != nil
-				queryLabel := "uncategorized"
-				var queryValue any
-				if !isUncategorized {
-					queryValue = value
-					if isDate {
-						rng := notionrecordmap.AsMap(notionrecordmap.AsMap(value)["range"])
-						queryLabel = notionrecordmap.FirstNonEmpty(notionrecordmap.StringValue(rng["start_date"]), notionrecordmap.StringValue(rng["end_date"]))
-					} else if valueMap := notionrecordmap.AsMap(value); valueMap != nil && valueMap["value"] != nil {
-						queryLabel = notionrecordmap.LooseStringValue(valueMap["value"])
-						queryValue = valueMap["value"]
-					} else {
-						queryLabel = notionrecordmap.LooseStringValue(value)
-					}
-				}
-				operator := "is_empty"
-				if !isUncategorized {
-					operator = collectionOperator(valueType)
-				}
-				filter := map[string]any{
-					"operator": operator,
-				}
-				if !isUncategorized {
-					filter["value"] = map[string]any{"type": "exact", "value": queryValue}
-				}
-				reducers[iterator+":"+valueType+":"+queryLabel] = mergeCopy(iteratorProps, map[string]any{
-					"filter": map[string]any{
-						"operator": "and",
-						"filters": []any{map[string]any{
-							"property": property,
-							"filter":   filter,
-						}},
-					},
-				})
-			}
-		}
-		reducerLabel := viewType + "_groups"
-		if isBoardType {
-			reducerLabel = "board_columns"
-		}
-		groupSortPreference := []any{}
-		for _, groupValue := range groups {
-			group := notionrecordmap.AsMap(groupValue)
-			valueObject := notionrecordmap.AsMap(group["value"])
-			sortValue := map[string]any{}
-			if value, ok := valueObject["type"]; ok {
-				sortValue["type"] = value
-			}
-			if value, ok := valueObject["value"]; ok {
-				sortValue["value"] = value
-			}
-			groupSortPreference = append(groupSortPreference, map[string]any{
-				"property": group["property"],
-				"value":    sortValue,
-			})
-		}
-		reducers[reducerLabel] = map[string]any{
-			"type":                "groups",
-			"version":             "v2",
-			"groupBy":             groupBy,
-			"groupSortPreference": groupSortPreference,
-			"limit":               opts.Limit,
-		}
-		if filter := notionrecordmap.AsMap(query2["filter"]); filter != nil {
-			notionrecordmap.AsMap(reducers[reducerLabel])["filter"] = filter
-		}
-		loader = map[string]any{
-			"type":         "reducer",
-			"reducers":     reducers,
-			"searchQuery":  opts.SearchQuery,
-			"userTimeZone": opts.UserTimeZone,
-			"filter":       map[string]any{"filters": filters, "operator": "and"},
-		}
-		mergeMap(loader, query2)
-		loader["sort"] = sorts
-	}
+	loader["sort"] = collectionViewSorts(view, query2)
 
 	headers := map[string]string{}
 	if opts.SpaceID != "" {
@@ -640,6 +539,62 @@ func (c *Client) GetCollectionData(ctx context.Context, collectionID string, col
 		"source":         map[string]any{"type": "collection", "id": collectionID},
 		"loader":         loader,
 	}, headers, query)
+}
+
+// groupedReducers builds the reducers for a grouped view: one that lists the
+// groups, plus the row count and the rows of every group that the author left
+// visible. Rows of hidden groups are not requested, so the view cannot publish
+// them.
+func groupedReducers(grouping *notionrecordmap.CollectionGrouping, filter map[string]any, limit int) map[string]any {
+	countPrefix := "group_aggregation:"
+	if grouping.ResultKey == "board_columns" {
+		countPrefix = "board:"
+	}
+	reducers := map[string]any{}
+	groupSortPreference := make([]any, 0, len(grouping.Groups))
+	for _, group := range grouping.Groups {
+		value := map[string]any{}
+		for _, key := range []string{"type", "value"} {
+			if field, ok := group.Value[key]; ok {
+				value[key] = field
+			}
+		}
+		preference := map[string]any{"property": group.Property, "value": value}
+		if group.Hidden {
+			// Without this flag Notion reports the group as visible.
+			preference["hidden"] = true
+		}
+		groupSortPreference = append(groupSortPreference, preference)
+		if group.Hidden || group.Filter == nil {
+			continue
+		}
+		groupFilter := map[string]any{
+			"operator": "and",
+			"filters":  []any{map[string]any{"property": group.Property, "filter": group.Filter}},
+		}
+		reducers[countPrefix+group.Key] = map[string]any{
+			"type":        "aggregation",
+			"aggregation": map[string]any{"aggregator": "count"},
+			"filter":      groupFilter,
+		}
+		reducers["results:"+group.Key] = map[string]any{
+			"type":   "results",
+			"limit":  limit,
+			"filter": groupFilter,
+		}
+	}
+	groups := map[string]any{
+		"type":                "groups",
+		"version":             "v2",
+		"groupBy":             grouping.By,
+		"groupSortPreference": groupSortPreference,
+		"limit":               limit,
+	}
+	if filter != nil {
+		groups["filter"] = filter
+	}
+	reducers[grouping.ResultKey] = groups
+	return reducers
 }
 
 // GetBlocks fetches the current values of the given block IDs through the
@@ -1050,13 +1005,6 @@ func mergeMap(target map[string]any, source map[string]any) {
 	}
 }
 
-func mergeCopy(a map[string]any, b map[string]any) map[string]any {
-	out := map[string]any{}
-	mergeMap(out, a)
-	mergeMap(out, b)
-	return out
-}
-
 // recordKeyIndex resolves record IDs to their keys in one record map table,
 // whose keys may use the compact or hyphenated ID form. A direct key hit costs
 // one map lookup; the index of record IDs, needed only for keys stored in
@@ -1164,30 +1112,6 @@ func maxBlocksExceededError(maxBlocks int) *HTTPError {
 		StatusCode: http.StatusRequestEntityTooLarge,
 		Code:       ErrorCodeMaxBlocksExceeded,
 		Message:    fmt.Sprintf("max block limit exceeded (%d)", maxBlocks),
-	}
-}
-
-func boardIterator(isBoardType bool) string {
-	if isBoardType {
-		return "board"
-	}
-	return "group_aggregation"
-}
-
-func collectionOperator(valueType string) string {
-	switch valueType {
-	case "checkbox":
-		return "checkbox_is"
-	case "url", "text":
-		return "string_starts_with"
-	case "select":
-		return "enum_is"
-	case "multi_select":
-		return "enum_contains"
-	case "created_time":
-		return "date_is_within"
-	default:
-		return "is_empty"
 	}
 }
 
