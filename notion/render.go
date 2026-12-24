@@ -904,14 +904,13 @@ func renderToggleBlock(out *strings.Builder, rm recordMap, blk block, input Rend
 }
 
 func renderImageBlock(out *strings.Builder, rm recordMap, blk block, input RenderInput) {
-	source := blockSource(blk)
-	src := resolvedAssetSourceURL(input, rm, blk.ID, source)
+	src := mediaAssetURL(input, rm, blk)
 	if src == "" {
-		src = safeExternalImageURL(source)
+		src = safeExternalImageURL(blockSource(blk))
 	}
 	if src != "" {
 		renderMediaFigureStart(out, blk, "image")
-		alt := firstNonBlank(plainText(blk.Properties["alt_text"]), plainText(blk.Properties["caption"]), fileLabel(source))
+		alt := firstNonBlank(plainText(blk.Properties["alt_text"]), plainText(blk.Properties["caption"]), plainText(blk.Properties["title"]), fileLabel(uploadSource(blk)))
 		if href := imageHyperlinkHref(blk, input); href != "" {
 			renderHyperlinkedImage(out, "notion-media__link", src, alt, href)
 		} else {
@@ -926,57 +925,73 @@ func renderImageBlock(out *strings.Builder, rm recordMap, blk block, input Rende
 	}
 }
 
+// mediaAssetURL returns the resolved URL of a media block's file.
+func mediaAssetURL(input RenderInput, rm recordMap, blk block) string {
+	return firstNonBlank(
+		resolvedAssetSourceURL(input, rm, blk.ID, uploadSource(blk)),
+		resolvedAssetSourceURL(input, rm, blk.ID, blockSource(blk)),
+	)
+}
+
+// mediaUnavailable reports whether a media block without a resolved URL holds a
+// file that only Notion can serve.
+func mediaUnavailable(blk block) bool {
+	return isNotionAssetURL(firstNonBlank(blockSource(blk), uploadSource(blk)))
+}
+
+// mediaLabel gives a player an accessible name, mirroring how images always
+// carry alt text; figcaption alone does not name it.
+func mediaLabel(blk block) string {
+	return firstNonBlank(plainText(blk.Properties["caption"]), fileLabel(uploadSource(blk)), plainText(blk.Properties["title"]))
+}
+
 func renderVideoBlock(out *strings.Builder, rm recordMap, blk block, input RenderInput, text string) {
-	source := blockSource(blk)
-	if src := resolvedAssetSourceURL(input, rm, blk.ID, source); src != "" {
+	fileName := fileLabel(uploadSource(blk))
+	if src := mediaAssetURL(input, rm, blk); src != "" {
 		renderMediaFigureStart(out, blk, "video")
 		out.WriteString(`<video controls preload="metadata"`)
 		out.WriteString(attr("src", src))
-		// Always give the element an accessible name (the caption text, or the
-		// file label) — figcaption alone does not name the video, mirroring
-		// how images always carry alt text. attr escapes the plain-text value.
-		caption := strings.TrimSpace(plainText(blk.Properties["caption"]))
-		out.WriteString(attr("aria-label", firstNonBlank(caption, fileLabel(source))))
+		out.WriteString(attr("aria-label", mediaLabel(blk)))
 		out.WriteString(`></video>`)
-		renderCaptionOrLabel(out, rm, blk, input, firstText(text, fileLabel(source)))
+		renderCaptionOrLabel(out, rm, blk, input, firstText(text, fileName))
 		out.WriteString(`</figure>`)
-	} else if isNotionAssetURL(source) {
-		renderFilePlaceholder(out, firstText(text, fileLabel(source)))
+	} else if mediaUnavailable(blk) {
+		renderFilePlaceholder(out, firstText(text, fileName))
 	} else {
 		renderEmbeddedOrExternalLinkBlock(out, rm, blk, text, input)
 	}
 }
 
 func renderAudioBlock(out *strings.Builder, rm recordMap, blk block, input RenderInput, text string) {
-	source := blockSource(blk)
-	if src := resolvedAssetSourceURL(input, rm, blk.ID, source); src != "" {
+	fileName := fileLabel(uploadSource(blk))
+	if src := mediaAssetURL(input, rm, blk); src != "" {
 		renderMediaFigureStart(out, blk, "audio")
 		out.WriteString(`<audio controls preload="metadata"`)
 		out.WriteString(attr("src", src))
-		caption := strings.TrimSpace(plainText(blk.Properties["caption"]))
-		out.WriteString(attr("aria-label", firstNonBlank(caption, fileLabel(source))))
+		out.WriteString(attr("aria-label", mediaLabel(blk)))
 		out.WriteString(`></audio>`)
-		renderCaptionOrLabel(out, rm, blk, input, firstText(text, fileLabel(source)))
+		renderCaptionOrLabel(out, rm, blk, input, firstText(text, fileName))
 		out.WriteString(`</figure>`)
-	} else if isNotionAssetURL(source) {
-		renderFilePlaceholder(out, firstText(text, fileLabel(source)))
+	} else if mediaUnavailable(blk) {
+		renderFilePlaceholder(out, firstText(text, fileName))
 	} else {
 		renderExternalLinkBlock(out, rm, blk, text, input)
 	}
 }
 
 func renderFileBlock(out *strings.Builder, rm recordMap, blk block, input RenderInput, text string) {
-	source := blockSource(blk)
-	if src := resolvedAssetSourceURL(input, rm, blk.ID, source); src != "" {
+	fileName := fileLabel(uploadSource(blk))
+	linkLabel := firstText(text, firstNonBlank(fileName, input.t("notion.download_file", "Download file")))
+	if src := mediaAssetURL(input, rm, blk); src != "" {
 		if isLocalPDFURL(src) {
-			renderPDFEmbed(out, src, firstText(text, pdfFilename(src)), input)
+			renderPDFEmbed(out, src, firstText(text, firstNonBlank(fileName, pdfFilename(src))), input)
 		} else {
-			renderFileLink(out, src, firstText(text, input.t("notion.download_file", "Download file")))
+			renderFileLink(out, src, linkLabel)
 		}
-	} else if isNotionAssetURL(source) {
-		renderFilePlaceholder(out, firstText(text, fileLabel(source)))
-	} else if src := safeURL(source); src != "" {
-		renderFileLink(out, src, firstText(text, input.t("notion.download_file", "Download file")))
+	} else if mediaUnavailable(blk) {
+		renderFilePlaceholder(out, firstText(text, fileName))
+	} else if src := blockSource(blk); src != "" {
+		renderFileLink(out, src, linkLabel)
 	}
 }
 

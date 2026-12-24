@@ -224,6 +224,8 @@ func formatUnixTimestamp(value float64) string {
 }
 
 func collectionCoverHTML(rm recordMap, row block, input RenderInput, covers ...map[string]any) string {
+	title := strings.ReplaceAll(plainText(row.Properties["title"]), "‣", "")
+	alt := firstNonBlank(strings.TrimSpace(title), input.t("notion.untitled", "Untitled"))
 	if len(covers) > 0 && covers[0] != nil {
 		cover := covers[0]
 		kind := stringValue(cover["type"])
@@ -241,7 +243,7 @@ func collectionCoverHTML(rm recordMap, row block, input RenderInput, covers ...m
 				if current.Type == "image" {
 					src := resolvedAssetSourceURL(input, rm, current.ID, plainText(current.Properties["source"]))
 					if src != "" {
-						return collectionCoverImage(src)
+						return collectionCoverImage(src, alt)
 					}
 				}
 				for _, id := range current.Content {
@@ -257,18 +259,14 @@ func collectionCoverHTML(rm recordMap, row block, input RenderInput, covers ...m
 		case "property":
 			source := plainText(row.Properties[stringValue(cover["property"])])
 			if src := resolvedAssetAliasURL(input, rm, source); src != "" {
-				return collectionCoverImage(src)
+				return collectionCoverImage(src, alt)
 			}
 			return ""
 		}
 	}
 	cover := stringValue(row.Format["page_cover"])
 	if src := resolvedAssetURL(input, rm, row.ID, "cover", cover); src != "" {
-		var b strings.Builder
-		b.WriteString(`<div class="notion-collection-card__cover">`)
-		renderLightboxImage(&b, "notion-collection-card__cover-link", src, "")
-		b.WriteString(`</div>`)
-		return b.String()
+		return collectionCoverImage(src, alt)
 	}
 	if icon := pageIconHTML(rm, row, input); icon != "" && (len(covers) == 0 || covers[0] == nil) {
 		return `<div class="notion-collection-card__cover notion-collection-card__cover--icon">` + icon + `</div>`
@@ -825,6 +823,9 @@ func fileLabel(raw string) string {
 	raw = strings.TrimSpace(raw)
 	if strings.HasPrefix(raw, "attachment:") {
 		label := strings.TrimSpace(strings.TrimPrefix(raw, "attachment:"))
+		if id, name, ok := strings.Cut(label, ":"); ok && IsNormalizedID(NormalizeID(id)) && strings.TrimSpace(name) != "" {
+			label = strings.TrimSpace(name)
+		}
 		if decoded, err := url.PathUnescape(label); err == nil && decoded != "" {
 			return decoded
 		}
@@ -847,10 +848,10 @@ func fileLabel(raw string) string {
 	return label
 }
 
-func collectionCoverImage(src string) string {
+func collectionCoverImage(src string, alt string) string {
 	var out strings.Builder
 	out.WriteString(`<div class="notion-collection-card__cover">`)
-	renderLightboxImage(&out, "notion-collection-card__cover-link", src, "")
+	renderLightboxImage(&out, "notion-collection-card__cover-link", src, alt)
 	out.WriteString(`</div>`)
 	return out.String()
 }

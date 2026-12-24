@@ -849,6 +849,16 @@ func sanitizeClassToken(value string) string {
 	return strings.Trim(b.String(), "-_+")
 }
 
+// uploadSource returns the source of a media block for naming the file and
+// finding the caller's copy. Current uploads are stored as
+// "attachment:<id>:<name>", which blockSource drops because it is not a URL.
+func uploadSource(blk block) string {
+	if source := plainText(blk.Properties["source"]); strings.HasPrefix(source, "attachment:") {
+		return source
+	}
+	return blockSource(blk)
+}
+
 func blockSource(blk block) string {
 	for _, value := range []string{
 		plainText(blk.Properties["source"]),
