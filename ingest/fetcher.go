@@ -48,7 +48,10 @@ type FetchOptions struct {
 // repairs incomplete collection queries, normalizes the record map, and
 // discovers its assets, returning a Snapshot bounded by limits. Asset URL
 // signing is best-effort and reported via Snapshot.Errors rather than failing
-// the call. Validation and upstream failures are returned as an *HTTPError.
+// the call, and so is a database view that cannot be loaded. Validation and
+// upstream failures are returned as an *HTTPError. That includes running into a
+// rate limit or the timeout while databases are loaded, so that callers retry
+// instead of keeping an incomplete page.
 func FetchSnapshot(ctx context.Context, request FetchRequest, limits RequestLimits, opts FetchOptions) (*Snapshot, error) {
 	rootPageID := notionid.ParsePageID(notionrecordmap.FirstNonEmpty(request.PageID, request.URL))
 	if rootPageID == "" {
