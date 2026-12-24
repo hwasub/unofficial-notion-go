@@ -33,7 +33,7 @@ and compliance with Notion's terms.
 
 ### Requirements
 
-- Go 1.27.4 or newer and an up-to-date system CA store.
+- Go 1.27.5 or newer and an up-to-date system CA store.
 - A public Notion page URL. Confirm that the page opens in a private browser
   window without signing in.
 - Network access to `www.notion.so`.
@@ -59,7 +59,7 @@ production deployment.
 Install the current release explicitly:
 
 ```sh
-go get github.com/hwasub/unofficial-notion-go@v0.2.6
+go get github.com/hwasub/unofficial-notion-go@v0.2.7
 ```
 
 The following program fetches one page, renders its text and external content,
