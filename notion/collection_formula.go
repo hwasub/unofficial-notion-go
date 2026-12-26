@@ -202,7 +202,7 @@ const maxFormulaDepth = 64
 // Limits on what formulas may compute. A formula runs for every row, and the
 // record map can hold one of any size.
 const (
-	maxFormulaWork  = 30_000_000 // units of about 0.1 µs, for one RenderPage call
+	maxFormulaWork  = 10_000_000 // units of about 0.1 µs, for one RenderPage call
 	maxFormulaText  = 64 << 10   // bytes of any string a formula handles
 	maxFormulaDates = 1e9        // units dateAdd accepts
 

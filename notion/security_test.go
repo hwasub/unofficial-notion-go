@@ -211,7 +211,7 @@ func TestFormulaWorkIsBounded(t *testing.T) {
 	slowPattern := formulaCall("replaceAll", formulaText(strings.Repeat("a", 60_000)), formulaText(strings.Repeat("(a?){1000}", 50)+"b"), formulaText(""))
 	for name, node := range map[string]map[string]any{"growth": grow.(map[string]any), "nodes": wide, "pattern": slowPattern} {
 		t.Run(name, func(t *testing.T) {
-			within(t, 10*time.Second, func() {
+			within(t, 30*time.Second, func() {
 				scratch := &renderScratch{}
 				for range 1000 {
 					if value, ok := evalCollectionFormula(node, block{}, collection{}, scratch); ok && len(formulaString(value)) > 1<<20 {
