@@ -4,7 +4,7 @@
 //
 // Usage:
 //
-//	go run ./examples/server -addr :8080 -js examples/notion.js
+//	go run ./examples/server -js examples/notion.js
 //
 // Then open http://localhost:8080/ and paste a public Notion page URL. The
 // stylesheet served at /notion.css defaults to the embedded notion.StyleCSS();
@@ -51,7 +51,7 @@ const (
 )
 
 func main() {
-	addr := flag.String("addr", ":8080", "listen address")
+	addr := flag.String("addr", "127.0.0.1:8080", "listen address; the default accepts connections from this computer only")
 	cssPath := flag.String("css", "", "stylesheet served at /notion.css (default: embedded notion.StyleCSS(); \"none\" to skip)")
 	jsPath := flag.String("js", "examples/notion.js", "script served at /notion.js")
 	flag.Parse()
@@ -107,7 +107,7 @@ func (s *server) handleIndex(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	setHTMLHeaders(w)
 	io.WriteString(w, `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">`+
 		`<title>Notion renderer demo</title></head><body>`+
 		`<h1>Notion renderer demo</h1>`+
@@ -162,7 +162,7 @@ func (s *server) handleRender(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	setHTMLHeaders(w)
 	io.WriteString(w, document(snapshot.Page.Title, body, s.cssPath != "none", s.jsPath != ""))
 }
 
@@ -309,6 +309,19 @@ func (s *server) handleCSS(w http.ResponseWriter, r *http.Request) {
 func (s *server) handleJS(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
 	http.ServeFile(w, r, s.jsPath)
+}
+
+// setHTMLHeaders limits what a rendered page can do. Everything runs from this
+// origin; images, media and embeds may also come from other HTTPS sites.
+func setHTMLHeaders(w http.ResponseWriter) {
+	header := w.Header()
+	header.Set("Content-Type", "text/html; charset=utf-8")
+	header.Set("X-Content-Type-Options", "nosniff")
+	header.Set("Referrer-Policy", "strict-origin-when-cross-origin")
+	header.Set("Content-Security-Policy", "default-src 'none'; "+
+		"script-src 'self'; style-src 'self' 'unsafe-inline'; "+
+		"img-src 'self' https:; media-src 'self' https:; frame-src https:; "+
+		"base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
 }
 
 func safeAssetContentType(data []byte) (string, bool) {

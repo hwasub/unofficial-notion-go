@@ -150,7 +150,7 @@ func renderCollectionViewSection(out *strings.Builder, rm recordMap, coll collec
 	}
 	renderCollectionHead(out, title, viewName)
 	renderCollectionViewBody(out, rm, coll, view.View, view.Query, view.RowIDs, input)
-	renderCollectionAggregations(out, view.View, coll, view.Query, input)
+	renderCollectionAggregations(out, rm, view.View, coll, view.Query, input)
 	out.WriteString(`</section>`)
 }
 
@@ -174,12 +174,13 @@ func renderCollectionViewTabs(out *strings.Builder, rm recordMap, blk block, col
 	if base == "" {
 		base = "collection"
 	}
+	base = rm.uniqueElementID("notion-collection-view-" + base)
 	out.WriteString(`<div class="notion-tab-block notion-collection-view-tabs" data-notion-tabs>`)
 	out.WriteString(`<div class="notion-tab-list" role="tablist" aria-label="`)
 	out.WriteString(html.EscapeString(input.t("notion.database_views", "Database views")))
 	out.WriteString(`">`)
 	for i, view := range views {
-		buttonID, panelID := notionCollectionViewTabIDs(base, i)
+		buttonID, panelID := notionTabIDs(base, i)
 		className := "notion-tab-button"
 		selected := "false"
 		tabIndex := "-1"
@@ -218,7 +219,7 @@ func renderCollectionViewTabs(out *strings.Builder, rm recordMap, blk block, col
 		renderCollectionHead(out, title, "")
 	}
 	for i, view := range views {
-		buttonID, panelID := notionCollectionViewTabIDs(base, i)
+		buttonID, panelID := notionTabIDs(base, i)
 		viewType := sanitizeClassToken(firstNonBlank(view.View.Type, "list"))
 		out.WriteString(`<section class="notion-tab-panel notion-collection-view-panel notion-collection-view-panel--`)
 		out.WriteString(html.EscapeString(viewType))
@@ -231,15 +232,10 @@ func renderCollectionViewTabs(out *strings.Builder, rm recordMap, blk block, col
 			renderCollectionHead(out, title, "")
 		}
 		renderCollectionViewBody(out, rm, coll, view.View, view.Query, view.RowIDs, input)
-		renderCollectionAggregations(out, view.View, coll, view.Query, input)
+		renderCollectionAggregations(out, rm, view.View, coll, view.Query, input)
 		out.WriteString(`</section>`)
 	}
 	out.WriteString(`</div>`)
-}
-
-func notionCollectionViewTabIDs(base string, index int) (string, string) {
-	suffix := strconv.Itoa(index)
-	return "notion-collection-view-" + base + "-tab-" + suffix, "notion-collection-view-" + base + "-panel-" + suffix
 }
 
 func collectionViewLabel(view collectionView, index int, input RenderInput) string {
@@ -478,8 +474,9 @@ func renderCollectionCard(out *strings.Builder, rm recordMap, row block, coll co
 }
 
 func renderCollectionBoard(out *strings.Builder, rm recordMap, coll collection, view collectionView, query collectionQuery, fallbackRowIDs []string, properties []string, input RenderInput) {
+	cover := collectionCoverConfig(view)
 	if len(query.BoardColumns.Results) == 0 || len(query.Results) == 0 {
-		renderCollectionCards(out, rm, coll, fallbackRowIDs, properties, "board", input)
+		renderCollectionCards(out, rm, coll, fallbackRowIDs, properties, "board", input, cover)
 		return
 	}
 	columns, hidden := boardColumnGroups(view, query.BoardColumns.Results)
@@ -500,6 +497,9 @@ func renderCollectionBoard(out *strings.Builder, rm recordMap, coll collection, 
 			// lane would claim that there are none.
 			continue
 		}
+		if !rm.withinOutput() {
+			break
+		}
 		out.WriteString(`<section class="notion-collection-board__lane"><h3>`)
 		out.WriteString(html.EscapeString(boardColumnHeading(rm, column, input)))
 		out.WriteString(`</h3><div class="notion-collection-board__cards">`)
@@ -508,7 +508,7 @@ func renderCollectionBoard(out *strings.Builder, rm recordMap, coll collection, 
 			if !ok {
 				continue
 			}
-			renderCollectionCard(out, rm, row, coll, properties, "board", input)
+			renderCollectionCard(out, rm, row, coll, properties, "board", input, cover)
 			renderedRows[NormalizeID(id)] = struct{}{}
 		}
 		out.WriteString(`</div></section>`)
@@ -529,7 +529,7 @@ func renderCollectionBoard(out *strings.Builder, rm recordMap, coll collection, 
 			if !ok {
 				continue
 			}
-			renderCollectionCard(out, rm, row, coll, properties, "board", input)
+			renderCollectionCard(out, rm, row, coll, properties, "board", input, cover)
 		}
 		out.WriteString(`</div></section>`)
 	}
@@ -745,7 +745,7 @@ func renderCollectionGroupedList(out *strings.Builder, rm recordMap, coll collec
 	})
 }
 
-func renderCollectionAggregations(out *strings.Builder, view collectionView, coll collection, query collectionQuery, input RenderInput) {
+func renderCollectionAggregations(out *strings.Builder, rm recordMap, view collectionView, coll collection, query collectionQuery, input RenderInput) {
 	results := query.CollectionGroupResults.AggregationResults
 	if len(results) == 0 {
 		return
@@ -764,6 +764,9 @@ func renderCollectionAggregations(out *strings.Builder, view collectionView, col
 		label := collectionAggregationLabel(config, coll, input)
 		if label == "" {
 			label = input.t("notion.result", "Result")
+		}
+		if rm.spendExpansion(len(label) + len(value)); !rm.withinOutput() {
+			return
 		}
 		b.WriteString(`<span><strong>`)
 		b.WriteString(html.EscapeString(label))
@@ -977,6 +980,10 @@ func collectionRowIDs(query collectionQuery) []string {
 }
 
 func collectionCoverConfig(view collectionView) map[string]any {
-	value, _ := view.Format["gallery_cover"].(map[string]any)
+	key := "gallery_cover"
+	if view.Type == "board" {
+		key = "board_cover"
+	}
+	value, _ := view.Format[key].(map[string]any)
 	return value
 }

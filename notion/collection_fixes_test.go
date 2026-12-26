@@ -258,27 +258,27 @@ func TestRenderCollectionURLTrims(t *testing.T) {
 
 func TestCompileFormulaRegexpCachesShortPatternsPerRender(t *testing.T) {
 	ctx := formulaEvalContext{scratch: &renderScratch{}}
-	first := ctx.compileFormulaRegexp(`[0-9]+`)
-	if first == nil || ctx.compileFormulaRegexp(`[0-9]+`) != first {
-		t.Fatal("compileFormulaRegexp did not reuse the compiled pattern")
+	first := ctx.formulaRegexp(`[0-9]+`, "")
+	if first == nil || ctx.formulaRegexp(`[0-9]+`, "") != first {
+		t.Fatal("formulaRegexp did not reuse the compiled pattern")
 	}
 	for attempt := 0; attempt < 2; attempt++ {
-		if ctx.compileFormulaRegexp(`(`) != nil {
-			t.Fatalf("attempt %d: compileFormulaRegexp accepted an invalid pattern", attempt)
+		if ctx.formulaRegexp(`(`, "") != nil {
+			t.Fatalf("attempt %d: formulaRegexp accepted an invalid pattern", attempt)
 		}
 	}
 	for i := 0; i < 2*formulaRegexpCacheSize; i++ {
-		ctx.compileFormulaRegexp(fmt.Sprintf("a{%d}", i))
+		ctx.formulaRegexp(fmt.Sprintf("a{%d}", i), "")
 	}
-	long := strings.Repeat("a", formulaRegexpMaxPattern+1)
-	ctx.compileFormulaRegexp(long)
+	long := strings.Repeat("a", maxFormulaPattern+1)
+	ctx.formulaRegexp(long, "")
 	if got := len(ctx.scratch.formulaRegexps); got > formulaRegexpCacheSize {
 		t.Fatalf("cached patterns = %d, want at most %d", got, formulaRegexpCacheSize)
 	}
 	if _, ok := ctx.scratch.formulaRegexps[long]; ok {
-		t.Fatal("a pattern over formulaRegexpMaxPattern was cached")
+		t.Fatal("a pattern over maxFormulaPattern was cached")
 	}
-	if (formulaEvalContext{}).compileFormulaRegexp(`[a-z]`) == nil {
-		t.Fatal("compileFormulaRegexp without a render scratch failed")
+	if (formulaEvalContext{}).formulaRegexp(`[a-z]`, "") == nil {
+		t.Fatal("formulaRegexp without a render scratch failed")
 	}
 }

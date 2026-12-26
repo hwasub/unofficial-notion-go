@@ -9,7 +9,7 @@ import (
 )
 
 func safeButtonURL(raw string) string {
-	href := safeURL(raw)
+	href := safeAuthorURL(raw)
 	if href == "" || isNotionAssetURL(href) {
 		return ""
 	}
@@ -78,14 +78,17 @@ func assetAliasURL(input RenderInput, key string) string {
 	if value := input.AssetURLs[notionasset.Source(key)]; value != "" {
 		return value
 	}
+	// Notion stores its own icons and covers as paths.
+	if path, ok := strings.CutPrefix(key, notionasset.Origin); ok {
+		if value := input.AssetURLs[path]; value != "" {
+			return value
+		}
+	}
 	alias := assetCanonicalSourceAlias(key)
 	if alias == "" || alias == key {
 		return ""
 	}
-	if value := input.AssetURLs[alias]; value != "" {
-		return value
-	}
-	return input.AssetURLs[notionasset.Source(key)]
+	return input.AssetURLs[alias]
 }
 
 func assetCanonicalSourceAlias(value string) string {
@@ -252,14 +255,24 @@ func pdfFilename(raw string) string {
 }
 
 func safeRichTextLinkURL(raw string) string {
-	raw = strings.TrimSpace(raw)
-	if strings.HasPrefix(raw, "/") && !strings.HasPrefix(raw, "//") {
-		return "https://www.notion.so" + raw
-	}
-	if isNotionAssetURL(raw) {
+	if raw = strings.TrimSpace(raw); isNotionAssetURL(raw) {
 		return ""
 	}
-	return safeURL(raw)
+	return safeAuthorURL(raw)
+}
+
+// safeAuthorURL returns an address that a page's author wrote. A path is
+// relative to Notion, not to the site that shows the page, where it could name
+// any same-origin address.
+func safeAuthorURL(raw string) string {
+	src := safeURL(raw)
+	if !strings.HasPrefix(src, "/") {
+		return src
+	}
+	if asset := notionasset.Source(src); asset != "" {
+		return asset
+	}
+	return "https://www.notion.so" + src
 }
 
 func safeURL(raw string) string {

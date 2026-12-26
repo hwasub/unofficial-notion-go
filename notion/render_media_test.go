@@ -406,7 +406,7 @@ func TestRenderPageRendersExternalImagesWithoutCaching(t *testing.T) {
 	assertContains(t, html, `<figure class="notion-cover notion-media notion-media--full"><img src="https://images.example.com/cover.png" loading="lazy" decoding="async" alt=""></figure>`)
 	assertContains(t, html, `<a class="notion-media__link" href="https://images.example.com/photo.png" data-collection-lightbox data-full-src="https://images.example.com/photo.png"><img src="https://images.example.com/photo.png"`)
 	assertContains(t, html, `<figcaption>External image</figcaption>`)
-	if strings.Contains(html, "file.notion.so") || strings.Contains(html, "signature=secret") || strings.Contains(html, "http://images.example.com") {
+	if strings.Contains(html, "file.notion.so") || strings.Contains(html, "signature=secret") || strings.Contains(html, `src="http://`) {
 		t.Fatalf("unsafe external image source leaked into rendered HTML: %s", html)
 	}
 }

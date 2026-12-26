@@ -35,11 +35,35 @@ func CompactID(value any) string {
 // HyphenatePageID converts value into a hyphenated lowercase UUID. It returns
 // the empty string when value is not a valid 32-character compact ID.
 func HyphenatePageID(value any) string {
+	if text, ok := value.(string); ok && isCanonicalUUID(text) {
+		return text
+	}
 	id := CompactID(value)
 	if !compactIDPattern.MatchString(id) {
 		return ""
 	}
 	return id[:8] + "-" + id[8:12] + "-" + id[12:16] + "-" + id[16:20] + "-" + id[20:]
+}
+
+// isCanonicalUUID reports whether value is a hyphenated lowercase UUID, the form
+// nearly every ID of a record map already has.
+func isCanonicalUUID(value string) bool {
+	if len(value) != 36 {
+		return false
+	}
+	for i := range len(value) {
+		switch ch := value[i]; i {
+		case 8, 13, 18, 23:
+			if ch != '-' {
+				return false
+			}
+		default:
+			if (ch < '0' || ch > '9') && (ch < 'a' || ch > 'f') {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 // ParsePageID accepts UUIDs, compact IDs, Notion URLs, and pasted path

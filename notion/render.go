@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"html"
 	"maps"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -155,6 +154,7 @@ type renderState struct {
 	out       *strings.Builder
 	maxOutput int
 	overflow  bool
+	expanded  int // bytes of text that small references pulled in
 
 	tocBuilt bool
 	tocHTML  string
@@ -171,11 +171,27 @@ func (s *renderState) withinOutput() bool {
 	return true
 }
 
+// spendExpansion records n bytes that a small reference, such as a mention or a
+// repeated label, expanded to. Such text is built before it reaches the output,
+// so it needs a limit of its own: four times the output limit, because nested
+// markup is built more than once.
+func (rm recordMap) spendExpansion(n int) {
+	if rm.state == nil || rm.state.maxOutput <= 0 {
+		return
+	}
+	rm.state.expanded += n
+	if rm.state.expanded/4 > rm.state.maxOutput {
+		rm.state.overflow = true
+	}
+}
+
 // renderScratch caches work within one RenderPage call. It is dropped with
 // the render, so page data cannot pin memory across renders.
 type renderScratch struct {
-	formulaRegexps map[string]*regexp.Regexp
+	formulaRegexps map[string]formulaPattern
+	formulaWork    int
 	elementIDs     map[string]int
+	linkTargets    map[string]bool // anchors that links on the page point to; false once written
 	dates          *dateLayouts
 	location       *time.Location // zone of created, edited, and current times in formulas
 }
@@ -554,7 +570,7 @@ func RenderPage(input RenderInput) (string, error) {
 		out:       &b,
 		maxOutput: maxOutput,
 	}
-	rm.scratch = &renderScratch{location: input.Location}
+	rm.scratch = &renderScratch{location: input.Location, linkTargets: pageLinkTargets(rm, input)}
 	b.WriteString(`<div class="`)
 	b.WriteString(html.EscapeString(strings.Join(notionBodyClasses(root), " ")))
 	b.WriteString(`">`)
@@ -673,7 +689,12 @@ func renderBlockList(out *strings.Builder, rm recordMap, ids []string, input Ren
 			for i < len(ids) {
 				nextID := NormalizeID(ids[i])
 				next, ok := rm.Block[nextID]
-				if !ok || next.Type != listType {
+				if !ok {
+					// A block that could not be loaded does not end the list.
+					i++
+					continue
+				}
+				if next.Type != listType {
 					break
 				}
 				group = append(group, nextID)
@@ -700,6 +721,9 @@ func renderBlock(out *strings.Builder, rm recordMap, id string, input RenderInpu
 	}
 	text := func() string {
 		return richTextWithResolver(blk.Properties["title"], notionMentionResolver(rm, input))
+	}
+	if !isListBlock(blk.Type) {
+		renderLinkTarget(out, rm, blk)
 	}
 	switch blk.Type {
 	case "text":
@@ -745,7 +769,7 @@ func renderBlock(out *strings.Builder, rm recordMap, id string, input RenderInpu
 	case "divider":
 		out.WriteString(`<hr>`)
 	case "image":
-		renderImageBlock(out, rm, blk, input)
+		renderImageBlock(out, rm, blk, input, text)
 	case "video":
 		renderVideoBlock(out, rm, blk, input, text())
 	case "audio":
@@ -818,7 +842,7 @@ func renderHeadingBlock(out *strings.Builder, rm recordMap, blk block, input Ren
 	if renderToggleHeading(out, rm, blk, input, depth, level, text) {
 		return true
 	}
-	renderHeading(out, level, text, blk, input)
+	renderHeading(out, rm, level, text, blk, input)
 	return false
 }
 
@@ -905,7 +929,7 @@ func renderToggleBlock(out *strings.Builder, rm recordMap, blk block, input Rend
 	out.WriteString(`</details>`)
 }
 
-func renderImageBlock(out *strings.Builder, rm recordMap, blk block, input RenderInput) {
+func renderImageBlock(out *strings.Builder, rm recordMap, blk block, input RenderInput, text func() string) {
 	src := mediaAssetURL(input, rm, blk)
 	if src == "" {
 		src = safeExternalImageURL(blockSource(blk))
@@ -924,6 +948,10 @@ func renderImageBlock(out *strings.Builder, rm recordMap, blk block, input Rende
 			out.WriteString(`</figcaption>`)
 		}
 		out.WriteString(`</figure>`)
+	} else if source := uploadSource(blk); isNotionHostedURL(source) {
+		renderFilePlaceholder(out, rm, blk, firstText(text(), fileLabel(source)), input)
+	} else {
+		renderExternalLinkBlock(out, rm, blk, text(), input)
 	}
 }
 
@@ -1037,6 +1065,48 @@ func renderTodoLine(out *strings.Builder, rm recordMap, blk block, input RenderI
 	out.WriteString(`</p>`)
 }
 
+// pageLinkTargets returns the anchors that links on the page point to. A block
+// other than a heading gets an element ID only when something links to it.
+func pageLinkTargets(rm recordMap, input RenderInput) map[string]bool {
+	pageID := NormalizeID(input.PageID)
+	targets := map[string]bool{}
+	for _, blk := range rm.Block {
+		for _, property := range blk.Properties {
+			parts, _ := property.([]any)
+			for _, rawPart := range parts {
+				part, _ := rawPart.([]any)
+				link := richTextLinkDecoration(part)
+				if !strings.Contains(link, "#") {
+					continue
+				}
+				if linked, ok := notionPageIDFromLink(link); ok && linked != pageID {
+					continue
+				}
+				if anchor := notionLinkFragmentAnchor(link); anchor != "" {
+					targets[anchor] = true
+				}
+			}
+		}
+	}
+	return targets
+}
+
+// renderLinkTarget writes the anchor of a block that a link on the page points
+// to, once. Headings carry their own, and a column list lays out every child.
+func renderLinkTarget(out *strings.Builder, rm recordMap, blk block) {
+	if rm.scratch == nil || len(rm.scratch.linkTargets) == 0 || blk.Type == "column" || notionIsHeading(blk.Type) {
+		return
+	}
+	anchor := headingAnchor(blk.ID)
+	if !rm.scratch.linkTargets[anchor] {
+		return
+	}
+	rm.scratch.linkTargets[anchor] = false
+	out.WriteString(`<span class="notion-anchor"`)
+	out.WriteString(attr("id", anchor))
+	out.WriteString(`></span>`)
+}
+
 func renderChildren(out *strings.Builder, rm recordMap, blk block, input RenderInput, depth int) {
 	renderBlockList(out, rm, blk.Content, input, depth+1)
 }
@@ -1081,6 +1151,7 @@ func renderList(out *strings.Builder, rm recordMap, ids []string, input RenderIn
 		out.WriteString(`<li`)
 		out.WriteString(blockClassAttr(blk))
 		out.WriteString(`>`)
+		renderLinkTarget(out, rm, blk)
 		out.WriteString(richTextWithResolver(blk.Properties["title"], notionMentionResolver(rm, input)))
 		renderChildren(out, rm, blk, input, depth)
 		out.WriteString(`</li>`)

@@ -115,3 +115,17 @@ func TestCollectAssetsUsesCollectionQueryOrderBeforeSortedFallback(t *testing.T)
 		t.Fatalf("asset block order = %#v, want %#v", gotIDs, wantIDs)
 	}
 }
+
+func TestFilenameFromURL(t *testing.T) {
+	const image = "/image/https%3A%2F%2Fprod-files-secure.s3.us-west-2.amazonaws.com%2Fa%2Fb%2Fphoto.png?table=block"
+	for value, want := range map[string]string{
+		"https://app.notion.com" + image: "photo.png",
+		"https://www.notion.so" + image:  "photo.png",
+		"https://app.notion.com/image/attachment%3Aaaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa%3Aphoto.png?id=1": "photo.png",
+		"attachment:aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa:10%3A30 notes: a.pdf":                            "10:30 notes: a.pdf",
+	} {
+		if got := filenameFromURL(value); got != want {
+			t.Errorf("filenameFromURL(%q) = %q, want %q", value, got, want)
+		}
+	}
+}

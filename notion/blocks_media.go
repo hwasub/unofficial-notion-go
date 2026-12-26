@@ -137,7 +137,7 @@ func renderDriveCard(out *strings.Builder, rm recordMap, blk block, text string,
 	if !ok {
 		return false
 	}
-	href := safeURL(stringValue(props["url"]))
+	href := safeAuthorURL(stringValue(props["url"]))
 	if href == "" {
 		return false
 	}
@@ -245,11 +245,7 @@ func bookmarkVisualURL(input RenderInput, rm recordMap, blk block, formatKey str
 	if src := resolvedAssetURL(input, rm, blk.ID, role, raw); src != "" {
 		return src
 	}
-	src := safeURL(raw)
-	if src == "" || isNotionHostedURL(src) {
-		return ""
-	}
-	return src
+	return safeExternalImageURL(raw)
 }
 
 func renderEmbeddedOrExternalLinkBlock(out *strings.Builder, rm recordMap, blk block, text string, input RenderInput) {

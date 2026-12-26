@@ -29,6 +29,9 @@ func AsSlice(value any) []any {
 // StringValue returns value formatted as a trimmed string, or the empty string
 // when value is nil.
 func StringValue(value any) string {
+	if text, ok := value.(string); ok {
+		return strings.TrimSpace(text)
+	}
 	if value == nil {
 		return ""
 	}
@@ -38,6 +41,9 @@ func StringValue(value any) string {
 // LooseStringValue returns value formatted as a string without trimming
 // whitespace, or the empty string when value is nil.
 func LooseStringValue(value any) string {
+	if text, ok := value.(string); ok {
+		return text
+	}
 	if value == nil {
 		return ""
 	}

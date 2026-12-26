@@ -15,21 +15,8 @@ func escapeText(s string) string {
 // directly to an open tag without the caller managing separators.
 //
 // attr only HTML-escapes the value; it does NOT validate URL schemes. For
-// href/src attributes the value must already be sanitized (e.g. via safeURL),
-// or use safeAttrURL, which pairs the safe-url check with escaping.
+// href/src attributes the value must already be sanitized, for example by
+// safeAuthorURL.
 func attr(name, value string) string {
 	return ` ` + name + `="` + html.EscapeString(value) + `"`
-}
-
-// safeAttrURL sanitizes a raw URL with safeURL and escapes the result for use as
-// an HTML attribute value (typically href/src). It returns the empty string when
-// safeURL rejects the URL, so callers can guard on emptiness before emitting an
-// attribute. This centralizes the safe-url + escape pairing so the two steps
-// cannot drift apart at a call site.
-func safeAttrURL(raw string) string {
-	safe := safeURL(raw)
-	if safe == "" {
-		return ""
-	}
-	return html.EscapeString(safe)
 }

@@ -36,6 +36,9 @@ func renderCollectionGroups(out *strings.Builder, rm recordMap, groups []collect
 		if group.Hidden || len(group.RowIDs) == 0 {
 			continue
 		}
+		if !rm.withinOutput() {
+			break
+		}
 		tag := "section"
 		if group.Collapsed {
 			tag = "details"

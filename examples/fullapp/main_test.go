@@ -157,3 +157,20 @@ func TestStoreAssetsDownloadsAFileOnce(t *testing.T) {
 		t.Fatalf("a source with another query is another file: %v", urls)
 	}
 }
+
+func TestPagesCarrySecurityHeaders(t *testing.T) {
+	recorder := httptest.NewRecorder()
+	(&app{}).handleIndex(recorder, httptest.NewRequest("GET", "/", nil))
+	policy := recorder.Header().Get("Content-Security-Policy")
+	for _, want := range []string{"default-src 'none'", "script-src 'self' " + katexJSURL, "base-uri 'none'", "frame-ancestors 'none'"} {
+		if !strings.Contains(policy, want) {
+			t.Errorf("content security policy %q lacks %q", policy, want)
+		}
+	}
+	if got := recorder.Header().Get("X-Content-Type-Options"); got != "nosniff" {
+		t.Errorf("X-Content-Type-Options = %q", got)
+	}
+	if body := recorder.Body.String(); strings.Count(body, `integrity="sha384-`) != 2 {
+		t.Errorf("KaTeX files lack an integrity hash: %s", body)
+	}
+}

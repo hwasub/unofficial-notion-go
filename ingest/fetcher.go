@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/hwasub/unofficial-notion-go/internal/fetchbudget"
 	"github.com/hwasub/unofficial-notion-go/internal/notionid"
 	"github.com/hwasub/unofficial-notion-go/internal/notionrecordmap"
 	"github.com/hwasub/unofficial-notion-go/notionapi"
@@ -42,6 +43,11 @@ type FetchOptions struct {
 	Client PageClient                                // Notion client to use; defaults to a new notionapi client
 	Now    func() time.Time                          // clock used for timestamps and durations; defaults to time.Now
 	Log    func(event string, fields map[string]any) // structured event sink; defaults to a no-op
+
+	// UserTimeZone is the IANA time zone, such as "Asia/Seoul", that database
+	// filters such as "today" and "this week" use. It defaults to the client's
+	// zone, which is "America/New_York" unless notionapi.WithUserTimeZone set it.
+	UserTimeZone string
 }
 
 // FetchSnapshot fetches a single public Notion page identified by request,
@@ -83,6 +89,7 @@ func FetchSnapshot(ctx context.Context, request FetchRequest, limits RequestLimi
 
 	pageCtx, cancel := context.WithTimeout(ctx, time.Duration(limits.TimeoutMS)*time.Millisecond)
 	defer cancel()
+	pageCtx = fetchbudget.With(pageCtx, int64(limits.MaxResponseBytes))
 
 	pageStartedAt := now()
 	log("notion_page_fetch_started", map[string]any{"page_id": rootPageID, "depth": 0})
@@ -97,6 +104,7 @@ func FetchSnapshot(ctx context.Context, request FetchRequest, limits RequestLimi
 		ThrowOnCollectionErrors: false,
 		MaxBlocks:               limits.MaxBlocks,
 		MaxMissingBlocks:        limits.MaxMissingBlocks,
+		UserTimeZone:            opts.UserTimeZone,
 	})
 	var missingContent, missingMentions []string
 	if err == nil && limits.MaxMissingBlocks > 0 {
@@ -110,7 +118,7 @@ func FetchSnapshot(ctx context.Context, request FetchRequest, limits RequestLimi
 	}
 	var repairReport collectionRepairReport
 	if err == nil {
-		repairReport, err = repairCollectionQueries(pageCtx, client, recordMap, rootPageID, limits.MaxBlocks, log)
+		repairReport, err = repairCollectionQueries(pageCtx, client, recordMap, rootPageID, limits.MaxBlocks, opts.UserTimeZone, log)
 		if loader, ok := client.(referencedRecordLoader); ok && err == nil && repairReport.RepairedViews > 0 {
 			err = loader.LoadReferencedRecords(pageCtx, recordMap, notionapi.PageOptions{ChunkLimit: 100, MaxBlocks: limits.MaxBlocks})
 		}

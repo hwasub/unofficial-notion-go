@@ -62,3 +62,13 @@ func TestExpiredImageCDNTokens(t *testing.T) {
 		}
 	}
 }
+
+func TestDownloadURLNeedsAPublicHost(t *testing.T) {
+	const raw = "https://prod-files-secure/space/file/a.png"
+	if got := DownloadURL(raw); got != "" {
+		t.Errorf("DownloadURL(%q) = %q", raw, got)
+	}
+	if got := Source(raw); got != raw {
+		t.Errorf("Source(%q) = %q", raw, got)
+	}
+}

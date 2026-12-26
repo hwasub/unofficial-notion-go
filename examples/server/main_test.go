@@ -169,3 +169,14 @@ func TestHandleCSSDefaultsToEmbeddedStylesheet(t *testing.T) {
 		t.Fatal("embedded stylesheet not served verbatim")
 	}
 }
+
+func TestPagesCarrySecurityHeaders(t *testing.T) {
+	recorder := httptest.NewRecorder()
+	(&server{}).handleIndex(recorder, httptest.NewRequest("GET", "/", nil))
+	if policy := recorder.Header().Get("Content-Security-Policy"); !strings.Contains(policy, "script-src 'self';") || !strings.Contains(policy, "default-src 'none'") {
+		t.Errorf("content security policy = %q", policy)
+	}
+	if got := recorder.Header().Get("X-Content-Type-Options"); got != "nosniff" {
+		t.Errorf("X-Content-Type-Options = %q", got)
+	}
+}

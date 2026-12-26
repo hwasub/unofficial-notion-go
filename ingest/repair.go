@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/hwasub/unofficial-notion-go/internal/fetchbudget"
 	"github.com/hwasub/unofficial-notion-go/internal/notionid"
 	"github.com/hwasub/unofficial-notion-go/internal/notionrecordmap"
 	"github.com/hwasub/unofficial-notion-go/notionapi"
@@ -87,7 +88,7 @@ func collectionQueryAtLimit(query map[string]any, limit int) bool {
 	return false
 }
 
-func repairCollectionQueries(ctx context.Context, client PageClient, recordMap map[string]any, rootPageID string, maxBlocks int, log func(string, map[string]any)) (collectionRepairReport, error) {
+func repairCollectionQueries(ctx context.Context, client PageClient, recordMap map[string]any, rootPageID string, maxBlocks int, userTimeZone string, log func(string, map[string]any)) (collectionRepairReport, error) {
 	var report collectionRepairReport
 	blocks := notionrecordmap.AsMap(recordMap["block"])
 	if blocks == nil {
@@ -159,7 +160,8 @@ func repairCollectionQueries(ctx context.Context, client PageClient, recordMap m
 				progressed = true
 				processed[pairKey] = struct{}{}
 				collectionData, err := client.GetCollectionData(ctx, collectionID, viewID, collectionView, notionapi.CollectionOptions{
-					Limit: collectionReducerLimit,
+					Limit:        collectionReducerLimit,
+					UserTimeZone: userTimeZone,
 					SpaceID: notionrecordmap.FirstNonEmpty(
 						notionrecordmap.StringValue(block["space_id"]),
 						collectionPointerSpaceID(block["format"]),
@@ -173,7 +175,7 @@ func repairCollectionQueries(ctx context.Context, client PageClient, recordMap m
 					if ctxErr := ctx.Err(); ctxErr != nil {
 						return report, ctxErr
 					}
-					if mapNotionError(err).StatusCode == http.StatusTooManyRequests {
+					if mapNotionError(err).StatusCode == http.StatusTooManyRequests || fetchbudget.From(ctx).Exhausted() {
 						return report, err
 					}
 					log("notion_collection_query_repair_failed", map[string]any{

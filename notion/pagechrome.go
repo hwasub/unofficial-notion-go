@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"html"
 	"strings"
+
+	"github.com/hwasub/unofficial-notion-go/internal/notionasset"
 )
 
 func renderPageCover(out *strings.Builder, rm recordMap, root block, input RenderInput) {
@@ -148,13 +150,13 @@ func renderIconValue(out *strings.Builder, icon string, localAsset string) bool 
 		out.WriteString(` alt="">`)
 		return true
 	}
-	if src := safeURL(icon); src != "" && !isNotionHostedURL(src) {
+	if src := safeExternalImageURL(icon); src != "" {
 		out.WriteString(`<img`)
 		out.WriteString(attr("src", src))
 		out.WriteString(` alt="">`)
 		return true
 	}
-	if safeURL(icon) != "" {
+	if safeURL(icon) != "" || notionasset.IsAsset(icon) || strings.Contains(icon, "://") {
 		return false
 	}
 	out.WriteString(html.EscapeString(icon))

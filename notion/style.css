@@ -1682,6 +1682,12 @@
   margin-top: var(--space-4);
 }
 
+/* Where a link to a block lands. Outside the flow, so it takes no gap. */
+.notion-anchor {
+  position: absolute;
+  scroll-margin-top: 1.5rem;
+}
+
 .notion-synced-block {
   display: grid;
   gap: var(--space-2);

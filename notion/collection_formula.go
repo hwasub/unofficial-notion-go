@@ -6,6 +6,8 @@ import (
 	"html"
 	"math"
 	"regexp"
+	"regexp/syntax"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -197,6 +199,29 @@ func renderCollectionFormulaResult(value any, schema collectionProperty, rm reco
 // overflow the stack.
 const maxFormulaDepth = 64
 
+// Limits on what formulas may compute. A formula runs for every row, and the
+// record map can hold one of any size.
+const (
+	maxFormulaWork  = 10_000_000 // units of about 0.1 µs, for one RenderPage call
+	maxFormulaText  = 64 << 10   // bytes of any string a formula handles
+	maxFormulaDates = 1e9        // units dateAdd accepts
+
+	maxFormulaPattern       = 1000 // bytes of a regular expression
+	maxFormulaPatternSteps  = 2000 // instructions it compiles to
+	maxFormulaPatternGroups = 32
+)
+
+// spend records n units of work and reports whether the page may do more.
+func (ctx formulaEvalContext) spend(n int) bool {
+	if ctx.scratch == nil {
+		return true
+	}
+	if ctx.scratch.formulaWork < maxFormulaWork {
+		ctx.scratch.formulaWork += n
+	}
+	return ctx.scratch.formulaWork < maxFormulaWork
+}
+
 type formulaEvalContext struct {
 	row     block
 	coll    collection
@@ -219,10 +244,18 @@ func evalCollectionFormula(formula map[string]any, row block, coll collection, s
 }
 
 func evalCollectionFormulaNode(node any, ctx formulaEvalContext) (any, bool) {
-	if ctx.depth > maxFormulaDepth {
+	if ctx.depth > maxFormulaDepth || !ctx.spend(1) {
 		return nil, false
 	}
 	ctx.depth++
+	value, ok := evalCollectionFormulaNodeValue(node, ctx)
+	if text, isText := value.(string); isText && (len(text) > maxFormulaText || !ctx.spend(len(text)/256)) {
+		return nil, false
+	}
+	return value, ok
+}
+
+func evalCollectionFormulaNodeValue(node any, ctx formulaEvalContext) (any, bool) {
 	data, ok := node.(map[string]any)
 	if !ok {
 		return node, node != nil
@@ -342,8 +375,8 @@ func evalCollectionFormulaFunction(data map[string]any, ctx formulaEvalContext) 
 	case "larger", "largerEq", "smaller", "smallerEq":
 		leftRaw, okLeft := arg(0)
 		rightRaw, okRight := arg(1)
-		left, leftOK := formulaNumber(leftRaw)
-		right, rightOK := formulaNumber(rightRaw)
+		left, leftOK := formulaComparable(leftRaw)
+		right, rightOK := formulaComparable(rightRaw)
 		if !okLeft || !okRight || !leftOK || !rightOK {
 			return nil, false
 		}
@@ -363,12 +396,16 @@ func evalCollectionFormulaFunction(data map[string]any, ctx formulaEvalContext) 
 		if !okLeft || !okRight {
 			return nil, false
 		}
-		if leftNumber, ok := formulaNumber(left); ok {
-			rightNumber, rightOK := formulaNumber(right)
-			if !rightOK {
-				return nil, false
+		_, leftText := left.(string)
+		_, rightText := right.(string)
+		if !leftText && !rightText {
+			if leftNumber, ok := formulaNumber(left); ok {
+				rightNumber, rightOK := formulaNumber(right)
+				if !rightOK {
+					return nil, false
+				}
+				return formulaFiniteNumber(leftNumber + rightNumber)
 			}
-			return leftNumber + rightNumber, true
 		}
 		return formulaString(left) + formulaString(right), true
 	case "subtract", "multiply", "divide", "mod", "pow":
@@ -401,7 +438,7 @@ func evalCollectionFormulaFunction(data map[string]any, ctx formulaEvalContext) 
 			result = math.Pow(left, right)
 		}
 		return formulaFiniteNumber(result)
-	case "unaryMinus", "unaryPlus", "toNumber", "abs", "sqrt", "floor", "ceil", "round":
+	case "unaryMinus", "unaryPlus", "toNumber", "abs", "sqrt", "cbrt", "floor", "ceil", "round", "sign", "exp", "ln", "log2", "log10":
 		valueRaw, okValue := arg(0)
 		value, valueOK := formulaNumber(valueRaw)
 		if !okValue || !valueOK {
@@ -416,10 +453,21 @@ func evalCollectionFormulaFunction(data map[string]any, ctx formulaEvalContext) 
 		case "abs":
 			result = math.Abs(value)
 		case "sqrt":
-			if value < 0 {
-				return nil, false
-			}
 			result = math.Sqrt(value)
+		case "cbrt":
+			result = math.Cbrt(value)
+		case "exp":
+			result = math.Exp(value)
+		case "ln":
+			result = math.Log(value)
+		case "log2":
+			result = math.Log2(value)
+		case "log10":
+			result = math.Log10(value)
+		case "sign":
+			if value != 0 {
+				result = math.Copysign(1, value)
+			}
 		case "floor":
 			result = math.Floor(value)
 		case "ceil":
@@ -446,16 +494,68 @@ func evalCollectionFormulaFunction(data map[string]any, ctx formulaEvalContext) 
 			}
 		}
 		return best, true
-	case "concat":
+	case "concat", "join":
 		var b strings.Builder
+		separator := ""
 		for i := range args {
 			value, ok := arg(i)
 			if !ok {
 				return nil, false
 			}
+			if name == "join" && i == 0 {
+				separator = formulaString(value)
+				continue
+			}
+			if name == "join" && i > 1 {
+				b.WriteString(separator)
+			}
 			b.WriteString(formulaString(value))
+			if b.Len() > maxFormulaText {
+				return nil, false
+			}
 		}
 		return b.String(), true
+	case "contains":
+		value, okValue := arg(0)
+		part, okPart := arg(1)
+		return strings.Contains(formulaString(value), formulaString(part)), okValue && okPart
+	case "slice":
+		value, okValue := arg(0)
+		startRaw, okStart := arg(1)
+		start, startOK := formulaNumber(startRaw)
+		if !okValue || !okStart || !startOK {
+			return nil, false
+		}
+		text := []rune(formulaString(value))
+		from, to := formulaSliceIndex(start, len(text)), len(text)
+		if len(args) > 2 {
+			endRaw, okEnd := arg(2)
+			end, endOK := formulaNumber(endRaw)
+			if !okEnd || !endOK {
+				return nil, false
+			}
+			to = formulaSliceIndex(end, len(text))
+		}
+		return string(text[min(from, to):to]), true
+	case "empty":
+		value, ok := arg(0)
+		if !ok {
+			// A property without a value has no result of its type.
+			node, _ := args0(args).(map[string]any)
+			return true, strings.EqualFold(stringValue(node["type"]), "property")
+		}
+		switch typed := value.(type) {
+		case nil:
+			return true, true
+		case string:
+			return typed == "", true
+		case float64:
+			return typed == 0, true
+		case time.Time:
+			return false, true
+		default:
+			return nil, false
+		}
 	case "length":
 		value, ok := arg(0)
 		return float64(len([]rune(formulaString(value)))), ok
@@ -466,19 +566,25 @@ func evalCollectionFormulaFunction(data map[string]any, ctx formulaEvalContext) 
 		if !okValue || !okPattern || !okReplacement {
 			return nil, false
 		}
-		re := ctx.compileFormulaRegexp(formulaString(pattern))
+		text := formulaString(value)
+		re := ctx.formulaRegexp(formulaString(pattern), text)
 		if re == nil {
 			return nil, false
 		}
+		matches := -1
 		if name == "replace" {
-			match := re.FindStringIndex(formulaString(value))
-			if match == nil {
-				return formulaString(value), true
-			}
-			text := formulaString(value)
-			return text[:match[0]] + re.ReplaceAllString(text[match[0]:match[1]], formulaString(replacement)) + text[match[1]:], true
+			matches = 1
 		}
-		return re.ReplaceAllString(formulaString(value), formulaString(replacement)), true
+		return formulaReplace(re, text, formulaString(replacement), matches)
+	case "test":
+		value, okValue := arg(0)
+		pattern, okPattern := arg(1)
+		if !okValue || !okPattern {
+			return nil, false
+		}
+		text := formulaString(value)
+		re := ctx.formulaRegexp(formulaString(pattern), text)
+		return re != nil && re.MatchString(text), re != nil
 	case "format":
 		value, ok := arg(0)
 		if !ok {
@@ -490,20 +596,42 @@ func evalCollectionFormulaFunction(data map[string]any, ctx formulaEvalContext) 
 		return formulaString(value), true
 	case "now":
 		return ctx.now, true
-	case "hour":
+	case "hour", "minute", "date", "year", "timestamp", "start":
 		value, ok := arg(0)
 		date, dateOK := value.(time.Time)
 		if !ok || !dateOK {
 			return nil, false
 		}
-		return float64(date.Hour()), true
-	case "minute":
+		switch name {
+		case "hour":
+			return float64(date.Hour()), true
+		case "minute":
+			return float64(date.Minute()), true
+		case "date":
+			return float64(date.Day()), true
+		case "year":
+			return float64(date.Year()), true
+		case "timestamp":
+			return float64(date.UnixMilli()), true
+		default:
+			return date, true
+		}
+	case "end":
+		if node, ok := args0(args).(map[string]any); ok && strings.EqualFold(stringValue(node["type"]), "property") {
+			if date, ok := formulaDate(ctx.row.Properties[stringValue(node["id"])], true); ok {
+				return date, true
+			}
+		}
 		value, ok := arg(0)
 		date, dateOK := value.(time.Time)
-		if !ok || !dateOK {
+		return date, ok && dateOK
+	case "fromTimestamp":
+		value, ok := arg(0)
+		number, numberOK := formulaNumber(value)
+		if !ok || !numberOK || math.Abs(number) > maxFormulaTimestamp {
 			return nil, false
 		}
-		return float64(date.Minute()), true
+		return formulaDateInRange(time.UnixMilli(int64(number)).In(ctx.now.Location()))
 	case "dateBetween":
 		leftRaw, okLeft := arg(0)
 		rightRaw, okRight := arg(1)
@@ -526,7 +654,7 @@ func evalCollectionFormulaFunction(data map[string]any, ctx formulaEvalContext) 
 		if name == "dateSubtract" {
 			number = -number
 		}
-		return formulaDateAdd(date, number, formulaString(unitRaw)), true
+		return formulaDateAdd(date, number, formulaString(unitRaw))
 	case "formatDate":
 		dateRaw, okDate := arg(0)
 		formatRaw, okFormat := arg(1)
@@ -658,13 +786,18 @@ func parseFormulaDate(dateValue string, timeValue string) (time.Time, bool) {
 	return time.Time{}, false
 }
 
+// formulaDateBetween counts the whole units from right to left.
 func formulaDateBetween(left time.Time, right time.Time, unit string) float64 {
 	diff := left.Sub(right)
 	switch strings.ToLower(strings.TrimSpace(unit)) {
 	case "years", "year":
-		return float64(left.Year() - right.Year())
+		return float64(monthsBetween(left, right) / 12)
+	case "quarters", "quarter":
+		return float64(monthsBetween(left, right) / 3)
 	case "months", "month":
-		return float64((left.Year()-right.Year())*12 + int(left.Month()) - int(right.Month()))
+		return float64(monthsBetween(left, right))
+	case "weeks", "week":
+		return math.Trunc(diff.Hours() / (24 * 7))
 	case "hours", "hour":
 		return math.Trunc(diff.Hours())
 	case "minutes", "minute":
@@ -674,20 +807,109 @@ func formulaDateBetween(left time.Time, right time.Time, unit string) float64 {
 	}
 }
 
-func formulaDateAdd(date time.Time, amount float64, unit string) time.Time {
-	whole := int(math.Trunc(amount))
+func monthsBetween(left time.Time, right time.Time) int {
+	if left.Before(right) {
+		return -monthsBetween(right, left)
+	}
+	left = left.In(right.Location())
+	months := (left.Year()-right.Year())*12 + int(left.Month()) - int(right.Month())
+	if addMonths(right, months).After(left) {
+		months--
+	}
+	return months
+}
+
+// addMonths keeps the day of the month, or takes the last day of a month that
+// is shorter: a month after January 31 is February 28.
+func addMonths(date time.Time, months int) time.Time {
+	moved := date.AddDate(0, months, 0)
+	if moved.Day() != date.Day() {
+		return moved.AddDate(0, 0, -moved.Day())
+	}
+	return moved
+}
+
+func formulaDateAdd(date time.Time, amount float64, unit string) (any, bool) {
+	if math.Abs(amount) > maxFormulaDates {
+		return nil, false
+	}
+	whole := int(amount)
+	elapsed := func(unit time.Duration) (any, bool) {
+		duration := amount * float64(unit)
+		if math.Abs(duration) >= math.MaxInt64 {
+			return nil, false
+		}
+		return formulaDateInRange(date.Add(time.Duration(duration)))
+	}
 	switch strings.ToLower(strings.TrimSpace(unit)) {
 	case "years", "year":
-		return date.AddDate(whole, 0, 0)
+		return formulaDateInRange(addMonths(date, whole*12))
+	case "quarters", "quarter":
+		return formulaDateInRange(addMonths(date, whole*3))
 	case "months", "month":
-		return date.AddDate(0, whole, 0)
+		return formulaDateInRange(addMonths(date, whole))
+	case "weeks", "week":
+		return formulaDateInRange(date.AddDate(0, 0, whole*7))
 	case "hours", "hour":
-		return date.Add(time.Duration(amount) * time.Hour)
+		return elapsed(time.Hour)
 	case "minutes", "minute":
-		return date.Add(time.Duration(amount) * time.Minute)
+		return elapsed(time.Minute)
 	default:
-		return date.AddDate(0, 0, whole)
+		return formulaDateInRange(date.AddDate(0, 0, whole))
 	}
+}
+
+// maxFormulaTimestamp is the largest time a JavaScript date holds, in
+// milliseconds.
+const maxFormulaTimestamp = 8.64e15
+
+// formulaDateInRange rejects dates that have no four-digit year.
+func formulaDateInRange(date time.Time) (any, bool) {
+	if year := date.Year(); year < 1 || year > 9999 {
+		return nil, false
+	}
+	return date, true
+}
+
+func args0(args []any) any {
+	if len(args) == 0 {
+		return nil
+	}
+	return args[0]
+}
+
+// formulaComparable returns the order of a number or a date.
+func formulaComparable(value any) (float64, bool) {
+	if date, ok := value.(time.Time); ok {
+		return float64(date.UnixMilli()), true
+	}
+	return formulaNumber(value)
+}
+
+// formulaSliceIndex resolves a position as JavaScript does: a negative one
+// counts from the end.
+func formulaSliceIndex(position float64, length int) int {
+	if position < 0 {
+		position += float64(length)
+	}
+	return int(min(max(position, 0), float64(length)))
+}
+
+// formulaReplace replaces up to n matches, or all when n is negative. It gives
+// up once the result is longer than a formula may handle.
+func formulaReplace(re *regexp.Regexp, text string, replacement string, n int) (any, bool) {
+	var out []byte
+	end := 0
+	for _, match := range re.FindAllStringSubmatchIndex(text, n) {
+		out = append(out, text[end:match[0]]...)
+		// Each "$" can insert a match, so check before it is expanded.
+		if len(out)+len(replacement)+strings.Count(replacement, "$")*(match[1]-match[0]) > maxFormulaText {
+			return nil, false
+		}
+		out = re.ExpandString(out, replacement, text, match)
+		end = match[1]
+	}
+	return string(append(out, text[end:]...)), true
 }
 
 // maxFormatDatePattern bounds formatDate pattern length; the pattern comes
@@ -811,15 +1033,8 @@ func computedValuePayload(value any) (any, string, bool) {
 		return nil, "", false
 	}
 	payloadType := strings.ToLower(strings.TrimSpace(stringValue(data["type"])))
-	for _, key := range []string{"value", "result"} {
-		if payload, exists := data[key]; exists {
-			return normalizeComputedPayload(payload, payloadType)
-		}
-	}
-	for _, key := range computedTypedPayloadKeys(payloadType) {
-		if payload, exists := data[key]; exists {
-			return normalizeComputedPayload(payload, payloadType)
-		}
+	if key := computedPayloadKey(data); key != "" {
+		return normalizeComputedPayload(data[key], payloadType)
 	}
 	if payloadType == "date" {
 		if _, ok := data["start_date"]; ok {
@@ -830,6 +1045,17 @@ func computedValuePayload(value any) (any, string, bool) {
 		}
 	}
 	return nil, "", false
+}
+
+// computedPayloadKey returns the key that holds a computed value's payload.
+func computedPayloadKey(data map[string]any) string {
+	payloadType := strings.ToLower(strings.TrimSpace(stringValue(data["type"])))
+	for _, key := range append([]string{"value", "result"}, computedTypedPayloadKeys(payloadType)...) {
+		if _, exists := data[key]; exists {
+			return key
+		}
+	}
+	return ""
 }
 
 func normalizeComputedPayload(payload any, payloadType string) (any, string, bool) {
@@ -902,6 +1128,9 @@ func richTextArray(items []any) bool {
 	return true
 }
 
+// computedLabelKeys are the keys that hold the name of a computed value.
+var computedLabelKeys = []string{"name", "title", "label", "plain_text", "text"}
+
 func computedPlainText(value any) string {
 	switch typed := value.(type) {
 	case nil:
@@ -933,7 +1162,7 @@ func computedPlainText(value any) string {
 		}
 		return strings.Join(parts, ", ")
 	case map[string]any:
-		for _, key := range []string{"name", "title", "label", "plain_text", "text"} {
+		for _, key := range computedLabelKeys {
 			if text := computedPlainText(typed[key]); text != "" {
 				return text
 			}
@@ -941,41 +1170,74 @@ func computedPlainText(value any) string {
 		if date := firstNonBlank(stringValue(typed["start_date"]), stringValue(typed["start"])); date != "" {
 			return date
 		}
-		if payload, _, ok := computedValuePayload(typed); ok {
-			return computedPlainText(payload)
+		// A payload under a label key was read above. Reading it again would
+		// double the work at every level, and a date without a payload is its
+		// own payload.
+		key := computedPayloadKey(typed)
+		if key == "" || slices.Contains(computedLabelKeys, key) {
+			return ""
 		}
-		return ""
+		payload, _, _ := computedValuePayload(typed)
+		return computedPlainText(payload)
 	default:
 		return strings.TrimSpace(fmt.Sprint(value))
 	}
 }
 
-// formulaRegexpCacheSize and formulaRegexpMaxPattern bound the per-render
-// cache of compiled formula patterns: patterns come from page data, and
-// compiled programs can be far larger than their source.
-const (
-	formulaRegexpCacheSize  = 32
-	formulaRegexpMaxPattern = 256
-)
+// formulaRegexpCacheSize bounds the per-render cache of compiled patterns.
+const formulaRegexpCacheSize = 32
 
-// compileFormulaRegexp returns the compiled pattern, or nil when it is invalid.
-// Formula patterns repeat on every row of a column, so short ones are cached
-// for the rest of the render.
-func (ctx formulaEvalContext) compileFormulaRegexp(pattern string) *regexp.Regexp {
+// formulaRegexp returns the pattern, compiled to run over text, or nil when it
+// is invalid or would take too much work. Patterns repeat on every row of a
+// column, so they are cached for the rest of the render.
+func (ctx formulaEvalContext) formulaRegexp(pattern string, text string) *regexp.Regexp {
+	var compiled formulaPattern
+	cached := false
 	if ctx.scratch != nil {
-		if re, ok := ctx.scratch.formulaRegexps[pattern]; ok {
-			return re
+		compiled, cached = ctx.scratch.formulaRegexps[pattern]
+	}
+	if !cached {
+		compiled = compileFormulaPattern(pattern)
+		if !ctx.spend(compiled.steps + len(pattern)) {
+			return nil
 		}
+		if ctx.scratch != nil && len(pattern) <= maxFormulaPattern && len(ctx.scratch.formulaRegexps) < formulaRegexpCacheSize {
+			if ctx.scratch.formulaRegexps == nil {
+				ctx.scratch.formulaRegexps = map[string]formulaPattern{}
+			}
+			ctx.scratch.formulaRegexps[pattern] = compiled
+		}
+	}
+	if compiled.re == nil || !ctx.spend(len(text)*compiled.steps/8) {
+		return nil
+	}
+	return compiled.re
+}
+
+type formulaPattern struct {
+	re    *regexp.Regexp
+	steps int // length of the compiled program; matching takes up to this much per byte
+}
+
+func compileFormulaPattern(pattern string) formulaPattern {
+	if len(pattern) > maxFormulaPattern {
+		return formulaPattern{}
+	}
+	parsed, err := syntax.Parse(pattern, syntax.Perl)
+	if err != nil || parsed.MaxCap() > maxFormulaPatternGroups {
+		return formulaPattern{}
+	}
+	program, err := syntax.Compile(parsed.Simplify())
+	if err != nil {
+		return formulaPattern{}
+	}
+	steps := len(program.Inst)
+	if steps > maxFormulaPatternSteps {
+		return formulaPattern{steps: steps}
 	}
 	re, err := regexp.Compile(pattern)
 	if err != nil {
-		re = nil
+		return formulaPattern{}
 	}
-	if ctx.scratch != nil && len(pattern) <= formulaRegexpMaxPattern && len(ctx.scratch.formulaRegexps) < formulaRegexpCacheSize {
-		if ctx.scratch.formulaRegexps == nil {
-			ctx.scratch.formulaRegexps = map[string]*regexp.Regexp{}
-		}
-		ctx.scratch.formulaRegexps[pattern] = re
-	}
-	return re
+	return formulaPattern{re: re, steps: steps}
 }
