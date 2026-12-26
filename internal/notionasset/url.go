@@ -138,7 +138,9 @@ func source(raw string, depth int) string {
 // DownloadURL accepts only direct HTTPS Notion asset URLs, never attachment IDs.
 func DownloadURL(raw string) string {
 	u := parsed(raw)
-	if !isAssetURL(u) || u.Scheme != "https" {
+	if !isAssetURL(u) || u.Scheme != "https" || !strings.Contains(u.Hostname(), ".") {
+		// Notion's name for its bucket has no dot. Requesting it would ask the
+		// caller's own network for a host of that name.
 		return ""
 	}
 	if inner := proxySource(u); inner != "" && Source(inner) == "" {

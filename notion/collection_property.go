@@ -21,11 +21,7 @@ func visibleCollectionProperties(view collectionView, coll collection) []string 
 }
 
 func visibleCollectionPropertySpecs(view collectionView, coll collection) []collectionViewProperty {
-	key := view.Type + "_properties"
-	raw, ok := view.Format[key].([]any)
-	if !ok && view.Type == "board" {
-		raw, ok = view.Format["board_properties"].([]any)
-	}
+	raw, ok := view.Format[view.Type+"_properties"].([]any)
 	out := make([]collectionViewProperty, 0)
 	if ok {
 		for _, item := range raw {
@@ -45,6 +41,10 @@ func visibleCollectionPropertySpecs(view collectionView, coll collection) []coll
 				})
 			}
 		}
+	}
+	if len(out) == 0 && len(raw) > 0 {
+		// The author hid every property, so only the page name is left to show.
+		out = append(out, collectionViewProperty{Property: "title", Width: collectionViewPropertyWidth(nil, coll.Schema["title"])})
 	}
 	if len(out) == 0 {
 		// No view-configured columns: fall back to the title plus up to five
@@ -233,45 +233,85 @@ func collectionCoverHTML(rm recordMap, row block, input RenderInput, covers ...m
 		case "none":
 			return ""
 		case "page_content", "page_content_first":
-			seen := map[string]bool{}
-			var visit func(block) string
-			visit = func(current block) string {
-				if seen[current.ID] || len(seen) >= 128 {
-					return ""
-				}
-				seen[current.ID] = true
-				if current.Type == "image" {
-					src := resolvedAssetSourceURL(input, rm, current.ID, plainText(current.Properties["source"]))
-					if src != "" {
-						return collectionCoverImage(src, alt)
-					}
-				}
-				for _, id := range current.Content {
-					if child, ok := rm.Block[NormalizeID(id)]; ok {
-						if image := visit(child); image != "" {
-							return image
-						}
-					}
-				}
-				return ""
-			}
-			return visit(row)
-		case "property":
-			source := plainText(row.Properties[stringValue(cover["property"])])
-			if src := resolvedAssetAliasURL(input, rm, source); src != "" {
+			if src := firstContentImageURL(rm, row, input); src != "" {
 				return collectionCoverImage(src, alt)
+			}
+			return ""
+		case "property":
+			for _, file := range collectionFileCandidates(row.Properties[stringValue(cover["property"])]) {
+				if !mayBeImageFile(file.Source) {
+					continue
+				}
+				src := firstNonBlank(
+					resolvedAssetAliasURL(input, rm, file.Source),
+					resolvedAssetAliasURL(input, rm, file.Label),
+					safeExternalImageURL(file.Source),
+				)
+				if src != "" {
+					return collectionCoverImage(src, alt)
+				}
 			}
 			return ""
 		}
 	}
 	cover := stringValue(row.Format["page_cover"])
-	if src := resolvedAssetURL(input, rm, row.ID, "cover", cover); src != "" {
+	if src := firstNonBlank(resolvedAssetURL(input, rm, row.ID, "cover", cover), safeExternalImageURL(cover)); src != "" {
 		return collectionCoverImage(src, alt)
 	}
 	if icon := pageIconHTML(rm, row, input); icon != "" && (len(covers) == 0 || covers[0] == nil) {
 		return `<div class="notion-collection-card__cover notion-collection-card__cover--icon">` + icon + `</div>`
 	}
 	return ""
+}
+
+// Limits of the search for a card's cover image: a page may list any number of
+// blocks, and a database shows a card for each of its pages.
+const (
+	maxCoverSearchBlocks   = 128
+	maxCoverSearchChildren = 1024
+)
+
+// firstContentImageURL returns the first image in a page's content that can be
+// shown.
+func firstContentImageURL(rm recordMap, page block, input RenderInput) string {
+	seen := map[string]bool{}
+	children := 0
+	var visit func(block) string
+	visit = func(current block) string {
+		if seen[current.ID] {
+			return ""
+		}
+		seen[current.ID] = true
+		if current.Type == "image" {
+			source := plainText(current.Properties["source"])
+			if src := firstNonBlank(resolvedAssetSourceURL(input, rm, current.ID, source), safeExternalImageURL(source)); src != "" {
+				return src
+			}
+		}
+		for _, id := range current.Content {
+			if children++; len(seen) >= maxCoverSearchBlocks || children > maxCoverSearchChildren {
+				return ""
+			}
+			if child, ok := rm.Block[NormalizeID(id)]; ok {
+				if src := visit(child); src != "" {
+					return src
+				}
+			}
+		}
+		return ""
+	}
+	return visit(page)
+}
+
+// mayBeImageFile reports whether a file's name allows an image. Many image
+// addresses have no extension.
+func mayBeImageFile(source string) bool {
+	switch strings.ToLower(path.Ext(fileLabel(source))) {
+	case "", ".apng", ".avif", ".bmp", ".gif", ".heic", ".heif", ".ico", ".jpeg", ".jpg", ".png", ".svg", ".tif", ".tiff", ".webp":
+		return true
+	default:
+		return false
+	}
 }
 
 func collectionPropertyName(coll collection, property string) string {
@@ -369,9 +409,9 @@ func checkedAttr(checked bool) string {
 
 func renderCollectionURL(value string) string {
 	value = strings.TrimSpace(value)
-	if href := safeAttrURL(value); href != "" {
+	if href := safeAuthorURL(value); href != "" {
 		label := collectionURLLabel(value)
-		return `<a class="notion-property-url" href="` + href + `" rel="noopener noreferrer"` +
+		return `<a class="notion-property-url"` + attr("href", href) + ` rel="noopener noreferrer"` +
 			attr("title", value) + attr("aria-label", value) + `>` + html.EscapeString(label) + `</a>`
 	}
 	return html.EscapeString(value)
@@ -730,7 +770,7 @@ func renderCollectionFiles(value any, rm recordMap, input RenderInput) string {
 			resolvedAssetAliasURL(input, rm, file.Source),
 			resolvedAssetAliasURL(input, rm, file.Label),
 		)
-		href := safeURL(firstNonBlank(resolved, file.Source))
+		href := firstNonBlank(resolved, safeAuthorURL(file.Source))
 		if href == "" || (resolved == "" && isNotionHostedURL(file.Source)) {
 			b.WriteString(`<span>`)
 			b.WriteString(html.EscapeString(file.DisplayLabel()))

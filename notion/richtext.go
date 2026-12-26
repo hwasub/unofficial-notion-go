@@ -74,11 +74,16 @@ func escapeRichTextText(text string) string {
 	return strings.ReplaceAll(html.EscapeString(text), "\n", "<br>")
 }
 
+// maxDecorations bounds the decorations read from one rich-text part. Each may
+// copy the part's text; Notion writes a handful.
+const maxDecorations = 32
+
 func applyDecorations(text string, rawText string, decorations any, resolver mentionResolver) string {
 	raw, ok := decorations.([]any)
 	if !ok {
 		return text
 	}
+	raw = raw[:min(len(raw), maxDecorations)]
 	bold := false
 	italic := false
 	strike := false
@@ -374,7 +379,7 @@ func resolvedMentionHTML(resolver mentionResolver, kind string, item []any, rawT
 }
 
 func notionMentionResolver(rm recordMap, input RenderInput) mentionResolver {
-	return func(kind string, value any, rawText string) string {
+	return rm.boundedMentions(func(kind string, value any, rawText string) string {
 		switch kind {
 		case "a":
 			id := stringValue(value)
@@ -434,11 +439,25 @@ func notionMentionResolver(rm recordMap, input RenderInput) mentionResolver {
 		default:
 			return ""
 		}
+	})
+}
+
+// boundedMentions stops resolving mentions once their total size passes what
+// one page may hold. A mention of a few bytes can name a record with a very
+// long title, and one block can hold any number of them.
+func (rm recordMap) boundedMentions(resolve mentionResolver) mentionResolver {
+	return func(kind string, value any, rawText string) string {
+		if !rm.withinOutput() {
+			return ""
+		}
+		rendered := resolve(kind, value, rawText)
+		rm.spendExpansion(len(rendered))
+		return rendered
 	}
 }
 
 func linkedTitleMentionResolver(rm recordMap, input RenderInput) mentionResolver {
-	return func(kind string, value any, rawText string) string {
+	return rm.boundedMentions(func(kind string, value any, rawText string) string {
 		switch kind {
 		case "u":
 			return userMentionHTML(rm, value, rawText, input)
@@ -449,7 +468,7 @@ func linkedTitleMentionResolver(rm recordMap, input RenderInput) mentionResolver
 		default:
 			return ""
 		}
-	}
+	})
 }
 
 // userMentionHTML renders a user mention with the user's display name, or with
@@ -498,7 +517,7 @@ func mentionRawTextLabel(rawText string) string {
 }
 
 func externalObjectURL(blk block) string {
-	return safeURL(firstNonBlank(
+	return safeAuthorURL(firstNonBlank(
 		stringValue(blk.Format["original_url"]),
 		stringValue(blk.Format["uri"]),
 		blockSource(blk),
@@ -754,6 +773,7 @@ func likelyDisplayEquationDelimiter(value string) bool {
 }
 
 func latexPlainTextTailIndex(value string) int {
+	command := strings.IndexByte(value, '\\')
 	for _, sep := range []string{`}(`, `)(`} {
 		offset := 0
 		for {
@@ -762,9 +782,8 @@ func latexPlainTextTailIndex(value string) int {
 				break
 			}
 			idx += offset
-			prefix := value[:idx+1]
 			suffix := value[idx+1:]
-			if strings.Contains(prefix, `\`) && containsPlainMathUnicodePrefix(suffix, 32) {
+			if command >= 0 && command < idx && containsPlainMathUnicodePrefix(suffix, 32) {
 				return idx + 1
 			}
 			offset = idx + len(sep)
@@ -875,7 +894,7 @@ func blockSource(blk block) string {
 		stringValue(blk.Format["uri"]),
 		formatNestedString(blk.Format["drive_properties"], "url"),
 	} {
-		if safe := safeURL(value); safe != "" {
+		if safe := safeAuthorURL(value); safe != "" {
 			return safe
 		}
 	}

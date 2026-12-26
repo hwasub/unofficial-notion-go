@@ -32,14 +32,16 @@ asset-serving pattern the library expects. It serves only detected image, audio,
 and video bytes inline; other files are sent as downloads.
 
 ```sh
-go run ./examples/server -addr :8080 -js examples/notion.js
+go run ./examples/server -js examples/notion.js
 ```
 
 Open <http://localhost:8080/> and paste a public Notion page URL. The
 stylesheet served at `/notion.css` defaults to the embedded `notion.StyleCSS()`;
 pass `-css <path>` to serve a custom file, or `-css none` to skip it. Page
 aliases, mentions, and database rows use the internal `/render?id=<page-id>`
-route, so they remain navigable inside the demo.
+route, so they remain navigable inside the demo. Both servers accept
+connections from this computer only; pass `-addr :8080` to open them to the
+network, for example inside a container.
 
 ## `fullapp` — starter app
 
@@ -50,7 +52,7 @@ from a pinned CDN URL for equation hydration, and stores downloaded Notion
 assets on disk before re-serving them under `/assets/`.
 
 ```sh
-go run ./examples/fullapp -addr :8080
+go run ./examples/fullapp
 ```
 
 Open <http://localhost:8080/> and paste a public Notion page URL. Flags:

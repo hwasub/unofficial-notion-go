@@ -9,22 +9,12 @@ import (
 )
 
 func safeEmbedURL(blockType string, raw string) string {
-	raw = safeURL(raw)
-	if raw == "" || strings.HasPrefix(raw, "/") {
+	parsed := embedAddress(raw)
+	if parsed == nil {
 		return ""
 	}
-	parsed, err := url.Parse(raw)
-	if err != nil {
-		return ""
-	}
-	// Upgrade http embeds to https. Passthrough provider branches return the
-	// input URL verbatim; on an HTTPS page an http:// iframe is blocked as
-	// mixed content, so the embed would silently fail to load.
-	if parsed.Scheme == "http" {
-		parsed.Scheme = "https"
-		raw = parsed.String()
-	}
-	host := strings.ToLower(parsed.Hostname())
+	raw = parsed.String()
+	host := parsed.Host
 	cleanPath := strings.Trim(parsed.EscapedPath(), "/")
 	segments := pathSegments(parsed.Path)
 	switch {
@@ -48,7 +38,7 @@ func safeEmbedURL(blockType string, raw string) string {
 		if blockType == "figma" || blockType == "embed" {
 			return "https://www.figma.com/embed?embed_host=unofficial-notion-go&url=" + url.QueryEscape(raw)
 		}
-	case (host == "www.google.com" || host == "google.com") && strings.HasPrefix(cleanPath, "maps/embed"):
+	case (host == "www.google.com" || host == "google.com") && isMapsEmbedPath(cleanPath):
 		return raw
 	case host == "maps.google.com":
 		if embed := googleMapsEmbedURL(parsed, segments, raw); embed != "" {
@@ -105,7 +95,9 @@ func safeEmbedURL(blockType string, raw string) string {
 			return embed
 		}
 	case host == "replit.com" || host == "www.replit.com":
-		return withEmbedParam(raw)
+		if len(segments) >= 2 && strings.HasPrefix(segments[0], "@") {
+			return withEmbedParam(raw)
+		}
 	case host == "miro.com" || host == "www.miro.com":
 		if len(segments) >= 3 && segments[0] == "app" && segments[1] == "live-embed" {
 			return raw
@@ -127,6 +119,30 @@ func safeEmbedURL(blockType string, raw string) string {
 		}
 	}
 	return ""
+}
+
+// embedAddress parses the address of an embed for the provider checks. Those
+// allow a frame by its host and path, so an address that a browser would
+// resolve to another path (dot segments) or that carries credentials or another
+// port is refused. http becomes https: a page served over HTTPS cannot load an
+// http frame.
+func embedAddress(raw string) *url.URL {
+	parsed, err := url.Parse(safeURL(raw))
+	if err != nil || parsed.Host == "" || parsed.User != nil || (parsed.Port() != "" && parsed.Port() != "443") {
+		return nil
+	}
+	for segment := range strings.SplitSeq(parsed.Path, "/") {
+		if segment == "." || segment == ".." {
+			return nil
+		}
+	}
+	parsed.Scheme = "https"
+	parsed.Host = strings.ToLower(parsed.Hostname())
+	return parsed
+}
+
+func isMapsEmbedPath(path string) bool {
+	return path == "maps/embed" || strings.HasPrefix(path, "maps/embed/")
 }
 
 func youtubeEmbedURL(videoID string, query url.Values) string {
@@ -349,9 +365,12 @@ func embedProviderClass(raw string) string {
 }
 
 func googleMapsEmbedURL(parsed *url.URL, segments []string, raw string) string {
-	host := strings.ToLower(parsed.Hostname())
+	host := parsed.Host
 	cleanPath := strings.Trim(parsed.EscapedPath(), "/")
-	if (host == "www.google.com" || host == "google.com") && strings.HasPrefix(cleanPath, "maps/embed") {
+	if host == "maps.google.com" && cleanPath != "" && segments[0] != "maps" {
+		return ""
+	}
+	if (host == "www.google.com" || host == "google.com") && isMapsEmbedPath(cleanPath) {
 		return raw
 	}
 	query := strings.TrimSpace(firstNonBlank(parsed.Query().Get("q"), parsed.Query().Get("query")))
@@ -531,7 +550,7 @@ func embedPath(base string, segments ...string) string {
 	escaped := make([]string, 0, len(segments))
 	for _, segment := range segments {
 		segment = strings.TrimSpace(segment)
-		if segment == "" {
+		if segment == "" || segment == "." || segment == ".." {
 			return ""
 		}
 		escaped = append(escaped, url.PathEscape(segment))

@@ -35,7 +35,7 @@ func collectionDateBuckets(rm recordMap, coll collection, rowIDs []string, dateP
 		if !ok {
 			continue
 		}
-		label, key := collectionDateLabelAndKey(row.Properties[dateProperty], layouts)
+		label, key := collectionDateLabelAndKey(collectionDateValue(row, coll, dateProperty, input), layouts)
 		if key == "" {
 			unscheduled = append(unscheduled, id)
 			continue
@@ -72,7 +72,7 @@ func collectionTimelineEntries(rm recordMap, coll collection, rowIDs []string, d
 		if !ok {
 			continue
 		}
-		entry, ok := collectionTimelineEntryForRow(id, row.Properties[dateProperty], layouts)
+		entry, ok := collectionTimelineEntryForRow(id, collectionDateValue(row, coll, dateProperty, input), layouts)
 		if !ok {
 			unscheduled = append(unscheduled, id)
 			continue
@@ -89,6 +89,29 @@ func collectionTimelineEntries(rm recordMap, coll collection, rowIDs []string, d
 		return entries[i].RowID < entries[j].RowID
 	})
 	return entries, unscheduled
+}
+
+// collectionDateValue returns the date that places a row in a calendar or
+// timeline. The created and edited times are fields of the row's page, not
+// properties, and count as the day in the caller's time zone.
+func collectionDateValue(row block, coll collection, property string, input RenderInput) any {
+	value := row.Properties[property]
+	if !collectionPropertyValueEmpty(value) {
+		return value
+	}
+	var timestamp any
+	switch coll.Schema[property].Type {
+	case "created_time":
+		timestamp = row.CreatedTime
+	case "last_edited_time":
+		timestamp = row.LastEditedTime
+	default:
+		return value
+	}
+	if day := dateKey(blockTimestampValue(timestamp, input.Location)); day != "" {
+		return map[string]any{"start_date": day}
+	}
+	return value
 }
 
 func collectionTimelineEntryForRow(rowID string, value any, layouts dateLayouts) (collectionTimelineEntry, bool) {

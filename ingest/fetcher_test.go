@@ -31,6 +31,7 @@ type collectionCall struct {
 	CollectionID string
 	ViewID       string
 	SpaceID      string
+	UserTimeZone string
 }
 
 func (f *fakePageClient) GetPage(_ context.Context, pageID string, opts notionapi.PageOptions) (map[string]any, error) {
@@ -54,7 +55,7 @@ func (f *fakePageClient) AddSignedURLs(_ context.Context, recordMap map[string]a
 }
 
 func (f *fakePageClient) GetCollectionData(_ context.Context, collectionID string, viewID string, _ any, opts notionapi.CollectionOptions) (map[string]any, error) {
-	f.collectionCalls = append(f.collectionCalls, collectionCall{CollectionID: collectionID, ViewID: viewID, SpaceID: opts.SpaceID})
+	f.collectionCalls = append(f.collectionCalls, collectionCall{CollectionID: collectionID, ViewID: viewID, SpaceID: opts.SpaceID, UserTimeZone: opts.UserTimeZone})
 	if f.collectionDataFunc != nil {
 		return f.collectionDataFunc(collectionID, viewID)
 	}
@@ -506,7 +507,7 @@ func TestRepairProcessesCollectionViewsDiscoveredDuringRepair(t *testing.T) {
 			viewA: map[string]any{"value": map[string]any{"id": viewA, "type": "table", "format": map[string]any{}}},
 		},
 	}
-	if _, err := repairCollectionQueries(context.Background(), client, recordMap, "", 0, func(string, map[string]any) {}); err != nil {
+	if _, err := repairCollectionQueries(context.Background(), client, recordMap, "", 0, "", func(string, map[string]any) {}); err != nil {
 		t.Fatal(err)
 	}
 	want := []collectionCall{
@@ -537,7 +538,7 @@ func TestRepairPreservesExistingQueryWhenReducerResultsMalformed(t *testing.T) {
 			collectionID: map[string]any{viewID: existingQuery},
 		},
 	}
-	if _, err := repairCollectionQueries(context.Background(), client, recordMap, "", 0, func(string, map[string]any) {}); err != nil {
+	if _, err := repairCollectionQueries(context.Background(), client, recordMap, "", 0, "", func(string, map[string]any) {}); err != nil {
 		t.Fatal(err)
 	}
 	if len(client.collectionCalls) != 1 {
@@ -564,7 +565,7 @@ func TestRepairDeduplicatesViewIDs(t *testing.T) {
 			viewID: map[string]any{"value": map[string]any{"id": viewID, "type": "table", "format": map[string]any{}}},
 		},
 	}
-	if _, err := repairCollectionQueries(context.Background(), client, recordMap, "", 0, func(string, map[string]any) {}); err != nil {
+	if _, err := repairCollectionQueries(context.Background(), client, recordMap, "", 0, "", func(string, map[string]any) {}); err != nil {
 		t.Fatal(err)
 	}
 	if len(client.collectionCalls) != 1 {
@@ -592,7 +593,7 @@ func TestRepairStopsAtCallBudget(t *testing.T) {
 		"collection_view": collectionViews,
 	}
 	var budgetLogged bool
-	report, err := repairCollectionQueries(context.Background(), client, recordMap, "", 0, func(event string, _ map[string]any) {
+	report, err := repairCollectionQueries(context.Background(), client, recordMap, "", 0, "", func(event string, _ map[string]any) {
 		if event == "notion_collection_repair_budget_exhausted" {
 			budgetLogged = true
 		}
@@ -626,7 +627,7 @@ func TestRepairReportsFailedView(t *testing.T) {
 			viewID: map[string]any{"value": map[string]any{"id": viewID, "type": "table", "format": map[string]any{}}},
 		},
 	}
-	report, err := repairCollectionQueries(context.Background(), client, recordMap, "", 0, func(string, map[string]any) {})
+	report, err := repairCollectionQueries(context.Background(), client, recordMap, "", 0, "", func(string, map[string]any) {})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -806,5 +807,25 @@ func TestFetchSnapshotLoadsRecordsReferencedByRepairedRows(t *testing.T) {
 	}
 	if len(unrepaired.loadCalls) != 0 {
 		t.Fatalf("LoadReferencedRecords calls without repair = %d, want 0", len(unrepaired.loadCalls))
+	}
+}
+
+func TestFetchSnapshotPassesTheTimeZone(t *testing.T) {
+	const rootID, viewID, collectionID = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa", "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb", "cccccccc-cccc-cccc-cccc-cccccccccccc"
+	client := &fakePageClient{
+		getPageRecordMap: map[string]any{
+			"block":           map[string]any{rootID: map[string]any{"value": map[string]any{"id": rootID, "type": "collection_view_page", "collection_id": collectionID, "view_ids": []any{viewID}}}},
+			"collection_view": map[string]any{viewID: map[string]any{"value": map[string]any{"id": viewID, "type": "table"}}},
+		},
+		collectionData: map[string]any{},
+	}
+	if _, err := FetchSnapshot(context.Background(), FetchRequest{PageID: rootID}, RequestLimits{}, FetchOptions{Client: client, UserTimeZone: "Asia/Seoul"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := client.getPageOptions[0].UserTimeZone; got != "Asia/Seoul" {
+		t.Errorf("page time zone = %q", got)
+	}
+	if len(client.collectionCalls) != 1 || client.collectionCalls[0].UserTimeZone != "Asia/Seoul" {
+		t.Errorf("repair calls = %+v", client.collectionCalls)
 	}
 }

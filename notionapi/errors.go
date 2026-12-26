@@ -53,9 +53,12 @@ func (e *HTTPError) Error() string {
 	return message
 }
 
+// maxRetryAfterMS is the longest delay RetryAfterToMS returns: one day.
+const maxRetryAfterMS = 24 * 60 * 60 * 1000
+
 // RetryAfterToMS converts an HTTP Retry-After header value to milliseconds,
 // relative to now. It accepts either a delay in seconds or an HTTP date, rounding
-// fractional seconds up. It returns 0 when value is empty, unparseable, or refers
+// fractional seconds up, and is at most one day. It returns 0 when value is empty, unparseable, or refers
 // to a time already in the past.
 func RetryAfterToMS(value string, now time.Time) int {
 	value = strings.TrimSpace(value)
@@ -63,14 +66,14 @@ func RetryAfterToMS(value string, now time.Time) int {
 		return 0
 	}
 	if seconds, err := strconv.ParseFloat(value, 64); err == nil && seconds >= 0 {
-		return int(seconds*1000 + 0.999999)
+		return int(min(seconds*1000+0.999999, maxRetryAfterMS))
 	}
 	if parsed, err := httpTimeParse(value); err == nil {
 		delta := parsed.Sub(now)
 		if delta < 0 {
 			return 0
 		}
-		return int(delta / time.Millisecond)
+		return int(min(delta/time.Millisecond, maxRetryAfterMS))
 	}
 	return 0
 }

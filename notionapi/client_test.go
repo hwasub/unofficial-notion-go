@@ -1339,13 +1339,12 @@ func TestFetchCollectionsSkipsJobsAfterCancel(t *testing.T) {
 	defer server.Close()
 
 	client := New(WithAPIBaseURL(server.URL)).normalized()
-	recordMap := map[string]any{"collection_view": map[string]any{}}
 	instances := []collectionInstance{
 		{CollectionID: "c1", ViewID: "v1"},
 		{CollectionID: "c2", ViewID: "v2"},
 		{CollectionID: "c3", ViewID: "v3"},
 	}
-	results := client.fetchCollections(ctx, recordMap, instances, PageOptions{Concurrency: 1})
+	results := client.fetchCollections(ctx, instances, PageOptions{Concurrency: 1})
 	if got := atomic.LoadInt32(&queryCollectionCalls); got != 1 {
 		t.Fatalf("queryCollection calls = %d, want 1", got)
 	}

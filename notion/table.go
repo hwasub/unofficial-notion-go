@@ -5,6 +5,8 @@ import (
 	"html"
 	"sort"
 	"strings"
+
+	"github.com/hwasub/unofficial-notion-go/internal/notionrecordmap"
 )
 
 func renderTable(out *strings.Builder, rm recordMap, blk block, input RenderInput) {
@@ -31,6 +33,9 @@ func renderTable(out *strings.Builder, rm recordMap, blk block, input RenderInpu
 	}
 	out.WriteString(`<tbody>`)
 	for rowIndex, row := range rows {
+		if !rm.withinOutput() {
+			break
+		}
 		rowColumns := columns
 		if len(rowColumns) == 0 {
 			rowColumns = tableRowColumns(row)
@@ -154,7 +159,7 @@ func tableColumnOrder(blk block) []string {
 			columns = append(columns, column)
 		}
 	}
-	return columns
+	return notionrecordmap.DedupeStrings(columns)
 }
 
 func tableRowColumns(row block) []string {

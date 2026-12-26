@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -33,7 +34,7 @@ type CacheStats struct {
 // renderCacheVersion is mixed into disk cache keys so renderer, sanitizer,
 // template-contract, and local JS/CSS contract changes can invalidate cached
 // Notion HTML without rewriting database rows.
-const renderCacheVersion = "v8"
+const renderCacheVersion = "v9"
 
 var (
 	renderCacheMu sync.RWMutex
@@ -66,23 +67,43 @@ type DiskRenderCache struct {
 // so files written by other processes sharing the directory are counted.
 const renderCacheRescanPuts = 64
 
-// InitRenderCache enables the Notion render cache using os.TempDir. Passing a
-// non-positive budget disables the cache.
+// InitRenderCache enables the Notion render cache in a directory of os.TempDir
+// that only the current user can open. Passing a non-positive budget disables
+// the cache, and so does a directory that belongs to someone else.
 func InitRenderCache(maxBytes int64) {
-	initRenderCache(maxBytes, filepath.Join(os.TempDir(), "unofficial-notion-go", "notion-render"))
+	initRenderCache(maxBytes, filepath.Join(os.TempDir(), "unofficial-notion-go-"+strconv.Itoa(os.Getuid())))
 }
 
 func initRenderCache(maxBytes int64, dir string) {
 	renderCacheMu.Lock()
 	defer renderCacheMu.Unlock()
-	if maxBytes <= 0 {
+	dir = strings.TrimSpace(dir)
+	if maxBytes <= 0 || makePrivateDir(dir) != nil {
 		renderCache = nil
 		return
 	}
 	renderCache = &DiskRenderCache{
-		dir:      strings.TrimSpace(dir),
+		dir:      dir,
 		maxBytes: maxBytes,
 	}
+}
+
+// makePrivateDir creates dir for the current user alone. The directory for
+// temporary files is shared, so another user may have made dir first, or a link
+// in its place, to read cached pages or to plant HTML of their own.
+func makePrivateDir(dir string) error {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	if !isOwnDir(dir) {
+		return fmt.Errorf("notion: %s is not a directory of the current user", dir)
+	}
+	return os.Chmod(dir, 0o700)
+}
+
+func isOwnDir(dir string) bool {
+	info, err := os.Lstat(dir)
+	return err == nil && info.IsDir() && ownedByCurrentUser(info)
 }
 
 func currentRenderCache() *DiskRenderCache {
@@ -265,7 +286,11 @@ func (c *DiskRenderCache) Do(key string, load func() (string, error)) (string, e
 // the hit and miss statistics, so a call is never counted as both.
 func (c *DiskRenderCache) get(key string, count bool) (string, bool) {
 	path := c.pathFor(key)
-	data, err := os.ReadFile(path)
+	var data []byte
+	err := fs.ErrNotExist
+	if isOwnDir(c.dir) {
+		data, err = os.ReadFile(path)
+	}
 	if err != nil {
 		if count {
 			c.misses.Add(1)
@@ -282,6 +307,9 @@ func (c *DiskRenderCache) get(key string, count bool) (string, bool) {
 
 func (c *DiskRenderCache) put(key string, value string) error {
 	path := c.pathFor(key)
+	if err := makePrivateDir(c.dir); err != nil {
+		return err
+	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}

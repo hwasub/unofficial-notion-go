@@ -67,7 +67,7 @@ func (c *Client) syncRecords(ctx context.Context, table string, ids []string, ba
 				"version": -1,
 			})
 		}
-		response, err := c.Fetch(ctx, "syncRecordValuesMain", map[string]any{"requests": requests}, nil, nil)
+		response, err := c.fetchRead(ctx, "syncRecordValuesMain", map[string]any{"requests": requests}, nil, nil)
 		if err != nil {
 			return nil, err
 		}

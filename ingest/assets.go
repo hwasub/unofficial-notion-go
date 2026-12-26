@@ -398,14 +398,14 @@ func filenameFromURL(value string) string {
 		return ""
 	}
 	if strings.HasPrefix(value, "attachment:") {
-		parts := strings.Split(value, ":")
-		return decodeURLComponent(parts[len(parts)-1])
+		_, name, _ := strings.Cut(strings.TrimPrefix(value, "attachment:"), ":")
+		return decodeURLComponent(notionrecordmap.FirstNonEmpty(name, strings.TrimPrefix(value, "attachment:")))
 	}
 	parsed, err := url.Parse(value)
 	if err != nil {
 		return ""
 	}
-	if (parsed.Hostname() == "notion.so" || parsed.Hostname() == "www.notion.so") && strings.HasPrefix(parsed.EscapedPath(), "/image/") {
+	if notionasset.IsHost(parsed.Hostname()) && strings.HasPrefix(parsed.EscapedPath(), "/image/") {
 		target := decodeURLComponent(strings.TrimPrefix(parsed.EscapedPath(), "/image/"))
 		if target != "" && target != value {
 			return filenameFromURL(target)

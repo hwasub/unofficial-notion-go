@@ -139,7 +139,7 @@ func linkedPageID(blk block) (string, bool) {
 	return "", false
 }
 
-func renderHeading(out *strings.Builder, level int, text string, blk block, input RenderInput) {
+func renderHeading(out *strings.Builder, rm recordMap, level int, text string, blk block, input RenderInput) {
 	if level < 1 || level > 4 {
 		level = 3
 	}
@@ -149,7 +149,7 @@ func renderHeading(out *strings.Builder, level int, text string, blk block, inpu
 	out.WriteString(blockClassAttr(blk))
 	if anchor := headingAnchor(blk.ID); anchor != "" {
 		out.WriteString(` id="`)
-		out.WriteString(html.EscapeString(anchor))
+		out.WriteString(html.EscapeString(rm.uniqueElementID(anchor)))
 		out.WriteString(`"`)
 	}
 	out.WriteString(`>`)
@@ -170,7 +170,7 @@ func renderToggleHeading(out *strings.Builder, rm recordMap, blk block, input Re
 	out.WriteString(blockClassAttr(blk, "notion-toggle-heading", "notion-toggle-heading--h"+fmt.Sprint(level)))
 	if anchor := headingAnchor(blk.ID); anchor != "" {
 		out.WriteString(` id="`)
-		out.WriteString(html.EscapeString(anchor))
+		out.WriteString(html.EscapeString(rm.uniqueElementID(anchor)))
 		out.WriteString(`"`)
 	}
 	headingTag := "h" + fmt.Sprint(level)
@@ -184,6 +184,15 @@ func renderToggleHeading(out *strings.Builder, rm recordMap, blk block, input Re
 	renderChildren(out, rm, blk, input, depth)
 	out.WriteString(`</details>`)
 	return true
+}
+
+func notionIsHeading(blockType string) bool {
+	switch blockType {
+	case "header", "sub_header", "sub_sub_header", "header_4":
+		return true
+	default:
+		return false
+	}
 }
 
 func notionHeadingLevel(blockType string) int {
@@ -348,11 +357,15 @@ func renderTabBlock(out *strings.Builder, rm recordMap, blk block, input RenderI
 	if base == "" {
 		base = "block"
 	}
+	base = rm.uniqueElementID("notion-tab-" + base)
 	out.WriteString(`<div class="notion-tab-block" data-notion-tabs>`)
 	out.WriteString(`<div class="notion-tab-list" role="tablist" aria-label="`)
 	out.WriteString(html.EscapeString(input.t("notion.tabs", "Tabs")))
 	out.WriteString(`">`)
 	for i, tabID := range tabIDs {
+		if !rm.withinOutput() {
+			break
+		}
 		tab := rm.Block[tabID]
 		label := plainText(tab.titleDecoration())
 		if label == "" {
@@ -385,6 +398,9 @@ func renderTabBlock(out *strings.Builder, rm recordMap, blk block, input RenderI
 	}
 	out.WriteString(`</div>`)
 	for i, tabID := range tabIDs {
+		if !rm.withinOutput() {
+			break
+		}
 		tab := rm.Block[tabID]
 		buttonID, panelID := notionTabIDs(base, i)
 		out.WriteString(`<section class="notion-tab-panel" role="tabpanel" tabindex="0" id="`)
@@ -402,9 +418,10 @@ func renderTabBlock(out *strings.Builder, rm recordMap, blk block, input RenderI
 	out.WriteString(`</div>`)
 }
 
+// notionTabIDs returns the element IDs of a tab and its panel.
 func notionTabIDs(base string, index int) (string, string) {
 	suffix := strconv.Itoa(index)
-	return "notion-tab-" + base + "-tab-" + suffix, "notion-tab-" + base + "-panel-" + suffix
+	return base + "-tab-" + suffix, base + "-panel-" + suffix
 }
 
 func renderTransclusionReference(out *strings.Builder, rm recordMap, blk block, input RenderInput, depth int) {

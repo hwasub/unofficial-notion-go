@@ -32,14 +32,16 @@ const (
 	// all of its assets, bounding a single request's disk use.
 	defaultMaxTotalAssetBytes = 512 << 20
 	katexCSSURL               = "https://cdn.jsdelivr.net/npm/katex@0.19.1/dist/katex.min.css"
+	katexCSSIntegrity         = "sha384-WwGtaC6ywCHxA5cstpj/3+xIZvTez8dq2IcBQaXRkenHZ7FVVq1ZROtURwfbtTlG"
 	katexJSURL                = "https://cdn.jsdelivr.net/npm/katex@0.19.1/dist/katex.min.js"
+	katexJSIntegrity          = "sha384-a1WQdjRj162i159OYq041X6I4K8NenkrI09LlPmiHg0YOb7CR+wJOraXwK9abpnE"
 )
 
 //go:embed static
 var embeddedStatic embed.FS
 
 func main() {
-	addr := flag.String("addr", ":8080", "listen address")
+	addr := flag.String("addr", "127.0.0.1:8080", "listen address; the default accepts connections from this computer only")
 	assetDir := flag.String("asset-dir", "", "directory for downloaded Notion assets; default: a temporary directory")
 	maxAssets := flag.Int("max-assets", 200, "maximum Notion assets to discover and proxy per render")
 	maxTotalBytes := flag.Int64("max-total-bytes", defaultMaxTotalAssetBytes, "maximum total bytes of assets to download per render")
@@ -360,8 +362,20 @@ func cacheStatic(next http.Handler) http.Handler {
 	})
 }
 
+// writeHTML sends a page with headers that limit what it can do. Scripts and
+// styles come from this origin and the pinned KaTeX files; images, media and
+// embeds may also come from other HTTPS sites.
 func writeHTML(w http.ResponseWriter, status int, html string) {
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	header := w.Header()
+	header.Set("Content-Type", "text/html; charset=utf-8")
+	header.Set("X-Content-Type-Options", "nosniff")
+	header.Set("Referrer-Policy", "strict-origin-when-cross-origin")
+	header.Set("Content-Security-Policy", "default-src 'none'; "+
+		"script-src 'self' "+katexJSURL+"; "+
+		"style-src 'self' 'unsafe-inline' "+katexCSSURL+"; "+
+		"font-src https://cdn.jsdelivr.net/npm/katex@0.19.1/; "+
+		"img-src 'self' https:; media-src 'self' https:; frame-src https:; "+
+		"base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
 	w.WriteHeader(status)
 	io.WriteString(w, html)
 }
@@ -395,10 +409,14 @@ func document(title, currentURL, body string) string {
 	out.WriteString(`<link rel="stylesheet" href="/static/fullapp.css">`)
 	out.WriteString(`<link rel="stylesheet" href="`)
 	out.WriteString(katexCSSURL)
-	out.WriteString(`">`)
+	out.WriteString(`" integrity="`)
+	out.WriteString(katexCSSIntegrity)
+	out.WriteString(`" crossorigin="anonymous">`)
 	out.WriteString(`<script defer src="`)
 	out.WriteString(katexJSURL)
-	out.WriteString(`"></script>`)
+	out.WriteString(`" integrity="`)
+	out.WriteString(katexJSIntegrity)
+	out.WriteString(`" crossorigin="anonymous"></script>`)
 	out.WriteString(`<script defer src="/static/notion.js"></script>`)
 	out.WriteString(`</head><body><header class="fullapp-topbar">`)
 	out.WriteString(`<a class="fullapp-brand" href="/">unofficial-notion-go</a>`)

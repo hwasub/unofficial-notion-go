@@ -47,7 +47,7 @@ keeps linked pages navigable:
 ```sh
 git clone https://github.com/hwasub/unofficial-notion-go.git
 cd unofficial-notion-go
-go run ./examples/fullapp -addr :8080
+go run ./examples/fullapp
 ```
 
 Open <http://localhost:8080/>, paste a public page URL, and select **Render**.
@@ -59,7 +59,7 @@ production deployment.
 Install the current release explicitly:
 
 ```sh
-go get github.com/hwasub/unofficial-notion-go@v0.2.8
+go get github.com/hwasub/unofficial-notion-go@v0.2.9
 ```
 
 The following program fetches one page, renders its text and external content,
@@ -174,8 +174,8 @@ The [`examples`](examples/) directory contains three end-to-end programs:
 
 ```sh
 go run ./examples/cli -url "https://www.notion.so/<public-page>" -out ./out
-go run ./examples/server -addr :8080
-go run ./examples/fullapp -addr :8080
+go run ./examples/server
+go run ./examples/fullapp
 ```
 
 See the [examples guide](examples/README.md) for flags, behavior, and production
@@ -462,6 +462,59 @@ Before exposing rendered pages to users:
 
 This section summarizes user-visible changes. Follow the linked comparisons for
 the complete code history.
+
+### v0.2.9 (2026-12-26)
+
+Security. Anyone who can edit a page that you publish could use these, so
+upgrade if you render pages written by others.
+
+- Check the whole address of an embed. Paths with `..`, user names, ports or a
+  look-alike path could frame a page of an allowed site other than the embed.
+- Send root-relative links written in a page to Notion. They pointed at the site
+  that shows the page, so a page could link to paths there such as a sign-out.
+- Load external icons and bookmark images over HTTPS only.
+- Bound the work one page can cause. Repeated synced blocks, mentions, tables and
+  tabs, nested computed values, formulas, equations, text styles and cover
+  searches could take gigabytes of memory or run for minutes, and a computed date
+  without a start ended the process with a stack overflow.
+- Bound a page fetch to 1,000 requests and to eight responses of the maximum
+  size. Larger pages fail with `max_response_bytes_exceeded`.
+- Keep the render cache in a directory that only the current user can open, and
+  turn it off when someone else owns that directory.
+- Show only the title of a database row when its view hides every other property.
+- Refuse asset downloads from host names without a dot.
+- Example servers listen on this computer only and send a content security
+  policy.
+
+Rendering.
+
+- Add the formula functions `empty`, `contains`, `test`, `year`, `date`,
+  `start`, `end`, `slice`, `join`, `sign`, `ln`, `log2`, `log10`, `exp`, `cbrt`,
+  `timestamp` and `fromTimestamp`. `dateAdd` keeps to the end of a month,
+  `dateBetween` counts whole elapsed units, and both know weeks and quarters.
+- Give linked blocks other than headings an anchor, and give headings and tabs
+  that occur twice different IDs.
+- Use file properties and external images as card covers, and the cover setting
+  of boards.
+- Place rows by created and edited time in calendars and timelines, in
+  `RenderInput.Location`.
+- Show a link or a placeholder for an image that cannot be shown.
+
+Fetching.
+
+- Add `UserTimeZone` to `ingest.FetchOptions` and `notionapi.PageOptions` for
+  database filters such as "today".
+- Repeat a read once after a server error of Notion.
+- Keep the signed URLs that were received when signing some files fails, and sign
+  the files of large pages in parallel.
+
+**Upgrade notes:** Cached HTML from earlier versions is rendered again, in
+`unofficial-notion-go-<uid>` below the temporary directory; the old
+`unofficial-notion-go` directory can be deleted. The stylesheet has a new class,
+`notion-anchor`, so update a copied stylesheet. If you sanitize the HTML again,
+allow `id` on `span`. `month` and `day` in formulas are still not computed.
+
+[Compare v0.2.8...v0.2.9](https://github.com/hwasub/unofficial-notion-go/compare/v0.2.8...v0.2.9)
 
 ### v0.2.8 (2026-12-26)
 
