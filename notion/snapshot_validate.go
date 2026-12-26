@@ -1,7 +1,7 @@
 package notion
 
 import (
-	"encoding/json"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"strings"
@@ -56,29 +56,27 @@ func ValidateSnapshot(snapshot *Snapshot, expectedPageID string) error {
 	}
 
 	var recordMap struct {
-		Block map[string]json.RawMessage `json:"block"`
+		Block map[string]struct {
+			ID string `json:"id"`
+		} `json:"block"`
 	}
 	if len(snapshot.Page.RecordMap) == 0 {
 		return fmt.Errorf("%w: record_map is empty", ErrInvalidSnapshot)
 	}
-	if err := json.Unmarshal(snapshot.Page.RecordMap, &recordMap); err != nil {
+	if err := json.Unmarshal(snapshot.Page.RecordMap, &recordMap, json.MatchCaseInsensitiveNames(true)); err != nil {
 		return fmt.Errorf("%w: invalid record_map JSON: %v", ErrInvalidSnapshot, err)
 	}
-	var rootBlockJSON json.RawMessage
-	for id, raw := range recordMap.Block {
-		if normalized, valid := normalizedPageID(id); valid && normalized == rootID {
-			rootBlockJSON = raw
-			break
+	rootBlock, exists := recordMap.Block[rootID]
+	if !exists {
+		for id, candidate := range recordMap.Block {
+			if normalized, valid := normalizedPageID(id); valid && normalized == rootID {
+				rootBlock, exists = candidate, true
+				break
+			}
 		}
 	}
-	if len(rootBlockJSON) == 0 {
+	if !exists {
 		return fmt.Errorf("%w: root block %q is missing from record_map", ErrInvalidSnapshot, rootID)
-	}
-	var rootBlock struct {
-		ID string `json:"id"`
-	}
-	if err := json.Unmarshal(rootBlockJSON, &rootBlock); err != nil {
-		return fmt.Errorf("%w: invalid root block: %v", ErrInvalidSnapshot, err)
 	}
 	blockID, valid := normalizedPageID(rootBlock.ID)
 	if !valid || blockID != rootID {

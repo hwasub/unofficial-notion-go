@@ -698,14 +698,16 @@ func renderBlock(out *strings.Builder, rm recordMap, id string, input RenderInpu
 	if !ok {
 		return
 	}
-	text := richTextWithResolver(blk.Properties["title"], notionMentionResolver(rm, input))
+	text := func() string {
+		return richTextWithResolver(blk.Properties["title"], notionMentionResolver(rm, input))
+	}
 	switch blk.Type {
 	case "text":
-		if renderTextBlock(out, rm, blk, input, depth, text) {
+		if renderTextBlock(out, rm, blk, input, depth, text()) {
 			return
 		}
 	case "header", "sub_header", "sub_sub_header", "header_4":
-		if renderHeadingBlock(out, rm, blk, input, depth, text) {
+		if renderHeadingBlock(out, rm, blk, input, depth, text()) {
 			return
 		}
 	case "bulleted_list", "numbered_list":
@@ -725,55 +727,55 @@ func renderBlock(out *strings.Builder, rm recordMap, id string, input RenderInpu
 	case "transclusion_reference":
 		renderTransclusionReference(out, rm, blk, input, depth)
 	case "button":
-		renderButtonBlock(out, rm, blk, input, text)
+		renderButtonBlock(out, rm, blk, input, text())
 	case "tab":
 		renderTabBlock(out, rm, blk, input, depth)
 	case "breadcrumb":
 		renderBreadcrumbBlock(out, rm, input)
 	case "to_do":
-		if renderTodoBlock(out, rm, blk, input, depth, text) {
+		if renderTodoBlock(out, rm, blk, input, depth, text()) {
 			return
 		}
 	case "quote":
-		renderQuoteBlock(out, rm, blk, input, depth, text)
+		renderQuoteBlock(out, rm, blk, input, depth, text())
 	case "callout":
-		renderCalloutBlock(out, rm, blk, input, depth, text)
+		renderCalloutBlock(out, rm, blk, input, depth, text())
 	case "toggle":
-		renderToggleBlock(out, rm, blk, input, depth, text)
+		renderToggleBlock(out, rm, blk, input, depth, text())
 	case "divider":
 		out.WriteString(`<hr>`)
 	case "image":
 		renderImageBlock(out, rm, blk, input)
 	case "video":
-		renderVideoBlock(out, rm, blk, input, text)
+		renderVideoBlock(out, rm, blk, input, text())
 	case "audio":
-		renderAudioBlock(out, rm, blk, input, text)
+		renderAudioBlock(out, rm, blk, input, text())
 	case "file", "pdf":
-		renderFileBlock(out, rm, blk, input, text)
+		renderFileBlock(out, rm, blk, input, text())
 	case "bookmark":
-		renderExternalLinkBlock(out, rm, blk, text, input)
+		renderExternalLinkBlock(out, rm, blk, text(), input)
 	case "tweet":
-		renderTweetBlock(out, rm, blk, text, input)
+		renderTweetBlock(out, rm, blk, text(), input)
 	case "drive":
-		if !renderDriveCard(out, rm, blk, text, input) {
-			renderEmbeddedOrExternalLinkBlock(out, rm, blk, text, input)
+		label := text()
+		if !renderDriveCard(out, rm, blk, label, input) {
+			renderEmbeddedOrExternalLinkBlock(out, rm, blk, label, input)
 		}
 	case "external_object_instance":
-		if !renderExternalObjectBlock(out, rm, blk, text, input) {
-			renderEmbeddedOrExternalLinkBlock(out, rm, blk, text, input)
+		label := text()
+		if !renderExternalObjectBlock(out, rm, blk, label, input) {
+			renderEmbeddedOrExternalLinkBlock(out, rm, blk, label, input)
 		}
 	case "embed", "gist", "figma", "typeform", "replit", "codepen", "excalidraw", "maps", "miro":
-		renderEmbeddedOrExternalLinkBlock(out, rm, blk, text, input)
-	case "page":
-		renderLinkedPageBlock(out, rm, blk, input, text)
+		renderEmbeddedOrExternalLinkBlock(out, rm, blk, text(), input)
+	case "page", "alias":
+		renderLinkedPageBlock(out, rm, blk, input)
 	case "table":
 		renderTable(out, rm, blk, input)
 	case "collection_view", "collection_view_page":
-		renderCollectionView(out, rm, blk, text, input)
-	case "alias":
-		renderLinkedPageBlock(out, rm, blk, input, text)
+		renderCollectionView(out, rm, blk, richTextWithResolver(blk.titleDecoration(), notionMentionResolver(rm, input)), input)
 	default:
-		renderDefaultBlock(out, rm, blk, input, text)
+		renderDefaultBlock(out, rm, blk, input, text())
 	}
 
 	if !blockRendersOwnChildren(blk.Type) {

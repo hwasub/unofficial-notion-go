@@ -1,8 +1,6 @@
 package ingest
 
 import (
-	"fmt"
-	"slices"
 	"sort"
 	"strings"
 
@@ -308,18 +306,33 @@ func GetTitle(block map[string]any) string {
 // text, taking the leading text segment of each part, and returns the trimmed
 // result. It returns "" when the property has no text parts.
 func PlainText(property any) string {
-	parts := notionrecordmap.AsSlice(property)
-	if len(parts) == 0 {
-		return ""
-	}
+	return plainText(property, nil)
+}
+
+func plainText(value any, recordMap *NormalizedRecordMap) string {
+	parts := notionrecordmap.AsSlice(value)
 	var b strings.Builder
 	for _, partValue := range parts {
 		part := notionrecordmap.AsSlice(partValue)
-		if len(part) > 0 {
-			b.WriteString(fmt.Sprint(part[0]))
-		} else if partValue != nil {
-			b.WriteString(fmt.Sprint(partValue))
+		if len(part) == 0 {
+			if text, ok := partValue.(string); ok {
+				b.WriteString(text)
+			}
+			continue
 		}
+		text, ok := part[0].(string)
+		if !ok {
+			continue
+		}
+		if recordMap != nil && text == mentionCharacter {
+			if mention, found := mentionText(*recordMap, part); found {
+				text = mention
+			}
+		}
+		if len(parts) == 1 {
+			return strings.TrimSpace(text)
+		}
+		b.WriteString(text)
 	}
 	return strings.TrimSpace(b.String())
 }
@@ -332,14 +345,7 @@ const mentionCharacter = "‣"
 // Unlike GetTitle it writes out mentions, so a title reads "Meeting 2026-12-24"
 // and not "Meeting ‣".
 func pageTitle(recordMap NormalizedRecordMap, block map[string]any) string {
-	title := slices.Clone(notionrecordmap.AsSlice(pageTitleValue(recordMap, block)))
-	for i, value := range title {
-		part := notionrecordmap.AsSlice(value)
-		if text, ok := mentionText(recordMap, part); ok {
-			title[i] = []any{strings.Replace(fmt.Sprint(part[0]), mentionCharacter, text, 1)}
-		}
-	}
-	return PlainText(title)
+	return plainText(pageTitleValue(recordMap, block), &recordMap)
 }
 
 // pageTitleValue returns the rich-text title of a page. A database is named by

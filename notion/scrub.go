@@ -1,8 +1,11 @@
 package notion
 
 import (
+	"bytes"
 	"encoding/json"
+	"encoding/json/jsontext"
 	"errors"
+	"io"
 
 	"github.com/hwasub/unofficial-notion-go/internal/notionasset"
 	"github.com/hwasub/unofficial-notion-go/internal/notionrecordmap"
@@ -43,41 +46,47 @@ func scrubRecordMapSignedURLs(recordMap json.RawMessage) (json.RawMessage, error
 	if len(recordMap) == 0 {
 		return recordMap, nil
 	}
-	var raw map[string]any
-	if err := json.Unmarshal(recordMap, &raw); err != nil {
-		return nil, err
+	decoder := jsontext.NewDecoder(bytes.NewBuffer(recordMap))
+	if first := decoder.PeekKind(); first != '{' && first != 'n' {
+		return nil, errors.New("snapshot record map must be an object")
 	}
-	delete(raw, "signed_urls")
-	clean, err := scrubAssetValues(raw, 0)
-	if err != nil {
-		return nil, err
-	}
-	return json.Marshal(clean)
-}
-
-func scrubAssetValues(value any, depth int) (any, error) {
-	if depth > 128 {
-		return nil, errors.New("snapshot exceeds storage nesting limit")
-	}
-	switch v := value.(type) {
-	case string:
-		return notionasset.ForStorage(v), nil
-	case map[string]any:
-		for k, child := range v {
-			clean, err := scrubAssetValues(child, depth+1)
-			if err != nil {
-				return nil, err
-			}
-			v[k] = clean
+	var clean bytes.Buffer
+	clean.Grow(len(recordMap) + len(recordMap)/4 + 2)
+	encoder := jsontext.NewEncoder(&clean, jsontext.AllowDuplicateNames(true), jsontext.EscapeForHTML(true), jsontext.EscapeForJS(true))
+	for {
+		level := decoder.StackDepth()
+		parent, n := decoder.StackIndex(level)
+		token, err := decoder.ReadToken()
+		if err == io.EOF {
+			break
 		}
-	case []any:
-		for i, child := range v {
-			clean, err := scrubAssetValues(child, depth+1)
-			if err != nil {
-				return nil, err
+		if err != nil {
+			return nil, err
+		}
+		kind := token.Kind()
+		if level == 0 && n != 0 {
+			return nil, errors.New("multiple snapshot record maps")
+		}
+		if level > 128 && kind != '}' && kind != ']' {
+			return nil, errors.New("snapshot exceeds storage nesting limit")
+		}
+		if kind == '"' {
+			if parent == '{' && n%2 == 0 {
+				if level == 1 && token.String() == "signed_urls" {
+					if err := decoder.SkipValue(); err != nil {
+						return nil, err
+					}
+					continue
+				}
+			} else if value := token.String(); value != "" {
+				if source := notionasset.ForStorage(value); source != value {
+					token = jsontext.String(source)
+				}
 			}
-			v[i] = clean
+		}
+		if err := encoder.WriteToken(token); err != nil {
+			return nil, err
 		}
 	}
-	return value, nil
+	return bytes.TrimSpace(clean.Bytes()), nil
 }

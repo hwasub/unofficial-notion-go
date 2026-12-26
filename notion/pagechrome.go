@@ -7,14 +7,15 @@ import (
 )
 
 func renderPageCover(out *strings.Builder, rm recordMap, root block, input RenderInput) {
-	cover := stringValue(root.Format["page_cover"])
+	cover, _ := root.Format["page_cover"].(string)
+	cover = strings.TrimSpace(cover)
 	src := resolvedAssetURL(input, rm, root.ID, "cover", cover)
 	if src == "" {
 		src = safeExternalImageURL(cover)
 	}
 	if src != "" {
 		out.WriteString(`<figure class="notion-cover notion-media notion-media--full"`)
-		if style := coverStyle(root); style != "" {
+		if style := coverStyle(root); cover != "" && style != "" {
 			out.WriteString(` style="`)
 			out.WriteString(style)
 			out.WriteString(`"`)
@@ -101,7 +102,12 @@ func pageTitleValue(rm recordMap, page block) any {
 			return name
 		}
 	}
-	return page.Properties["title"]
+	return page.titleDecoration()
+}
+
+func (b block) titleDecoration() []any {
+	title, _ := b.Properties["title"].([]any)
+	return title
 }
 
 // renderPageTitle emits the page's own <h1> from the root page's title. It is

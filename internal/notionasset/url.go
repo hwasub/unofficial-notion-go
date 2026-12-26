@@ -18,8 +18,13 @@ func IsHost(host string) bool {
 }
 
 func parsed(raw string) *url.URL {
-	u, err := url.Parse(strings.TrimSpace(raw))
-	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.User != nil || (u.Port() != "" && u.Port() != "443") {
+	raw = strings.TrimSpace(raw)
+	scheme, _, ok := strings.Cut(raw, ":")
+	if !ok || (!strings.EqualFold(scheme, "https") && !strings.EqualFold(scheme, "http")) {
+		return nil
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.User != nil || (u.Port() != "" && u.Port() != "443") {
 		return nil
 	}
 	return u
@@ -39,7 +44,10 @@ func IsAsset(raw string) bool {
 	if strings.HasPrefix(strings.TrimSpace(raw), "attachment:") {
 		return true
 	}
-	u := parsed(raw)
+	return isAssetURL(parsed(raw))
+}
+
+func isAssetURL(u *url.URL) bool {
 	if u == nil {
 		return false
 	}
@@ -62,7 +70,7 @@ func Signed(raw string) bool { return signed(raw, 0) }
 
 func signed(raw string, depth int) bool {
 	u := parsed(raw)
-	if u == nil || !IsAsset(raw) {
+	if !isAssetURL(u) {
 		return false
 	}
 	for key := range u.Query() {
@@ -92,7 +100,7 @@ func source(raw string, depth int) string {
 		return Origin + raw
 	}
 	u := parsed(raw)
-	if u == nil || !IsAsset(raw) {
+	if !isAssetURL(u) {
 		return ""
 	}
 	if inner := proxySource(u); inner != "" {
@@ -130,7 +138,7 @@ func source(raw string, depth int) string {
 // DownloadURL accepts only direct HTTPS Notion asset URLs, never attachment IDs.
 func DownloadURL(raw string) string {
 	u := parsed(raw)
-	if u == nil || u.Scheme != "https" || !IsAsset(raw) {
+	if !isAssetURL(u) || u.Scheme != "https" {
 		return ""
 	}
 	if inner := proxySource(u); inner != "" && Source(inner) == "" {
@@ -150,7 +158,7 @@ func legacyBuiltin(u *url.URL) bool {
 func Expired(raw string, now time.Time) bool {
 	for depth := 0; depth <= 5 && raw != ""; depth++ {
 		u := parsed(raw)
-		if u == nil || !IsAsset(raw) {
+		if !isAssetURL(u) {
 			return false
 		}
 		q := u.Query()

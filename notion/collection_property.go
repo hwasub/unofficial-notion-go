@@ -224,7 +224,7 @@ func formatUnixTimestamp(value float64) string {
 }
 
 func collectionCoverHTML(rm recordMap, row block, input RenderInput, covers ...map[string]any) string {
-	title := strings.ReplaceAll(plainText(row.Properties["title"]), "‣", "")
+	title := strings.ReplaceAll(plainText(row.titleDecoration()), "‣", "")
 	alt := firstNonBlank(strings.TrimSpace(title), input.t("notion.untitled", "Untitled"))
 	if len(covers) > 0 && covers[0] != nil {
 		cover := covers[0]
