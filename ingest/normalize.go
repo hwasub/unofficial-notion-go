@@ -93,7 +93,12 @@ func normalizeMap(value any) map[string]map[string]any {
 		if unboxed == nil {
 			continue
 		}
-		normalizedID := notionid.NormalizeBlockID(firstValue(unboxed["id"], id))
+		// A record is known by its ID everywhere, so text that is too long to be
+		// one would be repeated for every file and link of the record.
+		normalizedID := notionid.Short(notionid.NormalizeBlockID(firstValue(unboxed["id"], id)))
+		if normalizedID == "" {
+			continue
+		}
 		scrubbed := notionrecordmap.AsMap(Scrub(unboxed))
 		if scrubbed == nil {
 			continue

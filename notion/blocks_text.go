@@ -353,7 +353,7 @@ func renderTabBlock(out *strings.Builder, rm recordMap, blk block, input RenderI
 		out.WriteString(`<div class="notion-tab-block notion-blank" aria-hidden="true">&nbsp;</div>`)
 		return
 	}
-	base := strings.ReplaceAll(NormalizeID(blk.ID), "-", "")
+	base := elementIDToken(blk.ID)
 	if base == "" {
 		base = "block"
 	}
@@ -437,16 +437,39 @@ func renderTransclusionReference(out *strings.Builder, rm recordMap, blk block, 
 }
 
 func headingAnchor(id string) string {
-	normalized, ok := normalizedPageID(id)
-	if !ok {
-		normalized = NormalizeID(id)
-	}
-	compact := strings.ReplaceAll(strings.TrimSpace(normalized), "-", "")
-	if compact == "" {
+	token := elementIDToken(id)
+	if token == "" {
 		return ""
 	}
-	return "notion-" + compact
+	return "notion-" + token
 }
+
+// elementIDToken returns the part of an element ID that names a block: its ID
+// without hyphens. An ID of Notion has only letters and digits. Anything else
+// in its place is dropped, so that a record map cannot write an ID with spaces,
+// which aria-labelledby and aria-controls read as several IDs of the host page.
+func elementIDToken(id string) string {
+	compact := strings.ReplaceAll(NormalizeID(id), "-", "")
+	keep := func(ch byte) bool {
+		return ch >= 'a' && ch <= 'z' || ch >= '0' && ch <= '9' || ch == '_'
+	}
+	clean := len(compact) <= maxElementIDToken
+	for i := 0; clean && i < len(compact); i++ {
+		clean = keep(compact[i])
+	}
+	if clean {
+		return compact
+	}
+	token := make([]byte, 0, maxElementIDToken)
+	for i := 0; i < len(compact) && len(token) < maxElementIDToken; i++ {
+		if keep(compact[i]) {
+			token = append(token, compact[i])
+		}
+	}
+	return string(token)
+}
+
+const maxElementIDToken = 64
 
 func renderCode(out *strings.Builder, rm recordMap, blk block, input RenderInput) {
 	code := strings.TrimRight(untrimmedText(blk.Properties["title"]), "\r\n")

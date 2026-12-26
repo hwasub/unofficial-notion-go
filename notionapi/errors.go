@@ -9,7 +9,8 @@ import (
 
 // Local error codes for limits enforced by this client.
 const (
-	// ErrorCodeMaxResponseBytesExceeded marks a response-size limit failure.
+	// ErrorCodeMaxResponseBytesExceeded marks a response over the size limit, or
+	// a page over its request or data budget.
 	ErrorCodeMaxResponseBytesExceeded = "max_response_bytes_exceeded"
 	// ErrorCodeMaxBlocksExceeded marks a page block-count limit failure.
 	ErrorCodeMaxBlocksExceeded = "max_blocks_exceeded"

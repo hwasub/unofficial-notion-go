@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+
+	"github.com/hwasub/unofficial-notion-go/internal/notionid"
 )
 
 // AsMap returns value as a map[string]any, or nil when it is not one.
@@ -89,7 +91,7 @@ func GetBlockValue(value any) map[string]any {
 // referenced by the block's view_ids within recordMap comes next. It returns
 // the empty string when no collection ID can be determined.
 func GetBlockCollectionID(block map[string]any, recordMap map[string]any) string {
-	if id := StringValue(block["collection_id"]); id != "" {
+	if id := IDValue(block["collection_id"]); id != "" {
 		return id
 	}
 	if id := collectionPointerID(block); id != "" {
@@ -97,7 +99,7 @@ func GetBlockCollectionID(block map[string]any, recordMap map[string]any) string
 	}
 	collectionViews := AsMap(recordMap["collection_view"])
 	for _, viewID := range AsSlice(block["view_ids"]) {
-		if id := collectionPointerID(GetBlockValue(collectionViews[StringValue(viewID)])); id != "" {
+		if id := collectionPointerID(GetBlockValue(collectionViews[IDValue(viewID)])); id != "" {
 			return id
 		}
 	}
@@ -105,7 +107,17 @@ func GetBlockCollectionID(block map[string]any, recordMap map[string]any) string
 }
 
 func collectionPointerID(record map[string]any) string {
-	return StringValue(AsMap(AsMap(record["format"])["collection_pointer"])["id"])
+	return IDValue(AsMap(AsMap(record["format"])["collection_pointer"])["id"])
+}
+
+// IDValue returns the text of value when it may be an ID, and the empty string
+// when it is longer than notionid.MaxLen.
+func IDValue(value any) string {
+	switch value.(type) {
+	case map[string]any, []any:
+		return ""
+	}
+	return notionid.Short(StringValue(value))
 }
 
 // MaxContentDepth bounds how deep content traversals follow nested blocks and

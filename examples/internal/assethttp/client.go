@@ -42,7 +42,10 @@ func (t publicTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 }
 
 func NewClient() *http.Client {
-	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport := &http.Transport{ForceAttemptHTTP2: true, MaxIdleConns: 100, IdleConnTimeout: 90 * time.Second, TLSHandshakeTimeout: 10 * time.Second}
+	if shared, ok := http.DefaultTransport.(*http.Transport); ok {
+		transport = shared.Clone()
+	}
 	transport.Proxy = nil
 	transport.DialContext = publicDial(net.DefaultResolver.LookupNetIP)
 	return &http.Client{Timeout: 30 * time.Second, Transport: publicTransport{transport}}

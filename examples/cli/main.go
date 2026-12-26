@@ -166,6 +166,9 @@ func downloadAssets(ctx context.Context, client *http.Client, assets []ingest.As
 	return urls, downloaded
 }
 
+// maxAssetBytes is the largest asset that is kept.
+const maxAssetBytes = 64 << 20
+
 func download(ctx context.Context, client *http.Client, src, dst string) error {
 	httpReq, err := http.NewRequestWithContext(ctx, http.MethodGet, src, nil)
 	if err != nil {
@@ -184,7 +187,14 @@ func download(ctx context.Context, client *http.Client, src, dst string) error {
 		return err
 	}
 	defer f.Close()
-	_, err = io.Copy(f, resp.Body)
+	written, err := io.Copy(f, io.LimitReader(resp.Body, maxAssetBytes+1))
+	if err == nil && written > maxAssetBytes {
+		err = fmt.Errorf("asset exceeds %d MiB", maxAssetBytes>>20)
+	}
+	if err != nil {
+		f.Close()
+		os.Remove(dst)
+	}
 	return err
 }
 

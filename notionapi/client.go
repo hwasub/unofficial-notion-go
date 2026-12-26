@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/hwasub/unofficial-notion-go/internal/fetchbudget"
+	"github.com/hwasub/unofficial-notion-go/internal/jsonsize"
 	"github.com/hwasub/unofficial-notion-go/internal/notionasset"
 	"github.com/hwasub/unofficial-notion-go/internal/notionid"
 	"github.com/hwasub/unofficial-notion-go/internal/notionrecordmap"
@@ -33,6 +34,9 @@ const defaultMaxResponseBytes = 15 << 20
 // returned error (and any logs that include it).
 const maxErrorMessageBytes = 4 << 10
 
+// maxErrorBodyBytes is the largest error body that is decoded for its message.
+const maxErrorBodyBytes = 64 << 10
+
 // truncateErrorMessage bounds an upstream error message to maxErrorMessageBytes,
 // trimming any partial trailing UTF-8 rune introduced by the cut.
 func truncateErrorMessage(message string) string {
@@ -47,7 +51,7 @@ func truncateErrorMessage(message string) string {
 // below the hard block caps, so these bounds only reject hostile or corrupt
 // payloads before they reach recursive consumers downstream.
 const (
-	maxDecodedDepth    = 128
+	maxDecodedDepth    = jsonsize.MaxDepth
 	maxDecodedArrayLen = 100_000
 )
 
@@ -59,9 +63,28 @@ func rejectRedirects(*http.Request, []*http.Request) error {
 	return http.ErrUseLastResponse
 }
 
-func defaultHTTPClient() *http.Client {
-	transport := http.DefaultTransport.(*http.Transport).Clone()
+// defaultHTTPClient is shared by every Client without WithHTTPClient, so that
+// they reuse connections. A client of its own for each fetch would leave its
+// idle connections open until they time out.
+var defaultHTTPClient = sync.OnceValue(func() *http.Client { return newDefaultHTTPClient(http.DefaultTransport) })
+
+func newDefaultHTTPClient(base http.RoundTripper) *http.Client {
+	var transport *http.Transport
+	if shared, ok := base.(*http.Transport); ok {
+		transport = shared.Clone()
+	} else {
+		// The application replaced http.DefaultTransport, for tracing perhaps.
+		transport = &http.Transport{
+			DialContext:           (&net.Dialer{Timeout: 30 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
+			ForceAttemptHTTP2:     true,
+			MaxIdleConns:          100,
+			IdleConnTimeout:       90 * time.Second,
+			TLSHandshakeTimeout:   10 * time.Second,
+			ExpectContinueTimeout: time.Second,
+		}
+	}
 	transport.Proxy = nil
+	transport.MaxResponseHeaderBytes = 64 << 10
 	return &http.Client{Timeout: 60 * time.Second, Transport: transport, CheckRedirect: rejectRedirects}
 }
 
@@ -107,6 +130,9 @@ func validateAPIBaseURL(raw string) error {
 }
 
 // WithAuthToken sets the token_v2 cookie value used to authenticate requests.
+// Do not use it for pages that people you do not trust can edit: a page can
+// name any block, page or database, and the client loads whatever the token
+// can read.
 func WithAuthToken(value string) Option {
 	return func(c *Client) { c.authToken = value }
 }
@@ -244,9 +270,9 @@ func (c *Client) normalized() *Client {
 // URLs. The returned map always contains the "block", "collection",
 // "collection_view", "notion_user", "collection_query", and "signed_urls" keys.
 // It returns an error if the page is not found or any required upstream call
-// fails. A page that takes more than 1,000 requests, or more response data than
-// eight responses of the maximum size, fails with
-// ErrorCodeMaxResponseBytesExceeded.
+// fails. A page that takes more than 1,000 requests, or whose responses take
+// more memory once decoded than 16 responses of the maximum size (at least
+// 128 MiB), fails with ErrorCodeMaxResponseBytesExceeded.
 func (c *Client) GetPage(ctx context.Context, pageID string, opts PageOptions) (map[string]any, error) {
 	c = c.normalized()
 	ctx = fetchbudget.With(ctx, c.maxResponseBytes)
@@ -716,7 +742,13 @@ func (c *Client) AddSignedURLs(ctx context.Context, recordMap map[string]any, co
 			continue
 		}
 		blockType := notionrecordmap.StringValue(block["type"])
-		recordID := notionrecordmap.StringValue(block["id"])
+		// The ID is sent with every file of the block and is the record whose
+		// permission Notion checks, so it has to be the ID the block is stored
+		// under and not any text in its place.
+		recordID := notionrecordmap.IDValue(block["id"])
+		if notionid.CompactID(recordID) != notionid.CompactID(blockID) {
+			continue
+		}
 		format := notionrecordmap.AsMap(block["format"])
 		if blockType == "page" {
 			addTarget(recordID, notionrecordmap.StringValue(format["page_cover"]), recordID, recordID+":cover")
@@ -855,7 +887,9 @@ func (c *Client) Fetch(ctx context.Context, endpoint string, body map[string]any
 	if err != nil {
 		return nil, err
 	}
-	budget := fetchbudget.From(ctx)
+	// A call outside GetPage has a budget of its own, which bounds the memory
+	// that its one response may take.
+	budget := fetchbudget.From(fetchbudget.With(ctx, c.maxResponseBytes))
 	if !budget.Request() {
 		return nil, pageBudgetError()
 	}
@@ -887,29 +921,35 @@ func (c *Client) Fetch(ctx context.Context, endpoint string, body map[string]any
 	// distinguish "exactly at the limit" from "over the limit".
 	data, err := io.ReadAll(io.LimitReader(resp.Body, c.maxResponseBytes+1))
 	if err != nil {
+		// What arrived counts, or a server could send any amount in responses
+		// that break off.
+		budget.Response(int64(len(data)))
 		return nil, fmt.Errorf("read notion response: %w", err)
 	}
 	if int64(len(data)) > c.maxResponseBytes {
+		budget.Response(int64(len(data)))
 		return nil, &HTTPError{
 			StatusCode: http.StatusRequestEntityTooLarge,
 			Code:       ErrorCodeMaxResponseBytesExceeded,
 			Message:    "notion response exceeded max response bytes",
 		}
 	}
-	if !budget.Response(len(data)) {
-		return nil, pageBudgetError()
-	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		message := strings.TrimSpace(string(data))
+		if !budget.Response(int64(len(data))) {
+			return nil, pageBudgetError()
+		}
+		message := strings.TrimSpace(string(data[:min(len(data), 2*maxErrorMessageBytes)]))
 		if message == "" || strings.HasPrefix(message, "<") {
 			// An empty body or the HTML page of a proxy explains nothing.
 			message = notionrecordmap.FirstNonEmpty(http.StatusText(resp.StatusCode), fmt.Sprintf("HTTP status %d", resp.StatusCode))
 		}
+		// An error of Notion is a small object. A large body is not decoded just
+		// to look for a message in it.
 		var parsed map[string]any
-		if err := json.Unmarshal(data, &parsed); err == nil {
+		if len(data) <= maxErrorBodyBytes && json.Unmarshal(data, &parsed) == nil {
 			for _, key := range []string{"message", "error", "name"} {
-				if value := notionrecordmap.StringValue(parsed[key]); value != "" {
-					message = value
+				if value, ok := parsed[key].(string); ok && strings.TrimSpace(value) != "" {
+					message = strings.TrimSpace(value)
 					break
 				}
 			}
@@ -930,9 +970,19 @@ func (c *Client) Fetch(ctx context.Context, endpoint string, body map[string]any
 			return nil, &HTTPError{
 				StatusCode: http.StatusBadGateway,
 				Code:       ErrorCodeUnexpectedContentType,
-				Message:    fmt.Sprintf("notion response content-type %q is not JSON", mediaType),
+				Message:    truncateErrorMessage(fmt.Sprintf("notion response content-type %q is not JSON", mediaType)),
 			}
 		}
+	}
+	// The decoded response takes several times the memory of its text, and far
+	// more when it is made of many small values. The page budget counts that
+	// memory, and counts it before the response is decoded.
+	decodedSize, ok := jsonsize.Estimate(data)
+	if !ok {
+		return nil, tooDeepError()
+	}
+	if !budget.Response(decodedSize) {
+		return nil, pageBudgetError()
 	}
 	var out map[string]any
 	decoder := json.NewDecoder(bytes.NewReader(data))
@@ -995,17 +1045,21 @@ func validateDecodedStructure(value any) error {
 			continue
 		}
 		if len(children) > 0 && next.depth >= maxDecodedDepth {
-			return &HTTPError{
-				StatusCode: http.StatusBadGateway,
-				Code:       ErrorCodeMalformedResponse,
-				Message:    fmt.Sprintf("notion response nests deeper than %d levels", maxDecodedDepth),
-			}
+			return tooDeepError()
 		}
 		for _, child := range children {
 			stack = append(stack, frame{value: child, depth: next.depth + 1})
 		}
 	}
 	return nil
+}
+
+func tooDeepError() *HTTPError {
+	return &HTTPError{
+		StatusCode: http.StatusBadGateway,
+		Code:       ErrorCodeMalformedResponse,
+		Message:    fmt.Sprintf("notion response nests deeper than %d levels", maxDecodedDepth),
+	}
 }
 
 type collectionInstance struct {
@@ -1124,8 +1178,8 @@ func collectionInstances(recordMap map[string]any, contentBlockIDs []string) []c
 			continue
 		}
 		for _, viewID := range notionrecordmap.AsSlice(block["view_ids"]) {
-			if viewID := notionrecordmap.StringValue(viewID); viewID != "" {
-				spaceID := notionrecordmap.StringValue(block["space_id"])
+			if viewID := notionrecordmap.IDValue(viewID); viewID != "" {
+				spaceID := notionrecordmap.IDValue(block["space_id"])
 				if key := [3]string{collectionID, viewID, spaceID}; !seen[key] {
 					seen[key] = true
 					out = append(out, collectionInstance{

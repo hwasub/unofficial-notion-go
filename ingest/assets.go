@@ -19,12 +19,28 @@ type blockAsset struct {
 	SignedURL string
 }
 
+// Bounds on what a page may name as assets. A page reaches neither unless it
+// was written to: text such as "/icons/1,/icons/2,…" names an asset every few
+// bytes, and each asset takes some hundred bytes more than its name.
+const (
+	maxCollectedAssets      = 10000
+	maxAssetSourcesPerValue = 1000
+)
+
 // CollectAssets discovers the Notion-hosted assets referenced by a page,
 // returning one AssetSnapshot per asset in a stable order: page content first
 // (following collection-query result order for collection views), then any
 // remaining blocks by ID, then custom emojis. Only Notion-hosted sources are
-// included; assets without a usable source or signed URL are skipped.
+// included; assets without a usable source or signed URL are skipped. It
+// returns the first 10,000 assets of a page that names more.
 func CollectAssets(recordMap NormalizedRecordMap, pageID string) []AssetSnapshot {
+	assets, _ := collectAssets(recordMap, pageID)
+	return assets
+}
+
+// collectAssets is CollectAssets with the number of assets the page names,
+// which is larger than len(assets) when the page names more than are returned.
+func collectAssets(recordMap NormalizedRecordMap, pageID string) (assets []AssetSnapshot, total int) {
 	blocks := recordMap.Block
 	seen := map[string]struct{}{}
 	orderedBlocks := []map[string]any{}
@@ -70,10 +86,16 @@ func CollectAssets(recordMap NormalizedRecordMap, pageID string) []AssetSnapshot
 		addBlock(blocks[key])
 	}
 
-	assets := []AssetSnapshot{}
+	assets = []AssetSnapshot{}
 	for _, block := range orderedBlocks {
-		for _, asset := range blockAssets(recordMap, block) {
+		found, more := blockAssets(recordMap, block, maxCollectedAssets-len(assets))
+		total += more
+		for _, asset := range found {
 			if asset.Source == "" && asset.SignedURL == "" {
+				continue
+			}
+			total++
+			if len(assets) >= maxCollectedAssets {
 				continue
 			}
 			assets = append(assets, AssetSnapshot{
@@ -86,7 +108,9 @@ func CollectAssets(recordMap NormalizedRecordMap, pageID string) []AssetSnapshot
 			})
 		}
 	}
-	assets = append(assets, customEmojiAssets(recordMap, pageID)...)
+	emojis, more := customEmojiAssets(recordMap, pageID, maxCollectedAssets-len(assets))
+	assets = append(assets, emojis...)
+	total += len(emojis) + more
 	now := time.Now()
 	for i := range assets {
 		assets[i].Source = notionasset.Source(assets[i].Source)
@@ -98,7 +122,7 @@ func CollectAssets(recordMap NormalizedRecordMap, pageID string) []AssetSnapshot
 			assets[i].SignedURL = notionImageProxyURL(blocks[blockID], assets[i].Source)
 		}
 	}
-	return assets
+	return assets, total
 }
 
 // CollectionQueryBlockIDs returns the normalized block IDs of collection
@@ -161,8 +185,14 @@ func collectionQueryResultBlockIDs(query map[string]any) []string {
 	return out
 }
 
-func blockAssets(recordMap NormalizedRecordMap, block map[string]any) []blockAsset {
-	propertyAssets := propertyFileAssets(recordMap, block)
+// blockAssets returns the assets of block. It builds at most room of the files
+// that the properties name and returns the number of the others as more.
+func blockAssets(recordMap NormalizedRecordMap, block map[string]any, room int) (assets []blockAsset, more int) {
+	propertyAssets, more := propertyFileAssets(recordMap, block, room)
+	return blockAssetsWith(recordMap, block, propertyAssets), more
+}
+
+func blockAssetsWith(recordMap NormalizedRecordMap, block map[string]any, propertyAssets []blockAsset) []blockAsset {
 	blockType := notionrecordmap.StringValue(block["type"])
 	switch blockType {
 	case "page":
@@ -255,22 +285,27 @@ func signedURLForBlockRole(recordMap NormalizedRecordMap, block map[string]any, 
 	return ""
 }
 
-func propertyFileAssets(recordMap NormalizedRecordMap, block map[string]any) []blockAsset {
+func propertyFileAssets(recordMap NormalizedRecordMap, block map[string]any, room int) (assets []blockAsset, more int) {
 	properties := notionrecordmap.AsMap(block["properties"])
 	if properties == nil {
-		return nil
+		return nil, 0
 	}
 	keys := make([]string, 0, len(properties))
 	for key := range properties {
-		if key == "source" {
+		// The name becomes part of the key of every file of the property.
+		if key == "source" || len(key) > notionid.MaxLen {
 			continue
 		}
 		keys = append(keys, key)
 	}
 	sort.Strings(keys)
-	assets := []blockAsset{}
+	assets = []blockAsset{}
 	for _, property := range keys {
 		for index, source := range richTextAssetSources(properties[property]) {
+			if len(assets) >= room {
+				more++
+				continue
+			}
 			assets = append(assets, blockAsset{
 				BlockID:   notionrecordmap.StringValue(block["id"]) + ":" + property + ":" + strconv.Itoa(index),
 				Source:    source,
@@ -278,7 +313,7 @@ func propertyFileAssets(recordMap NormalizedRecordMap, block map[string]any) []b
 			})
 		}
 	}
-	return assets
+	return assets, more
 }
 
 func richTextAssetSources(value any) []string {
@@ -314,13 +349,16 @@ func richTextAssetSources(value any) []string {
 	out := []string{}
 	seen := map[string]struct{}{}
 	for _, candidate := range candidates {
-		for _, raw := range strings.Split(candidate, ",") {
+		for raw := range strings.SplitSeq(candidate, ",") {
 			source := notionHostedAssetSourceValue(raw)
 			if source == "" {
 				continue
 			}
 			if _, ok := seen[source]; ok {
 				continue
+			}
+			if len(out) == maxAssetSourcesPerValue {
+				return out
 			}
 			seen[source] = struct{}{}
 			out = append(out, source)
@@ -329,8 +367,8 @@ func richTextAssetSources(value any) []string {
 	return out
 }
 
-func customEmojiAssets(recordMap NormalizedRecordMap, pageID string) []AssetSnapshot {
-	assets := []AssetSnapshot{}
+func customEmojiAssets(recordMap NormalizedRecordMap, pageID string, room int) (assets []AssetSnapshot, more int) {
+	assets = []AssetSnapshot{}
 	keys := make([]string, 0, len(recordMap.CustomEmojis))
 	for id := range recordMap.CustomEmojis {
 		keys = append(keys, id)
@@ -339,6 +377,10 @@ func customEmojiAssets(recordMap NormalizedRecordMap, pageID string) []AssetSnap
 	for _, id := range keys {
 		source := notionHostedAssetSourceValue(recordMap.CustomEmojis[id])
 		if source == "" {
+			continue
+		}
+		if len(assets) >= room {
+			more++
 			continue
 		}
 		signedURL := notionrecordmap.FirstNonEmpty(notionHostedAssetSourceValue(signedURLForSource(recordMap, source)), source)
@@ -351,7 +393,7 @@ func customEmojiAssets(recordMap NormalizedRecordMap, pageID string) []AssetSnap
 			Filename:  filenameFromURL(notionrecordmap.FirstNonEmpty(signedURL, source)),
 		})
 	}
-	return assets
+	return assets, more
 }
 
 func signedURLForSource(recordMap NormalizedRecordMap, source string) string {
@@ -386,7 +428,7 @@ func notionImageProxyURL(block map[string]any, source string) string {
 	}
 	encodedSource := strings.ReplaceAll(url.QueryEscape(source), "+", "%20")
 	out := notionasset.Origin + "/image/" + encodedSource + "?table=block&id=" + url.QueryEscape(id)
-	if spaceID := notionrecordmap.StringValue(block["space_id"]); spaceID != "" {
+	if spaceID := notionrecordmap.IDValue(block["space_id"]); spaceID != "" {
 		out += "&spaceId=" + url.QueryEscape(spaceID)
 	}
 	out += "&cache=v2"

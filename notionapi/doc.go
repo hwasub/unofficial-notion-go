@@ -1,7 +1,7 @@
 // Package notionapi is a low-level client for Notion's private (unofficial) web
 // API. It authenticates with a token_v2 cookie and speaks the loadPageChunk,
 // queryCollection, syncRecordValuesMain, and getSignedFileUrls endpoints that
-// back www.notion.so, returning the raw record maps Notion's own frontend
+// back app.notion.com, returning the raw record maps Notion's own frontend
 // consumes.
 //
 // Construct a Client with New and tune it through the With* options
@@ -28,6 +28,6 @@
 // supply a custom client to ingest.FetchOptions.
 //
 // This is not Notion's official REST API at api.notion.com. It calls internal
-// endpoints under www.notion.so/api/v3, which are undocumented and may change or
+// endpoints under app.notion.com/api/v3, which are undocumented and may change or
 // stop working without notice. Review Notion's terms before relying on it.
 package notionapi

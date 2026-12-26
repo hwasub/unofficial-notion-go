@@ -72,3 +72,23 @@ func TestDownloadURLNeedsAPublicHost(t *testing.T) {
 		t.Errorf("Source(%q) = %q", raw, got)
 	}
 }
+
+// The checks look at the host and at how the path begins. A browser or a proxy
+// resolves "." and ".." before it sends the request, so with them the address
+// that is requested would not be the one that was checked.
+func TestDownloadURLRefusesDotSegments(t *testing.T) {
+	for _, raw := range []string{
+		"https://s3.us-west-2.amazonaws.com/secure.notion-static.com/../another-bucket/x.png",
+		"https://s3.us-west-2.amazonaws.com/secure.notion-static.com/%2e%2e/another-bucket/x.png",
+		"https://www.notion.so/image/https%3A%2F%2Fsecure.notion-static.com%2Fx/../../api/v3/anything",
+		"https://www.notion.so/images/../api/v3/anything",
+	} {
+		if got := DownloadURL(raw); got != "" {
+			t.Errorf("DownloadURL(%q) = %q", raw, got)
+		}
+	}
+	const plain = "https://s3.us-west-2.amazonaws.com/secure.notion-static.com/a/x.png"
+	if got := DownloadURL(plain); got == "" {
+		t.Errorf("DownloadURL(%q) is empty", plain)
+	}
+}

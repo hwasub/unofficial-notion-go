@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -34,7 +35,7 @@ type CacheStats struct {
 // renderCacheVersion is mixed into disk cache keys so renderer, sanitizer,
 // template-contract, and local JS/CSS contract changes can invalidate cached
 // Notion HTML without rewriting database rows.
-const renderCacheVersion = "v9"
+const renderCacheVersion = "v10"
 
 var (
 	renderCacheMu sync.RWMutex
@@ -297,12 +298,32 @@ func (c *DiskRenderCache) get(key string, count bool) (string, bool) {
 		}
 		return "", false
 	}
+	// An entry that a crash or a full disk left incomplete, or that is not
+	// what was written for this key, is no entry.
+	sum, value, found := strings.Cut(string(data), "\n")
+	if !found || sum != entrySum(key, value) {
+		_ = os.Remove(path)
+		if count {
+			c.misses.Add(1)
+		}
+		return "", false
+	}
 	now := time.Now()
 	_ = os.Chtimes(path, now, now)
 	if count {
 		c.hits.Add(1)
 	}
-	return string(data), true
+	return value, true
+}
+
+// entrySum is the first line of a cache file: the checksum of its key and of
+// the value on the lines after it.
+func entrySum(key string, value string) string {
+	h := sha256.New()
+	_, _ = io.WriteString(h, key)
+	_, _ = h.Write([]byte{0})
+	_, _ = io.WriteString(h, value)
+	return hex.EncodeToString(h.Sum(nil))
 }
 
 func (c *DiskRenderCache) put(key string, value string) error {
@@ -324,7 +345,8 @@ func (c *DiskRenderCache) put(key string, value string) error {
 			_ = os.Remove(tmpPath)
 		}
 	}()
-	if _, err := tmp.WriteString(value); err != nil {
+	sum := entrySum(key, value)
+	if _, err := tmp.WriteString(sum + "\n" + value); err != nil {
 		_ = tmp.Close()
 		return err
 	}
@@ -335,7 +357,7 @@ func (c *DiskRenderCache) put(key string, value string) error {
 		return err
 	}
 	removeTmp = false
-	c.maybePrune(int64(len(value)))
+	c.maybePrune(int64(len(sum) + 1 + len(value)))
 	return nil
 }
 
@@ -408,12 +430,27 @@ func (c *DiskRenderCache) prune() int64 {
 	return used
 }
 
+// staleTempFileAge is how long a temporary file may be in the cache directory.
+// Writing an entry takes far less than a second.
+const staleTempFileAge = 10 * time.Minute
+
 func (c *DiskRenderCache) files() ([]diskCacheFile, int64) {
 	base := filepath.Join(c.dir, renderCacheVersion)
 	var files []diskCacheFile
 	var used int64
 	err := filepath.WalkDir(base, func(path string, d fs.DirEntry, err error) error {
 		if err != nil || d == nil || d.IsDir() {
+			return nil
+		}
+		if strings.HasSuffix(d.Name(), ".tmp") {
+			// A process that ended while it wrote an entry left this file. It
+			// counts while it may still be written, and goes after that.
+			if info, err := d.Info(); err == nil {
+				if time.Since(info.ModTime()) > staleTempFileAge && os.Remove(path) == nil {
+					return nil
+				}
+				used += info.Size()
+			}
 			return nil
 		}
 		if !strings.HasSuffix(d.Name(), ".html") {

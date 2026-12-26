@@ -262,8 +262,9 @@ func TestFetchSnapshotFailsWhenDatabasesHitALimit(t *testing.T) {
 		queries  int
 	}{
 		{"rate limit", context.Background(), rateLimited, &HTTPError{StatusCode: 429, Code: ErrorCodeRateLimited, Message: "slow down", RetryAfterMS: 30_000}, 1},
-		{"timeout", expired, context.DeadlineExceeded, &HTTPError{StatusCode: 504, Code: ErrorCodeFetchTimeout, Message: "Notion page fetch timed out"}, 1},
-		{"cancellation", cancelled, context.Canceled, &HTTPError{StatusCode: 500, Code: ErrorCodeInternal, Message: "context canceled"}, 1},
+		// No view is queried once the time is up.
+		{"timeout", expired, context.DeadlineExceeded, &HTTPError{StatusCode: 504, Code: ErrorCodeFetchTimeout, Message: "Notion page fetch timed out"}, 0},
+		{"cancellation", cancelled, context.Canceled, &HTTPError{StatusCode: 500, Code: ErrorCodeInternal, Message: "context canceled"}, 0},
 		{"broken view", context.Background(), &notionapi.HTTPError{StatusCode: http.StatusBadRequest, Message: "bad filter"}, nil, 2},
 	}
 	for _, tc := range tests {

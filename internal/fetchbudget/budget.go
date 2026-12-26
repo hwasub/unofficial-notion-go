@@ -1,6 +1,9 @@
 // Package fetchbudget limits what assembling one page may request and receive.
 // The size limit of a single response does not do that: a page can name any
-// number of databases and views, and each of them costs a response.
+// number of databases and views, and each of them costs a response. Nor does
+// the size of the responses as text: decoded, a response made of many small
+// values takes fifty times its length. The budget therefore counts the memory
+// that the decoded responses take.
 package fetchbudget
 
 import (
@@ -10,8 +13,8 @@ import (
 
 const (
 	maxRequests   = 1000
-	responseSizes = 8        // responses of the maximum size
-	minBytes      = 64 << 20 // for clients that set a small maximum
+	responseSizes = 16        // times the maximum size of a response
+	minBytes      = 128 << 20 // for clients that set a small maximum
 )
 
 // Budget counts the requests and response bytes of one page.
@@ -42,9 +45,10 @@ func (b *Budget) Request() bool {
 	return b == nil || b.requests.Add(1) <= maxRequests && b.bytes.Load() <= b.maxBytes
 }
 
-// Response counts the size of one response and reports whether it fits.
-func (b *Budget) Response(size int) bool {
-	return b == nil || b.bytes.Add(int64(size)) <= b.maxBytes
+// Response counts the size of one response, which is the memory it takes once
+// decoded, and reports whether it fits.
+func (b *Budget) Response(size int64) bool {
+	return b == nil || b.bytes.Add(size) <= b.maxBytes
 }
 
 // Exhausted reports whether a request or a response was refused.

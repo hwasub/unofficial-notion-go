@@ -65,9 +65,13 @@ func notionPagePathHref(resourceSlug string, storedPath string) string {
 	return href
 }
 
+// maxPageLinkBytes is the longest link that is searched for the ID of a page.
+// Links to pages of Notion have some hundred bytes.
+const maxPageLinkBytes = 2048
+
 func notionPageIDFromLink(raw string) (string, bool) {
 	raw = strings.TrimSpace(raw)
-	if raw == "" || strings.HasPrefix(raw, "//") {
+	if raw == "" || len(raw) > maxPageLinkBytes || strings.HasPrefix(raw, "//") {
 		return "", false
 	}
 	parsed, err := url.Parse(raw)
@@ -136,15 +140,22 @@ func notionPageIDFromPath(pathValue string) (string, bool) {
 
 func notionPageIDSuffix(segment string) (string, bool) {
 	for i := len(segment) - 36; i >= 0; i-- {
-		if pageID, ok := normalizedPageID(segment[i : i+36]); ok {
-			return pageID, true
+		if window := segment[i : i+36]; isHyphenatedIDText(window) {
+			if pageID, ok := normalizedPageID(window); ok {
+				return pageID, true
+			}
 		}
 	}
 	compact := strings.ToLower(segment)
-	for i := len(compact) - 32; i >= 0; i-- {
-		candidate := compact[i : i+32]
-		if isLowerHex(candidate) {
-			if pageID, ok := normalizedPageID(candidate); ok {
+	run := 0
+	for i := len(compact) - 1; i >= 0; i-- {
+		if ch := compact[i]; (ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f') {
+			run++
+		} else {
+			run = 0
+		}
+		if run >= 32 {
+			if pageID, ok := normalizedPageID(compact[i : i+32]); ok {
 				return pageID, true
 			}
 		}
@@ -152,16 +163,21 @@ func notionPageIDSuffix(segment string) (string, bool) {
 	return "", false
 }
 
-func isLowerHex(value string) bool {
-	if value == "" {
-		return false
-	}
-	for _, ch := range value {
-		if (ch < '0' || ch > '9') && (ch < 'a' || ch > 'f') {
+// isHyphenatedIDText reports whether value is 32 hexadecimal digits and any
+// number of hyphens, with space around them: what normalizedPageID accepts.
+// It allocates nothing, so every position of a link can be tried.
+func isHyphenatedIDText(value string) bool {
+	value = strings.TrimSpace(value)
+	digits := 0
+	for i := 0; i < len(value); i++ {
+		switch ch := value[i]; {
+		case (ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f') || (ch >= 'A' && ch <= 'F'):
+			digits++
+		case ch != '-':
 			return false
 		}
 	}
-	return true
+	return digits == 32
 }
 
 func firstText(value string, fallback string) string {

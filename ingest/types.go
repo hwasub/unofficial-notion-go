@@ -37,7 +37,7 @@ type RequestLimits struct {
 	MaxBlocks        int // maximum blocks allowed before the fetch fails; 0 selects 5000
 	MaxMissingBlocks int // referenced blocks Notion may omit before the fetch fails; 0 requires a complete page
 	TimeoutMS        int // page-fetch timeout in milliseconds, clamped to 1-300 s; 0 selects 60 s
-	MaxResponseBytes int // maximum accepted Notion response size in bytes; 0 selects 15 MiB
+	MaxResponseBytes int // maximum size of one Notion response in bytes; 0 selects 15 MiB. The decoded responses of one page may take 16 times this in memory, at least 128 MiB
 }
 
 // Snapshot is the self-contained result of fetching and normalizing a single
@@ -110,8 +110,8 @@ type AssetSnapshot struct {
 	BlockID   string `json:"block_id"`   // ID of the owning block, with a role suffix for icons/covers
 	PageID    string `json:"page_id"`    // normalized ID of the page the asset belongs to
 	Type      string `json:"type"`       // block type or "custom_emoji"
-	Source    string `json:"source"`     // raw Notion-hosted source URL
-	SignedURL string `json:"signed_url"` // signed or proxied URL, falling back to Source
+	Source    string `json:"source"`     // stable asset identity: a Notion URL without credentials, or "attachment:<id>:<name>"
+	SignedURL string `json:"signed_url"` // URL to download now: signed, or the image proxy when no signed URL is usable
 	Filename  string `json:"filename"`   // file name derived from the asset URL
 }
 

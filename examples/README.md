@@ -3,7 +3,7 @@
 Runnable programs that show the full library flow end to end: fetch a public
 Notion page, download its assets, and render sanitized HTML.
 
-Both reach out to Notion's internal web API, so they need network access and a
+All three reach out to Notion's internal web API, so they need network access and a
 **public** Notion page URL. They are demonstrations, not production code.
 
 ## `cli` — render a page to a file
@@ -56,7 +56,8 @@ go run ./examples/fullapp
 ```
 
 Open <http://localhost:8080/> and paste a public Notion page URL. Flags:
-`-addr`, `-asset-dir` (default: a temporary directory), and `-max-assets`.
+`-addr`, `-asset-dir` (default: a temporary directory), `-max-assets`, and
+`-max-total-bytes` (asset bytes downloaded per render).
 Linked pages and database rows continue through the app's internal
 `/render?id=<page-id>` route.
 

@@ -118,12 +118,16 @@ func repairCollectionQueries(ctx context.Context, client PageClient, recordMap m
 			if blockType != "collection_view" && blockType != "collection_view_page" {
 				continue
 			}
+			// A page can hold any number of database blocks that need no
+			// request, so the deadline is also checked here.
+			if err := ctx.Err(); err != nil {
+				return report, err
+			}
 			collectionID := notionrecordmap.GetBlockCollectionID(block, recordMap)
-			viewIDs := notionrecordmap.DedupeStrings(arrayStrings(block["view_ids"]))
-			if collectionID == "" || len(viewIDs) == 0 {
+			if collectionID == "" {
 				continue
 			}
-			for _, viewID := range viewIDs {
+			for _, viewID := range notionrecordmap.DedupeStrings(arrayStrings(block["view_ids"])) {
 				pairKey := collectionID + "\x00" + viewID
 				if _, done := processed[pairKey]; done {
 					continue
@@ -163,7 +167,7 @@ func repairCollectionQueries(ctx context.Context, client PageClient, recordMap m
 					Limit:        collectionReducerLimit,
 					UserTimeZone: userTimeZone,
 					SpaceID: notionrecordmap.FirstNonEmpty(
-						notionrecordmap.StringValue(block["space_id"]),
+						notionrecordmap.IDValue(block["space_id"]),
 						collectionPointerSpaceID(block["format"]),
 						collectionPointerSpaceID(collectionView["format"]),
 					),
@@ -336,7 +340,7 @@ func recordMapHasBlock(recordMap map[string]any, id string) bool {
 func arrayStrings(value any) []string {
 	out := []string{}
 	for _, item := range notionrecordmap.AsSlice(value) {
-		if text := notionrecordmap.StringValue(item); text != "" {
+		if text := notionrecordmap.IDValue(item); text != "" {
 			out = append(out, text)
 		}
 	}
@@ -348,7 +352,7 @@ func collectionPointerSpaceID(value any) string {
 	if pointer == nil {
 		return ""
 	}
-	return notionrecordmap.FirstNonEmpty(notionrecordmap.StringValue(pointer["spaceId"]), notionrecordmap.StringValue(pointer["space_id"]))
+	return notionrecordmap.FirstNonEmpty(notionrecordmap.IDValue(pointer["spaceId"]), notionrecordmap.IDValue(pointer["space_id"]))
 }
 
 func collectionPointer(value any) map[string]any {

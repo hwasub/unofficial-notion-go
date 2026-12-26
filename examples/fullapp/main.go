@@ -133,6 +133,27 @@ func (a *app) handleIndex(w http.ResponseWriter, r *http.Request) {
 	writeHTML(w, http.StatusOK, document("Notion renderer starter", "", homeBody("", "")))
 }
 
+// renderSlots bounds the pages that are fetched and rendered at one time. A
+// page may take some hundred megabytes while it is fetched.
+var renderSlots = make(chan struct{}, 2)
+
+// admitRender reports whether the request may render a page, and answers it
+// when it may not. Rendering fetches from Notion on behalf of whoever asks, so
+// a page of another site must not be able to start it in a visitor's browser.
+func admitRender(w http.ResponseWriter, r *http.Request) (release func(), ok bool) {
+	if r.Header.Get("Sec-Fetch-Site") == "cross-site" {
+		http.Error(w, "cross-site requests are not allowed", http.StatusForbidden)
+		return nil, false
+	}
+	select {
+	case renderSlots <- struct{}{}:
+		return func() { <-renderSlots }, true
+	case <-r.Context().Done():
+		http.Error(w, "too busy", http.StatusServiceUnavailable)
+		return nil, false
+	}
+}
+
 func (a *app) handleRender(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -145,6 +166,11 @@ func (a *app) handleRender(w http.ResponseWriter, r *http.Request) {
 		writeHTML(w, http.StatusOK, document("Notion renderer starter", "", homeBody("Enter a public Notion page URL.", "")))
 		return
 	}
+	release, ok := admitRender(w, r)
+	if !ok {
+		return
+	}
+	defer release()
 
 	defaults := ingest.DefaultLimitsFromEnv()
 	limits := ingest.RequestLimitsForRequest(req, defaults)

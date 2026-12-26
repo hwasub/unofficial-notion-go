@@ -102,7 +102,7 @@ type AssetSnapshot struct {
 	BlockID   string `json:"block_id"`   // asset key, usually a block ID with an optional role suffix
 	PageID    string `json:"page_id"`    // page the referencing block belongs to
 	Type      string `json:"type"`       // asset kind (image, video, file, ...)
-	Source    string `json:"source"`     // original Notion source URL
+	Source    string `json:"source"`     // stable asset identity (URL or "attachment:<id>:<name>")
 	SignedURL string `json:"signed_url"` // temporary signed URL; scrubbed before storage
 	Filename  string `json:"filename"`
 }

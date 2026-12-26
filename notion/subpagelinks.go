@@ -10,10 +10,12 @@ import (
 // be linked from a normalized record map. The root maps to the empty path and
 // every other page maps to its normalized ID, matching RenderInput's safe
 // ResourceSlug routing contract. It includes page records (including database
-// rows), alias targets, and rich-text page references.
-func BuildPagePaths(rawRecordMap json.RawMessage, pageID string) (map[string]string, error) {
-	var rm recordMap
-	if err := json.Unmarshal(rawRecordMap, &rm); err != nil {
+// rows), alias targets, and rich-text page references. It refuses a record map
+// that RenderPage refuses with its default limits.
+func BuildPagePaths(rawRecordMap json.RawMessage, pageID string) (paths map[string]string, err error) {
+	defer recoverRender(&err)
+	rm, err := parseRecordMap(rawRecordMap, DefaultMaxRecordMapBytes)
+	if err != nil {
 		return nil, err
 	}
 	rootID := NormalizeID(pageID)
@@ -21,7 +23,7 @@ func BuildPagePaths(rawRecordMap json.RawMessage, pageID string) (map[string]str
 		return nil, fmt.Errorf("notion root page %q not found", pageID)
 	}
 
-	paths := map[string]string{rootID: ""}
+	paths = map[string]string{rootID: ""}
 	add := func(rawID string) {
 		id, ok := normalizedPageID(rawID)
 		if !ok || id == rootID {
@@ -50,10 +52,12 @@ func BuildPagePaths(rawRecordMap json.RawMessage, pageID string) (map[string]str
 // identified by pageID within rawRecordMap. It collects both child-page and
 // alias blocks and inline page mentions/links whose target is a direct child,
 // de-duplicating by normalized page ID and skipping the root itself. It returns
-// an error if the record map cannot be parsed or the root page is missing.
-func DirectSubpageLinks(rawRecordMap json.RawMessage, pageID string) ([]SubpageLink, error) {
-	var rm recordMap
-	if err := json.Unmarshal(rawRecordMap, &rm); err != nil {
+// an error if the record map cannot be parsed or the root page is missing, and
+// refuses a record map that RenderPage refuses with its default limits.
+func DirectSubpageLinks(rawRecordMap json.RawMessage, pageID string) (links []SubpageLink, err error) {
+	defer recoverRender(&err)
+	rm, err := parseRecordMap(rawRecordMap, DefaultMaxRecordMapBytes)
+	if err != nil {
 		return nil, err
 	}
 	rootID := NormalizeID(pageID)
