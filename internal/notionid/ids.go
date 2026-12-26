@@ -23,6 +23,21 @@ var (
 	apiUUIDRe        = regexp.MustCompile(`\b(` + uuidExpr + `)\b`)
 )
 
+// MaxLen is the longest text that is taken for an ID. IDs of Notion have 32 or
+// 36 characters. Longer text in the place of an ID comes from a broken or
+// hostile record map, and code that repeats an ID for every file or view would
+// multiply it.
+const MaxLen = 64
+
+// Short returns value when it may be an ID, and the empty string when it is
+// longer than MaxLen.
+func Short(value string) string {
+	if len(value) > MaxLen {
+		return ""
+	}
+	return value
+}
+
 // CompactID returns value as a lowercase 32-character ID with all hyphens
 // removed. It returns the empty string when value is nil.
 func CompactID(value any) string {

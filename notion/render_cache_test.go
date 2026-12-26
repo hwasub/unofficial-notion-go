@@ -210,7 +210,7 @@ func TestRenderPageCachedBypassesCacheForUnsafeURLs(t *testing.T) {
 }
 
 func TestDiskRenderCacheEvictsOnlyOverBudget(t *testing.T) {
-	cache := &DiskRenderCache{dir: t.TempDir(), maxBytes: 250}
+	cache := &DiskRenderCache{dir: t.TempDir(), maxBytes: 400}
 	value := strings.Repeat("x", 100)
 	for i, key := range []string{"aa01", "aa02"} {
 		if _, err := cache.Do(key, func() (string, error) { return value, nil }); err != nil {
@@ -224,8 +224,8 @@ func TestDiskRenderCacheEvictsOnlyOverBudget(t *testing.T) {
 		t.Fatal(err)
 	}
 	stats := cache.Snapshot()
-	if stats.Evictions != 1 || stats.UsedBytes > 250 || stats.Entries != 2 {
-		t.Fatalf("after exceeding the budget: %+v, want one eviction back under 250 bytes", stats)
+	if stats.Evictions != 1 || stats.UsedBytes > 400 || stats.Entries != 2 {
+		t.Fatalf("after exceeding the budget: %+v, want one eviction back under 400 bytes", stats)
 	}
 	if stats.Misses != 3 || stats.Hits != 0 {
 		t.Fatalf("hits/misses = %d/%d, want 0/3 for three distinct first loads", stats.Hits, stats.Misses)

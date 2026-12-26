@@ -10,10 +10,16 @@ import (
 )
 
 func renderTable(out *strings.Builder, rm recordMap, blk block, input RenderInput) {
-	rows := tableRowBlocks(rm, blk)
+	// The rows are looked up as they are written. A table may list one row any
+	// number of times, and a copy of each would take forty times its reference.
 	columns := tableColumnOrder(blk)
-	if len(columns) == 0 && len(rows) > 0 {
-		columns = tableRowColumns(rows[0])
+	if len(columns) == 0 {
+		for _, child := range blk.Content[:min(len(blk.Content), maxTableColumnSearch)] {
+			if row, ok := rm.Block[NormalizeID(child)]; ok && row.Type == "table_row" {
+				columns = tableRowColumns(row)
+				break
+			}
+		}
 	}
 	columnFormats := tableColumnFormats(blk)
 	resolver := notionMentionResolver(rm, input)
@@ -32,8 +38,17 @@ func renderTable(out *strings.Builder, rm recordMap, blk block, input RenderInpu
 		out.WriteString(`</colgroup>`)
 	}
 	out.WriteString(`<tbody>`)
-	for rowIndex, row := range rows {
-		if !rm.withinOutput() {
+	rowIndex := -1
+	for _, child := range blk.Content {
+		if !rm.spendWork(8) {
+			break
+		}
+		row, ok := rm.Block[NormalizeID(child)]
+		if !ok || row.Type != "table_row" {
+			continue
+		}
+		rowIndex++
+		if !rm.withinOutput() || !rm.spendWork(propertiesWork(row.Properties)) {
 			break
 		}
 		rowColumns := columns
@@ -85,16 +100,9 @@ func renderTable(out *strings.Builder, rm recordMap, blk block, input RenderInpu
 	out.WriteString(`</tbody></table></div>`)
 }
 
-func tableRowBlocks(rm recordMap, blk block) []block {
-	rows := make([]block, 0, len(blk.Content))
-	for _, child := range blk.Content {
-		row, ok := rm.Block[NormalizeID(child)]
-		if ok && row.Type == "table_row" {
-			rows = append(rows, row)
-		}
-	}
-	return rows
-}
+// maxTableColumnSearch is how far a table without a column order is searched
+// for its first row.
+const maxTableColumnSearch = 1024
 
 func nativeTableHeaderCell(blk block, rowIndex int, columnIndex int) bool {
 	if rowIndex == 0 {

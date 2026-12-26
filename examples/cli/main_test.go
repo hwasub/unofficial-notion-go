@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"sync/atomic"
 	"testing"
 
@@ -33,5 +34,27 @@ func TestDownloadAssetsDownloadsAFileOnce(t *testing.T) {
 	}
 	if files, err := os.ReadDir(dir); err != nil || len(files) != 2 {
 		t.Fatalf("files = %v, error = %v, want one per source", files, err)
+	}
+}
+
+// An asset over the size limit is not kept, and neither is the part of it
+// that was written.
+func TestDownloadRefusesAnAssetOverTheSizeLimit(t *testing.T) {
+	megabyte := make([]byte, 1<<20)
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		for range maxAssetBytes>>20 + 1 {
+			if _, err := w.Write(megabyte); err != nil {
+				return
+			}
+		}
+	}))
+	defer upstream.Close()
+
+	target := filepath.Join(t.TempDir(), "asset")
+	if err := download(context.Background(), upstream.Client(), upstream.URL, target); err == nil {
+		t.Fatalf("download kept an asset of more than %d MiB", maxAssetBytes>>20)
+	}
+	if _, err := os.Stat(target); !os.IsNotExist(err) {
+		t.Fatalf("the part that was written is still there: %v", err)
 	}
 }

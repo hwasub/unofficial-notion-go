@@ -5,7 +5,12 @@
 // free of external dependencies.
 package flight
 
-import "sync"
+import (
+	"errors"
+	"sync"
+)
+
+var errGoexit = errors.New("flight: the function ended its goroutine without returning")
 
 // Group coalesces concurrent calls keyed by string so only one invocation of
 // the supplied function runs at a time per key; callers that arrive while a
@@ -44,9 +49,14 @@ func (g *Group) Do(key string, fn func() (any, error)) (any, error) {
 	g.m[key] = c
 	g.mu.Unlock()
 
+	returned := false
 	defer func() {
 		if recovered := recover(); recovered != nil {
 			c.panicValue = recovered
+		} else if !returned {
+			// fn ended its goroutine with runtime.Goexit, as t.FailNow does.
+			// The callers that wait must not take that for a result.
+			c.err = errGoexit
 		}
 		c.wg.Done()
 
@@ -60,5 +70,6 @@ func (g *Group) Do(key string, fn func() (any, error)) (any, error) {
 	}()
 
 	c.val, c.err = fn()
+	returned = true
 	return c.val, c.err
 }

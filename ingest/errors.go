@@ -14,7 +14,8 @@ import (
 const (
 	// ErrorCodeMaxBlocksExceeded marks a page block-count limit failure.
 	ErrorCodeMaxBlocksExceeded = notionapi.ErrorCodeMaxBlocksExceeded
-	// ErrorCodeMaxResponseBytesExceeded marks a response-size limit failure.
+	// ErrorCodeMaxResponseBytesExceeded marks a response over the size limit, or
+	// a page over its request or data budget.
 	ErrorCodeMaxResponseBytesExceeded = notionapi.ErrorCodeMaxResponseBytesExceeded
 	// ErrorCodeUnexpectedContentType marks an upstream response that was not JSON.
 	ErrorCodeUnexpectedContentType = notionapi.ErrorCodeUnexpectedContentType

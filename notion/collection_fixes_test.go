@@ -258,12 +258,12 @@ func TestRenderCollectionURLTrims(t *testing.T) {
 
 func TestCompileFormulaRegexpCachesShortPatternsPerRender(t *testing.T) {
 	ctx := formulaEvalContext{scratch: &renderScratch{}}
-	first := ctx.formulaRegexp(`[0-9]+`, "")
-	if first == nil || ctx.formulaRegexp(`[0-9]+`, "") != first {
+	first := ctx.formulaRegexp(`[0-9]+`, "").re
+	if first == nil || ctx.formulaRegexp(`[0-9]+`, "").re != first {
 		t.Fatal("formulaRegexp did not reuse the compiled pattern")
 	}
 	for attempt := 0; attempt < 2; attempt++ {
-		if ctx.formulaRegexp(`(`, "") != nil {
+		if ctx.formulaRegexp(`(`, "").re != nil {
 			t.Fatalf("attempt %d: formulaRegexp accepted an invalid pattern", attempt)
 		}
 	}
@@ -278,7 +278,7 @@ func TestCompileFormulaRegexpCachesShortPatternsPerRender(t *testing.T) {
 	if _, ok := ctx.scratch.formulaRegexps[long]; ok {
 		t.Fatal("a pattern over maxFormulaPattern was cached")
 	}
-	if (formulaEvalContext{}).formulaRegexp(`[a-z]`, "") == nil {
+	if (formulaEvalContext{}).formulaRegexp(`[a-z]`, "").re == nil {
 		t.Fatal("formulaRegexp without a render scratch failed")
 	}
 }

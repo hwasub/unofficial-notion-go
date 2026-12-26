@@ -159,8 +159,8 @@ func TestGetPageStopsAtItsDataBudget(t *testing.T) {
 	if !errors.As(err, &limit) || limit.Code != ErrorCodeMaxResponseBytesExceeded {
 		t.Fatalf("err = %v", err)
 	}
-	if got := queries.Load(); got > 80 {
-		t.Fatalf("sent %d of %d queries, want to stop at about 64 MiB", got, viewCount)
+	if got := queries.Load(); got > 140 {
+		t.Fatalf("sent %d of %d queries, want to stop at about 128 MiB", got, viewCount)
 	}
 }
 

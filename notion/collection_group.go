@@ -313,7 +313,13 @@ func collectionGroupsFromView(rm recordMap, coll collection, property string, sp
 		}
 		// Rows are already unique, so deduping a row's labels keeps each
 		// group's row list unique without searching it.
-		for _, label := range notionrecordmap.DedupeStrings(trimmed) {
+		labels = notionrecordmap.DedupeStrings(trimmed)
+		// A row with several labels is shown once in each of their groups, and
+		// the page paid for it once.
+		if !rm.spendRows(len(labels) - 1) {
+			break
+		}
+		for _, label := range labels {
 			groupRows[label] = append(groupRows[label], id)
 		}
 	}
@@ -324,7 +330,7 @@ func collectionGroupsFromView(rm recordMap, coll collection, property string, sp
 	used := map[string]struct{}{}
 	for _, spec := range specs {
 		ids := groupRows[spec.Label]
-		if len(ids) == 0 {
+		if _, repeated := used[spec.Label]; repeated || len(ids) == 0 {
 			continue
 		}
 		used[spec.Label] = struct{}{}

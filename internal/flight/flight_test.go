@@ -177,6 +177,44 @@ func TestGroupPropagatesPanicToFollowers(t *testing.T) {
 	}
 }
 
+// A function that ends its goroutine with runtime.Goexit, as t.FailNow does,
+// neither returns nor panics. The callers that wait for it get an error, not
+// an empty result.
+func TestGroupReportsGoexitToFollowers(t *testing.T) {
+	var g Group
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	go func() {
+		_, _ = g.Do("k", func() (any, error) {
+			close(entered)
+			<-release
+			runtime.Goexit()
+			return nil, nil
+		})
+	}()
+	<-entered
+
+	type result struct {
+		val any
+		err error
+	}
+	follower := make(chan result, 1)
+	go func() {
+		val, err := g.Do("k", func() (any, error) { return "own", nil })
+		follower <- result{val, err}
+	}()
+	for i := 0; i < 100; i++ {
+		runtime.Gosched()
+	}
+	time.Sleep(10 * time.Millisecond)
+	close(release)
+
+	// A follower that came too late to wait ran its own function instead.
+	if got := <-follower; got.err == nil && got.val != "own" {
+		t.Fatalf("follower got %#v and no error", got.val)
+	}
+}
+
 func mustPanic(t *testing.T, fn func()) any {
 	t.Helper()
 	var recovered any

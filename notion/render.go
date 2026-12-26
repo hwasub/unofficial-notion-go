@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/hwasub/unofficial-notion-go/internal/jsonsize"
 	"github.com/hwasub/unofficial-notion-go/internal/notionrecordmap"
 )
 
@@ -59,7 +60,10 @@ type RenderInput struct {
 	Location *time.Location
 
 	// MaxRecordMapBytes caps len(RecordMap) before parsing. 0 uses
-	// DefaultMaxRecordMapBytes; a negative value disables the check.
+	// DefaultMaxRecordMapBytes; a negative value disables the check. A record
+	// map that would take more than eight times the cap in memory once parsed
+	// is refused as well, and a page may read sixteen times the size of its
+	// record map while it is rendered.
 	MaxRecordMapBytes int
 	// MaxBlocks caps the number of blocks after parsing. 0 uses DefaultMaxBlocks;
 	// a negative value disables the check.
@@ -155,6 +159,7 @@ type renderState struct {
 	maxOutput int
 	overflow  bool
 	expanded  int // bytes of text that small references pulled in
+	work      int // bytes of the record map that may still be read
 
 	tocBuilt bool
 	tocHTML  string
@@ -185,11 +190,87 @@ func (rm recordMap) spendExpansion(n int) {
 	}
 }
 
+// workBudget is the number of bytes that rendering a record map of the given
+// size may read. The budget of blocks does not bound that: a block of any size
+// can be listed, and so be read, again and again, and what is read is not
+// always written. A page reads most of its record map once, and the rows of a
+// database once in each view, so sixteen times its size is generous.
+func workBudget(recordMapBytes int) int {
+	return 16*recordMapBytes + 4<<20
+}
+
+// spendWork charges n bytes that are about to be read and reports whether they
+// may be. Rendering stops once the budget is spent, and RenderPage fails as it
+// does for output over its limit. A single piece of text over a quarter of the
+// output limit stops it at once, before the text is escaped: escaping can make
+// it five times as long.
+func (rm recordMap) spendWork(n int) bool {
+	if rm.state == nil {
+		return true
+	}
+	if rm.state.overflow {
+		return false
+	}
+	rm.state.work -= n
+	if rm.state.work < 0 || (rm.state.maxOutput > 0 && n > rm.state.maxOutput/4) {
+		rm.state.overflow = true
+		return false
+	}
+	return true
+}
+
+// textWork is the work that reading a rich-text value takes: its text, once
+// for the text itself and once for every decoration, which may copy it, and
+// the values of the decorations.
+func textWork(value any) int {
+	parts, ok := value.([]any)
+	if !ok {
+		if text, ok := value.(string); ok {
+			return len(text) + 8
+		}
+		return 16
+	}
+	work := 0
+	for _, part := range parts {
+		work += 8
+		arr, ok := part.([]any)
+		if !ok || len(arr) == 0 {
+			continue
+		}
+		text, _ := arr[0].(string)
+		work += len(text)
+		if len(arr) < 2 {
+			continue
+		}
+		decorations, _ := arr[1].([]any)
+		for _, decoration := range decorations[:min(len(decorations), maxDecorations)] {
+			work += len(text)
+			item, _ := decoration.([]any)
+			for _, field := range item {
+				if fieldText, ok := field.(string); ok {
+					work += len(fieldText)
+				}
+			}
+		}
+	}
+	return work
+}
+
+// propertiesWork is textWork for all properties of a block.
+func propertiesWork(properties map[string]any) int {
+	work := 0
+	for _, value := range properties {
+		work += textWork(value)
+	}
+	return work
+}
+
 // renderScratch caches work within one RenderPage call. It is dropped with
 // the render, so page data cannot pin memory across renders.
 type renderScratch struct {
 	formulaRegexps map[string]formulaPattern
 	formulaWork    int
+	coverSearch    int // blocks looked at in search of card covers
 	elementIDs     map[string]int
 	linkTargets    map[string]bool // anchors that links on the page point to; false once written
 	dates          *dateLayouts
@@ -491,6 +572,9 @@ func (q *collectionQuery) UnmarshalJSON(data []byte) error {
 			return err
 		}
 	}
+	// Many old keys can stand for one current key. Their rows are joined first
+	// and made unique once, not once for every key.
+	joined := map[string]bool{}
 	for _, key := range slices.Sorted(maps.Keys(raw)) {
 		if !strings.HasPrefix(key, "results:") {
 			if strings.HasSuffix(key, "_groups") {
@@ -505,8 +589,14 @@ func (q *collectionQuery) UnmarshalJSON(data []byte) error {
 		}
 		key = currentGroupResultKey(key)
 		if merged, ok := q.Results[key]; ok {
-			results.BlockIDs = notionrecordmap.DedupeStrings(append(merged.BlockIDs, results.BlockIDs...))
+			results.BlockIDs = append(merged.BlockIDs, results.BlockIDs...)
+			joined[key] = true
 		}
+		q.Results[key] = results
+	}
+	for key := range joined {
+		results := q.Results[key]
+		results.BlockIDs = notionrecordmap.DedupeStrings(results.BlockIDs)
 		q.Results[key] = results
 	}
 	return nil
@@ -545,12 +635,10 @@ func resolveLimit(configured, def int) int {
 // escaped and only URLs that pass the package's safety checks are emitted. It
 // returns an error if the record map cannot be parsed or the root page is not
 // present.
-func RenderPage(input RenderInput) (string, error) {
-	if limit := resolveLimit(input.MaxRecordMapBytes, DefaultMaxRecordMapBytes); limit > 0 && len(input.RecordMap) > limit {
-		return "", fmt.Errorf("%w: %d > %d bytes", ErrRecordMapTooLarge, len(input.RecordMap), limit)
-	}
-	var rm recordMap
-	if err := json.Unmarshal(input.RecordMap, &rm); err != nil {
+func RenderPage(input RenderInput) (rendered string, err error) {
+	defer recoverRender(&err)
+	rm, err := parseRecordMap(input.RecordMap, resolveLimit(input.MaxRecordMapBytes, DefaultMaxRecordMapBytes))
+	if err != nil {
 		return "", err
 	}
 	if limit := resolveLimit(input.MaxBlocks, DefaultMaxBlocks); limit > 0 && len(rm.Block) > limit {
@@ -569,6 +657,7 @@ func RenderPage(input RenderInput) (string, error) {
 		rows:      collectionRowRenderBudget(rm),
 		out:       &b,
 		maxOutput: maxOutput,
+		work:      workBudget(len(input.RecordMap)),
 	}
 	rm.scratch = &renderScratch{location: input.Location, linkTargets: pageLinkTargets(rm, input)}
 	b.WriteString(`<div class="`)
@@ -587,6 +676,40 @@ func RenderPage(input RenderInput) (string, error) {
 		return "", fmt.Errorf("%w: more than %d bytes", ErrOutputTooLarge, maxOutput)
 	}
 	return b.String(), nil
+}
+
+// decodedRecordMapSizes is how many times its length a record map may take in
+// memory once it is parsed. Record maps of Notion take about six times.
+const decodedRecordMapSizes = 8
+
+// parseRecordMap parses a record map of at most limit bytes, or of any size
+// when limit is not positive. It first estimates the memory the parsed record
+// map takes, because the length says little about it: 32 MiB of "{}," parse to
+// more than a gigabyte.
+func parseRecordMap(raw json.RawMessage, limit int) (recordMap, error) {
+	var rm recordMap
+	if limit > 0 {
+		if len(raw) > limit {
+			return rm, fmt.Errorf("%w: %d > %d bytes", ErrRecordMapTooLarge, len(raw), limit)
+		}
+		size, ok := jsonsize.Estimate(raw)
+		if !ok {
+			return rm, fmt.Errorf("%w: it nests deeper than %d levels", ErrRecordMapTooLarge, jsonsize.MaxDepth)
+		}
+		if size > decodedRecordMapSizes*int64(limit) {
+			return rm, fmt.Errorf("%w: it takes about %d MiB of memory, more than %d times the limit of %d bytes", ErrRecordMapTooLarge, size>>20, decodedRecordMapSizes, limit)
+		}
+	}
+	err := json.Unmarshal(raw, &rm)
+	return rm, err
+}
+
+// recoverRender turns a panic into an error. The record map is not trusted,
+// and one page that the renderer cannot handle must not end the process.
+func recoverRender(err *error) {
+	if recovered := recover(); recovered != nil {
+		*err = fmt.Errorf("notion: rendering failed: %v", recovered)
+	}
 }
 
 func renderWarnings(out *strings.Builder, warnings []RenderWarning, input RenderInput) {
@@ -676,6 +799,10 @@ func renderBlockList(out *strings.Builder, rm recordMap, ids []string, input Ren
 		return
 	}
 	for i := 0; i < len(ids); {
+		// A list may name blocks that are not there, and name any block again.
+		if !rm.spendWork(8) {
+			return
+		}
 		id := NormalizeID(ids[i])
 		blk, ok := rm.Block[id]
 		if !ok {
@@ -716,7 +843,7 @@ func renderBlock(out *strings.Builder, rm recordMap, id string, input RenderInpu
 		return
 	}
 	blk, ok := rm.Block[id]
-	if !ok {
+	if !ok || !rm.spendWork(propertiesWork(blk.Properties)) {
 		return
 	}
 	text := func() string {
@@ -1039,7 +1166,7 @@ func renderDefaultBlock(out *strings.Builder, rm recordMap, blk block, input Ren
 // accessible name from the text span; an empty to-do gets a generic label.
 func renderTodoLine(out *strings.Builder, rm recordMap, blk block, input RenderInput, text string) {
 	checked := todoChecked(blk)
-	labelID := rm.uniqueElementID("notion-todo-" + strings.ReplaceAll(NormalizeID(blk.ID), "-", ""))
+	labelID := rm.uniqueElementID("notion-todo-" + elementIDToken(blk.ID))
 	out.WriteString(`<p`)
 	if checked {
 		out.WriteString(blockClassAttr(blk, "notion-todo", "notion-todo--checked"))

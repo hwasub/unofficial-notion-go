@@ -107,6 +107,11 @@ func dedupeCollectionViewProperties(specs []collectionViewProperty) []collection
 
 func collectionPropertyHTML(rm recordMap, row block, coll collection, property string, input RenderInput) string {
 	value := row.Properties[property]
+	// A row is shown in every view and group it belongs to, and one cell may
+	// hold text of any length.
+	if !rm.spendWork(textWork(value)) {
+		return ""
+	}
 	schema := collectionProperty{}
 	if current, ok := coll.Schema[property]; ok {
 		schema = current
@@ -269,6 +274,7 @@ func collectionCoverHTML(rm recordMap, row block, input RenderInput, covers ...m
 const (
 	maxCoverSearchBlocks   = 128
 	maxCoverSearchChildren = 1024
+	maxCoverSearchPerPage  = 1 << 16 // children looked at for all cards of one render
 )
 
 // firstContentImageURL returns the first image in a page's content that can be
@@ -291,6 +297,11 @@ func firstContentImageURL(rm recordMap, page block, input RenderInput) string {
 		for _, id := range current.Content {
 			if children++; len(seen) >= maxCoverSearchBlocks || children > maxCoverSearchChildren {
 				return ""
+			}
+			if rm.scratch != nil {
+				if rm.scratch.coverSearch++; rm.scratch.coverSearch > maxCoverSearchPerPage {
+					return ""
+				}
 			}
 			if child, ok := rm.Block[NormalizeID(id)]; ok {
 				if src := visit(child); src != "" {
@@ -372,15 +383,23 @@ func collectionPlainValues(value any) []string {
 	return collectionPlainValuesFromText(plainText(value))
 }
 
+// maxCollectionCellValues is the number of values of one cell that are shown:
+// options, files, people, or the items of a rollup. Each takes some hundred
+// bytes of markup, which a cell of "a,a,a,…" would turn into gigabytes before
+// the output limit is looked at.
+const maxCollectionCellValues = 1000
+
 func collectionPlainValuesFromText(text string) []string {
 	if text == "" {
 		return nil
 	}
-	parts := strings.Split(text, ",")
-	out := make([]string, 0, len(parts))
-	for _, part := range parts {
+	var out []string
+	for part := range strings.SplitSeq(text, ",") {
 		part = strings.TrimSpace(part)
 		if part != "" {
+			if len(out) == maxCollectionCellValues {
+				break
+			}
 			out = append(out, part)
 		}
 	}

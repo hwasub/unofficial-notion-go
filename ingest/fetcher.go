@@ -177,20 +177,21 @@ func FetchSnapshot(ctx context.Context, request FetchRequest, limits RequestLimi
 		rootBlock = normalized.Block[notionid.CompactID(rootPageID)]
 	}
 
-	pageAssets := CollectAssets(normalized, rootPageID)
+	pageAssets, assetCount := collectAssets(normalized, rootPageID)
 	assets, truncatedAssets := capAssets(pageAssets, limits.MaxAssets)
+	truncatedAssets = truncatedAssets || assetCount > len(pageAssets)
 	page := PageSnapshot{
 		PageID:     rootPageID,
 		Title:      pageTitle(normalized, rootBlock),
 		RecordMap:  normalized,
-		AssetCount: len(pageAssets),
+		AssetCount: assetCount,
 	}
 
 	log("notion_page_fetch_completed", map[string]any{
 		"page_id":      rootPageID,
 		"depth":        0,
 		"blocks":       blockCount,
-		"assets":       len(pageAssets),
+		"assets":       assetCount,
 		"total_assets": len(assets),
 		"total_blocks": blockCount,
 		"duration_ms":  int(now().Sub(pageStartedAt) / time.Millisecond),

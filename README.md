@@ -23,7 +23,7 @@ until a v1.0.0 release. Pin the module version and read the
 
 This project is not affiliated with Notion and does not use Notion's official
 REST API at `api.notion.com`. It calls internal endpoints under
-`www.notion.so/api/v3`, which may change or stop working without notice.
+`app.notion.com/api/v3`, which may change or stop working without notice.
 
 Review Notion's current terms and policies before using this library in a
 product. Callers are responsible for permissions, rate limiting, data handling,
@@ -36,7 +36,9 @@ and compliance with Notion's terms.
 - Go 1.27.5 or newer and an up-to-date system CA store.
 - A public Notion page URL. Confirm that the page opens in a private browser
   window without signing in.
-- Network access to `www.notion.so`.
+- Network access to `app.notion.com`. Asset downloads also go to the hosts in
+  `AssetSnapshot.SignedURL`, such as `file.notion.so` and
+  `img.notionusercontent.com`.
 
 ### Try the starter app
 
@@ -59,7 +61,7 @@ production deployment.
 Install the current release explicitly:
 
 ```sh
-go get github.com/hwasub/unofficial-notion-go@v0.2.9
+go get github.com/hwasub/unofficial-notion-go@v0.2.10
 ```
 
 The following program fetches one page, renders its text and external content,
@@ -184,17 +186,19 @@ hardening notes.
 ## Supported blocks
 
 The renderer covers the common public Notion block types: paragraphs and the
-four heading levels; bulleted, numbered, and to-do lists; quotes, callouts, and
-toggles; code (with a `language-*` class) and equations; tables and database
-collection views; images, video, audio, files, PDFs, bookmarks, tweets, and the
-common embed providers; columns, breadcrumbs, table of contents, synced blocks,
-tabs, and subpage links. Unknown or unsupported block types degrade to a safe
+four heading levels; bulleted, numbered, and to-do lists; quotes, callouts,
+toggles, and dividers; buttons; code (with a `language-*` class) and equations;
+tables and database collection views; images, video, audio, files, PDFs,
+bookmarks, tweets, Google Drive files, and the common embed providers; columns,
+breadcrumbs, table of contents, synced blocks, tabs, and subpage links. Unknown or unsupported block types degrade to a safe
 default (a titled link when one is available) rather than failing the render.
 
 ## Stylesheet and JS
 
-`RenderPage` emits semantic HTML and `notion-*` classes, but it does not inline
-CSS or JavaScript. The canonical stylesheet for those classes ships embedded in
+`RenderPage` emits semantic HTML and `notion-*` classes. It emits no `<style>`
+or `<script>` elements, but sets `style` attributes for column widths, covers,
+timelines and embeds, so a content security policy needs
+`style-src 'unsafe-inline'`. The canonical stylesheet for those classes ships embedded in
 the `notion` package and is returned by `notion.StyleCSS()`, so it always
 matches the renderer version you build against. Serve it (or write it to a
 file) however your app prefers:
@@ -324,15 +328,6 @@ The intended asset flow is:
    `notion.Snapshot`, validate it, and call `ScrubSnapshotForStorage` to remove
    ephemeral signed URLs from both `snapshot.Assets` and the record map.
 
-### Referenced users
-
-User mentions, person properties, and user mentions in database row and
-linked page titles render the user's display name.
-`ingest.FetchSnapshot` loads the users a page refers to and keeps only their ID
-and display name in `NormalizedRecordMap.NotionUser`; email addresses, profile
-photos, and account fields are dropped before the snapshot is returned. A user
-whose record is unavailable renders as `@Person`.
-
 `/notion-assets/` is only an example prefix used in tests and sample render
 inputs. This library does not register an HTTP route or serve files from that
 path. A production application must implement the storage and serving behavior
@@ -422,6 +417,15 @@ Do not enable this option in production. It can leak private, short-lived asset
 credentials into public HTML, produce pages that break after URL expiry, and
 bypass the caller-controlled asset proxy/storage contract above.
 
+### Referenced users
+
+User mentions, person properties, and user mentions in database row and
+linked page titles render the user's display name.
+`ingest.FetchSnapshot` loads the users a page refers to and keeps only their ID
+and display name in `NormalizedRecordMap.NotionUser`; email addresses, profile
+photos, and account fields are dropped before the snapshot is returned. A user
+whose record is unavailable renders as `@Person`.
+
 ## Production checklist
 
 Before exposing rendered pages to users:
@@ -441,6 +445,15 @@ Before exposing rendered pages to users:
    `ScrubSnapshotForStorage` before persistence.
 7. Add application-level timeouts, caching, rate limits, content-security
    policy, asset content-type controls, and logging.
+8. Set `ingest.FetchOptions.UserTimeZone` and `RenderInput.Location` to your
+   readers' time zone. The defaults are `America/New_York` for database filters
+   such as "today" and UTC for created and edited times.
+9. Do not use `notionapi.WithAuthToken` for pages that people you do not trust
+   can edit. A page can name any block, page or database, and the client loads
+   whatever the token can read.
+10. Run one fetch or render per few hundred megabytes of memory. With the
+    default limits a fetch may hold about 240 MiB of decoded responses and a
+    render about 256 MiB of parsed record map.
 
 ## Troubleshooting
 
@@ -463,6 +476,48 @@ Before exposing rendered pages to users:
 This section summarizes user-visible changes. Follow the linked comparisons for
 the complete code history.
 
+### v0.2.10 (2026-12-26)
+
+Security. Anyone who can edit a page that you publish could use these to use up
+memory or stop the process, so upgrade if you render pages written by others.
+
+- Count the memory that responses take once decoded toward the budget of a page
+  fetch, not their length: a response of many small values took up to fifty
+  times its length. The budget is 16 responses of the maximum size, at least
+  128 MiB. Responses that are refused or cut off count too.
+- Refuse a record map that would take more than eight times `MaxRecordMapBytes`
+  in memory, or that nests deeper than 128 levels, before it is parsed.
+  `BuildPagePaths` and `DirectSubpageLinks` now apply the default limit of
+  32 MiB.
+- Bound what rendering a page may read to 16 times the size of its record map
+  plus 4 MiB. Tables that list a row many times, rows repeated across board
+  columns and groups, cells with many values, formulas over long text and
+  `replaceAll` took memory or time far beyond the size of the page. A cell
+  shows at most 1,000 values.
+- Return an error from `RenderPage`, `BuildPagePaths` and `DirectSubpageLinks`
+  instead of panicking. A Google Maps address without a path ended the process.
+- Collect at most 10,000 assets per page and 1,000 per property value, and
+  ignore IDs longer than 64 bytes. Long IDs and property names were copied once
+  per file and per view.
+- Stop loading databases once the time limit of a fetch has passed.
+- Share one HTTP client between clients made by `notionapi.New`. Each call
+  left idle connections open. Response headers are limited to 64 KiB, and an
+  error response over 64 KiB is not parsed.
+- Refuse asset addresses with `.` or `..` path segments or backslashes.
+- Check cached HTML against a checksum before it is used, and remove temporary
+  files that an interrupted write left in the render cache.
+- Build element IDs from letters, digits and `_` only, at most 64 bytes.
+- Example servers render two pages at a time and refuse cross-site requests.
+  The example CLI stops an asset download at 64 MiB.
+
+**Upgrade notes:** A page with dense or very large responses can now fail with
+`max_response_bytes_exceeded` where it was fetched before; raise
+`MaxResponseBytes` to allow more. Pages that repeat large content can fail with
+`ErrOutputTooLarge`, and `BuildPagePaths` and `DirectSubpageLinks` refuse record
+maps over 32 MiB. Cached HTML from earlier versions is rendered again.
+
+[Compare v0.2.9...v0.2.10](https://github.com/hwasub/unofficial-notion-go/compare/v0.2.9...v0.2.10)
+
 ### v0.2.9 (2026-12-26)
 
 Security. Anyone who can edit a page that you publish could use these, so
@@ -478,7 +533,7 @@ upgrade if you render pages written by others.
   searches could take gigabytes of memory or run for minutes, and a computed date
   without a start ended the process with a stack overflow.
 - Bound a page fetch to 1,000 requests and to eight responses of the maximum
-  size. Larger pages fail with `max_response_bytes_exceeded`.
+  size (at least 64 MiB). Larger pages fail with `max_response_bytes_exceeded`.
 - Keep the render cache in a directory that only the current user can open, and
   turn it off when someone else owns that directory.
 - Show only the title of a database row when its view hides every other property.
@@ -528,6 +583,7 @@ allow `id` on `span`. `month` and `day` in formulas are still not computed.
 ### v0.2.7 — 2026-12-24
 
 - The module path is `github.com/hwasub/unofficial-notion-go` again.
+- Require Go 1.27.5.
 - Load the rows of views grouped by status, person or date, and of groups a
   saved view does not list. Such boards used to be empty.
 - Publish pages and links that are databases themselves, and linked databases
@@ -548,7 +604,8 @@ allow `id` on `span`. `month` and `day` in formulas are still not computed.
   `app.notion.com` links as page links.
 
 **Upgrade notes:** Replace `gitlab.com/hwasub/unofficial-notion-go` with
-`github.com/hwasub/unofficial-notion-go` in imports. Fetches that used to
+`github.com/hwasub/unofficial-notion-go` in imports. v0.2.2 to v0.2.6 declare
+the GitLab path and are retracted under this one. Fetches that used to
 succeed with missing database rows can now return a retryable error. A
 `Localizer` receives new `notion.*` keys; unknown keys fall back to English.
 Change your `LocalizationVersion` when you add translations. Cached HTML from

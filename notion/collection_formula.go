@@ -75,6 +75,7 @@ func renderCollectionComputedList(items []any, resultType string, schema collect
 	if len(items) == 0 {
 		return ""
 	}
+	items = items[:min(len(items), maxCollectionCellValues)]
 	switch strings.ToLower(strings.TrimSpace(resultType)) {
 	case "select", "multi_select", "status":
 		labels := make([]string, 0, len(items))
@@ -83,10 +84,11 @@ func renderCollectionComputedList(items []any, resultType string, schema collect
 			if unwrapped, _, ok := computedValuePayload(item); ok {
 				payload = unwrapped
 			}
-			if text := computedPlainText(payload); text != "" {
+			if text := computedPlainText(payload); text != "" && len(labels) < maxCollectionCellValues {
 				labels = append(labels, collectionPlainValuesFromText(text)...)
 			}
 		}
+		labels = labels[:min(len(labels), maxCollectionCellValues)]
 		return renderCollectionPills(labels, schema)
 	}
 	rendered := make([]string, 0, len(items))
@@ -249,7 +251,7 @@ func evalCollectionFormulaNode(node any, ctx formulaEvalContext) (any, bool) {
 	}
 	ctx.depth++
 	value, ok := evalCollectionFormulaNodeValue(node, ctx)
-	if text, isText := value.(string); isText && (len(text) > maxFormulaText || !ctx.spend(len(text)/256)) {
+	if text, isText := value.(string); isText && (!ctx.spend(len(text)/256) || len(text) > maxFormulaText) {
 		return nil, false
 	}
 	return value, ok
@@ -258,7 +260,13 @@ func evalCollectionFormulaNode(node any, ctx formulaEvalContext) (any, bool) {
 func evalCollectionFormulaNodeValue(node any, ctx formulaEvalContext) (any, bool) {
 	data, ok := node.(map[string]any)
 	if !ok {
-		return node, node != nil
+		// A node that is not an object stands for itself. Only single values
+		// do: a list would be handed on at any size without being counted.
+		switch node.(type) {
+		case string, float64, bool, json.Number:
+			return node, true
+		}
+		return nil, false
 	}
 	switch strings.ToLower(stringValue(data["type"])) {
 	case "symbol":
@@ -271,6 +279,10 @@ func evalCollectionFormulaNodeValue(node any, ctx formulaEvalContext) (any, bool
 			return nil, false
 		}
 	case "constant":
+		switch data["value"].(type) {
+		case map[string]any, []any:
+			return nil, false
+		}
 		value := formulaRawString(data["value"])
 		switch strings.ToLower(firstNonBlank(stringValue(data["value_type"]), stringValue(data["result_type"]))) {
 		case "number":
@@ -308,7 +320,13 @@ func evalCollectionFormulaProperty(data map[string]any, ctx formulaEvalContext) 
 	value := ctx.row.Properties[propertyID]
 	schema := ctx.coll.Schema[propertyID]
 	resultType := strings.ToLower(firstNonBlank(stringValue(data["result_type"]), schema.ResultType, schema.Type))
-	if collectionPropertyValueEmpty(value) {
+	// Reading a property costs its length each time, however little of it the
+	// formula goes on to use.
+	text := plainText(value)
+	if !ctx.spend(len(text) / 64) {
+		return nil, false
+	}
+	if value == nil || strings.TrimSpace(text) == "" {
 		switch schema.Type {
 		case "created_time":
 			value = blockTimestampValue(ctx.row.CreatedTime, ctx.now.Location())
@@ -317,20 +335,21 @@ func evalCollectionFormulaProperty(data map[string]any, ctx formulaEvalContext) 
 		default:
 			return nil, resultType == "text" || resultType == "string"
 		}
+		text = plainText(value)
 	}
 	switch resultType {
 	case "number":
-		number, ok := formulaNumber(plainText(value))
+		number, ok := formulaNumber(text)
 		return number, ok
 	case "checkbox", "boolean":
-		return formulaBool(plainText(value)), true
+		return formulaBool(text), true
 	case "date":
 		if date, ok := formulaDate(value, false); ok {
 			return date, true
 		}
 		return nil, false
 	default:
-		return plainText(value), true
+		return text, true
 	}
 }
 
@@ -567,15 +586,15 @@ func evalCollectionFormulaFunction(data map[string]any, ctx formulaEvalContext) 
 			return nil, false
 		}
 		text := formulaString(value)
-		re := ctx.formulaRegexp(formulaString(pattern), text)
-		if re == nil {
+		compiled := ctx.formulaRegexp(formulaString(pattern), text)
+		if compiled.re == nil {
 			return nil, false
 		}
 		matches := -1
 		if name == "replace" {
 			matches = 1
 		}
-		return formulaReplace(re, text, formulaString(replacement), matches)
+		return ctx.formulaReplace(compiled, text, formulaString(replacement), matches)
 	case "test":
 		value, okValue := arg(0)
 		pattern, okPattern := arg(1)
@@ -583,7 +602,7 @@ func evalCollectionFormulaFunction(data map[string]any, ctx formulaEvalContext) 
 			return nil, false
 		}
 		text := formulaString(value)
-		re := ctx.formulaRegexp(formulaString(pattern), text)
+		re := ctx.formulaRegexp(formulaString(pattern), text).re
 		return re != nil && re.MatchString(text), re != nil
 	case "format":
 		value, ok := arg(0)
@@ -895,12 +914,46 @@ func formulaSliceIndex(position float64, length int) int {
 	return int(min(max(position, 0), float64(length)))
 }
 
+// formulaMatches returns up to n matches of re in text, or all when n is
+// negative. Finding one match can take a look at the whole text, so finding
+// all of them takes up to their number times its length: "a+b|a" over a text
+// of "a" does. What formulaRegexp counted pays for the first few matches of a
+// long text and some hundred of a short one. Further matches are found in
+// batches that are paid for before they are looked for.
+func (ctx formulaEvalContext) formulaMatches(pattern formulaPattern, text string, n int) ([][]int, bool) {
+	cost := max(len(text)*pattern.steps/8, 1) // of one match at worst
+	batch := max(formulaFreeMatchWork/cost, 16)
+	for {
+		if n >= 0 && n <= batch {
+			return pattern.re.FindAllStringSubmatchIndex(text, n), true
+		}
+		matches := pattern.re.FindAllStringSubmatchIndex(text, batch)
+		if len(matches) < batch {
+			return matches, true
+		}
+		batch *= 4
+		if !ctx.spend(min(batch, maxFormulaWork/cost+1) * cost) {
+			return nil, false
+		}
+	}
+}
+
+// formulaFreeMatchWork is the work on matches that a call may do beyond what
+// one pass over the text costs.
+const formulaFreeMatchWork = 100_000
+
 // formulaReplace replaces up to n matches, or all when n is negative. It gives
-// up once the result is longer than a formula may handle.
-func formulaReplace(re *regexp.Regexp, text string, replacement string, n int) (any, bool) {
+// up once the result is longer than a formula may handle, or the matches take
+// more work than the page may do.
+func (ctx formulaEvalContext) formulaReplace(pattern formulaPattern, text string, replacement string, n int) (any, bool) {
+	matches, ok := ctx.formulaMatches(pattern, text, n)
+	if !ok {
+		return nil, false
+	}
+	re := pattern.re
 	var out []byte
 	end := 0
-	for _, match := range re.FindAllStringSubmatchIndex(text, n) {
+	for _, match := range matches {
 		out = append(out, text[end:match[0]]...)
 		// Each "$" can insert a match, so check before it is expanded.
 		if len(out)+len(replacement)+strings.Count(replacement, "$")*(match[1]-match[0]) > maxFormulaText {
@@ -1187,10 +1240,10 @@ func computedPlainText(value any) string {
 // formulaRegexpCacheSize bounds the per-render cache of compiled patterns.
 const formulaRegexpCacheSize = 32
 
-// formulaRegexp returns the pattern, compiled to run over text, or nil when it
-// is invalid or would take too much work. Patterns repeat on every row of a
+// formulaRegexp returns the pattern, compiled to run over text, or one without
+// a program when it is invalid or would take too much work. Patterns repeat on every row of a
 // column, so they are cached for the rest of the render.
-func (ctx formulaEvalContext) formulaRegexp(pattern string, text string) *regexp.Regexp {
+func (ctx formulaEvalContext) formulaRegexp(pattern string, text string) formulaPattern {
 	var compiled formulaPattern
 	cached := false
 	if ctx.scratch != nil {
@@ -1199,7 +1252,7 @@ func (ctx formulaEvalContext) formulaRegexp(pattern string, text string) *regexp
 	if !cached {
 		compiled = compileFormulaPattern(pattern)
 		if !ctx.spend(compiled.steps + len(pattern)) {
-			return nil
+			return formulaPattern{}
 		}
 		if ctx.scratch != nil && len(pattern) <= maxFormulaPattern && len(ctx.scratch.formulaRegexps) < formulaRegexpCacheSize {
 			if ctx.scratch.formulaRegexps == nil {
@@ -1209,14 +1262,30 @@ func (ctx formulaEvalContext) formulaRegexp(pattern string, text string) *regexp
 		}
 	}
 	if compiled.re == nil || !ctx.spend(len(text)*compiled.steps/8) {
-		return nil
+		return formulaPattern{}
 	}
-	return compiled.re
+	return compiled
 }
 
 type formulaPattern struct {
 	re    *regexp.Regexp
 	steps int // length of the compiled program; matching takes up to this much per byte
+}
+
+// formulaPatternSize returns about how many instructions re compiles to,
+// without compiling it.
+func formulaPatternSize(re *syntax.Regexp) int {
+	size := 1
+	for _, sub := range re.Sub {
+		size = min(size+formulaPatternSize(sub), maxFormulaWork)
+	}
+	switch re.Op {
+	case syntax.OpLiteral:
+		size += len(re.Rune)
+	case syntax.OpRepeat:
+		size = min(size*max(re.Min, re.Max, 1), maxFormulaWork)
+	}
+	return size
 }
 
 func compileFormulaPattern(pattern string) formulaPattern {
@@ -1226,6 +1295,11 @@ func compileFormulaPattern(pattern string) formulaPattern {
 	parsed, err := syntax.Parse(pattern, syntax.Perl)
 	if err != nil || parsed.MaxCap() > maxFormulaPatternGroups {
 		return formulaPattern{}
+	}
+	// "(?:aaaa…){1000}" is short and compiles to a million instructions, which
+	// take 100 MiB to build. Its size shows before it is compiled.
+	if steps := formulaPatternSize(parsed); steps > 4*maxFormulaPatternSteps {
+		return formulaPattern{steps: steps}
 	}
 	program, err := syntax.Compile(parsed.Simplify())
 	if err != nil {

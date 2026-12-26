@@ -27,6 +27,17 @@ func parsed(raw string) *url.URL {
 	if err != nil || u.User != nil || (u.Port() != "" && u.Port() != "443") {
 		return nil
 	}
+	// The checks of the path look at how it begins. A browser or a proxy
+	// resolves "." and ".." first, and takes "\" for "/", so with them the path
+	// that is requested would not be the path that was checked.
+	if strings.Contains(u.Path, "\\") {
+		return nil
+	}
+	for segment := range strings.SplitSeq(u.Path, "/") {
+		if segment == "." || segment == ".." {
+			return nil
+		}
+	}
 	return u
 }
 

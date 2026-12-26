@@ -490,13 +490,16 @@ func renderCollectionBoard(out *strings.Builder, rm recordMap, coll collection, 
 			renderedRows[NormalizeID(id)] = struct{}{}
 		}
 	}
+	shown := map[string]bool{}
 	for _, column := range columns {
 		results, queried := query.Results[column.Key]
-		if hidden[column.Key] || !queried {
+		if hidden[column.Key] || !queried || shown[column.Key] {
 			// The cards of a column that was not queried are unknown; an empty
-			// lane would claim that there are none.
+			// lane would claim that there are none. A column that the view lists
+			// again is not shown again: its cards were counted once.
 			continue
 		}
+		shown[column.Key] = true
 		if !rm.withinOutput() {
 			break
 		}

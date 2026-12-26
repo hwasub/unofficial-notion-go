@@ -367,7 +367,7 @@ func embedProviderClass(raw string) string {
 func googleMapsEmbedURL(parsed *url.URL, segments []string, raw string) string {
 	host := parsed.Host
 	cleanPath := strings.Trim(parsed.EscapedPath(), "/")
-	if host == "maps.google.com" && cleanPath != "" && segments[0] != "maps" {
+	if host == "maps.google.com" && cleanPath != "" && (len(segments) == 0 || segments[0] != "maps") {
 		return ""
 	}
 	if (host == "www.google.com" || host == "google.com") && isMapsEmbedPath(cleanPath) {
