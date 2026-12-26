@@ -65,7 +65,7 @@ func notionBreadcrumbItems(rm recordMap, input RenderInput) []notionBreadcrumbIt
 		}
 		items = append(items, notionBreadcrumbItem{
 			PageID: id,
-			Title:  firstNonBlank(plainText(page.Properties["title"]), "Page"),
+			Title:  firstNonBlank(plainText(page.titleDecoration()), "Page"),
 			Href:   notionPageHrefForInput(input, id),
 		})
 		id = NormalizeID(page.ParentID)
@@ -76,14 +76,14 @@ func notionBreadcrumbItems(rm recordMap, input RenderInput) []notionBreadcrumbIt
 	return items
 }
 
-func renderLinkedPageBlock(out *strings.Builder, rm recordMap, blk block, input RenderInput, text string) {
+func renderLinkedPageBlock(out *strings.Builder, rm recordMap, blk block, input RenderInput) {
 	pageID, ok := linkedPageID(blk)
 	untitled := escapeText(input.t("notion.untitled", "Untitled"))
 	if ok {
 		if href := notionPageHrefForInput(input, pageID); href != "" {
 			// The title sits inside the link, so its page mentions must not
 			// become links of their own.
-			linkTitle := richTextWithResolver(blk.Properties["title"], linkedTitleMentionResolver(rm, input))
+			linkTitle := richTextWithResolver(blk.titleDecoration(), linkedTitleMentionResolver(rm, input))
 			out.WriteString(`<p class="notion-subpage"><a`)
 			out.WriteString(attr("href", href))
 			out.WriteString(`>`)
@@ -93,6 +93,7 @@ func renderLinkedPageBlock(out *strings.Builder, rm recordMap, blk block, input 
 			return
 		}
 	}
+	text := richTextWithResolver(blk.titleDecoration(), notionMentionResolver(rm, input))
 	title := linkedPageTitle(rm, pageID, input, text, untitled)
 	if title != "" {
 		out.WriteString(`<p class="notion-alias">`)
@@ -353,7 +354,7 @@ func renderTabBlock(out *strings.Builder, rm recordMap, blk block, input RenderI
 	out.WriteString(`">`)
 	for i, tabID := range tabIDs {
 		tab := rm.Block[tabID]
-		label := plainText(tab.Properties["title"])
+		label := plainText(tab.titleDecoration())
 		if label == "" {
 			label = input.t("notion.tab", "Tab") + " " + strconv.Itoa(i+1)
 		}

@@ -1,7 +1,6 @@
 package notion
 
 import (
-	"bytes"
 	"fmt"
 	"html"
 	"net/url"
@@ -20,20 +19,27 @@ func richTextWithResolver(value any, resolver mentionResolver) string {
 	if !ok {
 		return html.EscapeString(strings.TrimSpace(fmt.Sprint(value)))
 	}
-	var b bytes.Buffer
+	if len(raw) == 1 {
+		return strings.TrimSpace(decoratedPart(raw[0], resolver))
+	}
+	var b strings.Builder
 	for _, part := range raw {
-		arr, ok := part.([]any)
-		if !ok || len(arr) == 0 {
-			continue
-		}
-		text, _ := arr[0].(string)
-		escaped := escapeRichTextText(text)
-		if len(arr) > 1 {
-			escaped = applyDecorations(escaped, text, arr[1], resolver)
-		}
-		b.WriteString(escaped)
+		b.WriteString(decoratedPart(part, resolver))
 	}
 	return strings.TrimSpace(b.String())
+}
+
+func decoratedPart(part any, resolver mentionResolver) string {
+	arr, ok := part.([]any)
+	if !ok || len(arr) == 0 {
+		return ""
+	}
+	text, _ := arr[0].(string)
+	escaped := escapeRichTextText(text)
+	if len(arr) > 1 {
+		return applyDecorations(escaped, text, arr[1], resolver)
+	}
+	return escaped
 }
 
 func plainText(value any) string {
@@ -55,6 +61,9 @@ func untrimmedText(value any) string {
 			continue
 		}
 		if text, ok := arr[0].(string); ok {
+			if len(raw) == 1 {
+				return text
+			}
 			b.WriteString(text)
 		}
 	}
@@ -62,14 +71,7 @@ func untrimmedText(value any) string {
 }
 
 func escapeRichTextText(text string) string {
-	if text == "" {
-		return ""
-	}
-	parts := strings.Split(text, "\n")
-	for i := range parts {
-		parts[i] = html.EscapeString(parts[i])
-	}
-	return strings.Join(parts, "<br>")
+	return strings.ReplaceAll(html.EscapeString(text), "\n", "<br>")
 }
 
 func applyDecorations(text string, rawText string, decorations any, resolver mentionResolver) string {

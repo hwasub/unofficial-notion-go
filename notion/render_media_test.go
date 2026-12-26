@@ -1005,6 +1005,7 @@ func TestRenderPageAppliesSafeMediaFormat(t *testing.T) {
 			"type":    "page",
 			"content": []string{imageID, videoID, bannerID, ultraWideID},
 			"format": map[string]any{
+				"page_cover":          "https://example.com/cover.jpg",
 				"page_cover_position": 0.42,
 			},
 		},

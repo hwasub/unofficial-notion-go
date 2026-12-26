@@ -215,3 +215,14 @@ func TestFetchSnapshotWritesOutMentionsInTheTitle(t *testing.T) {
 		})
 	}
 }
+
+func TestPageTitleSkipsMalformedTextSegments(t *testing.T) {
+	title := []any{[]any{"Reports "}, []any{map[string]any{"private": "unrelated"}}, map[string]any{"private": "unrelated"}, []any{"and notes"}}
+	page := map[string]any{"type": "page", "properties": map[string]any{"title": title}}
+	if got := pageTitle(NormalizedRecordMap{}, page); got != "Reports and notes" {
+		t.Fatalf("title=%q", got)
+	}
+	if got := GetTitle(page); got != "Reports and notes" {
+		t.Fatalf("GetTitle=%q", got)
+	}
+}

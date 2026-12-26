@@ -97,7 +97,7 @@ func DirectSubpageLinks(rawRecordMap json.RawMessage, pageID string) ([]SubpageL
 				if !ok || linkID == rootID {
 					continue
 				}
-				appendLink(linkID, firstNonBlank(plainText(blk.Properties["title"]), plainText(pageTitleValue(rm, rm.Block[linkID]))))
+				appendLink(linkID, firstNonBlank(plainText(blk.titleDecoration()), plainText(pageTitleValue(rm, rm.Block[linkID]))))
 				continue
 			}
 			for _, candidate := range richTextSubpageLinkCandidates(blk.Properties) {
@@ -109,7 +109,7 @@ func DirectSubpageLinks(rawRecordMap json.RawMessage, pageID string) ([]SubpageL
 				if parentID != "" && parentID != rootID {
 					continue
 				}
-				appendLink(candidate.PageID, firstNonBlank(plainText(target.Properties["title"]), candidate.Title))
+				appendLink(candidate.PageID, firstNonBlank(plainText(target.titleDecoration()), candidate.Title))
 			}
 			if blk.Type == "tab" {
 				// Tabs render their content one level down; the tabs

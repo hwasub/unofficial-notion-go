@@ -59,7 +59,7 @@ production deployment.
 Install the current release explicitly:
 
 ```sh
-go get github.com/hwasub/unofficial-notion-go@v0.2.7
+go get github.com/hwasub/unofficial-notion-go@v0.2.8
 ```
 
 The following program fetches one page, renders its text and external content,
@@ -462,6 +462,15 @@ Before exposing rendered pages to users:
 
 This section summarizes user-visible changes. Follow the linked comparisons for
 the complete code history.
+
+### v0.2.8 (2026-12-26)
+
+- Ignore stale cover positions after a page cover has been removed. Use rich-text titles only when they have the expected shape.
+- Reduce allocations when normalizing records, validating pages and rendering rich text.
+- Stream snapshot cleanup, preserving numeric precision while removing temporary signed URLs. Reject duplicate object keys and excessive nesting during cleanup.
+- Add regression tests and benchmarks for rendering and snapshot storage.
+
+[Compare v0.2.7...v0.2.8](https://github.com/hwasub/unofficial-notion-go/compare/v0.2.7...v0.2.8)
 
 ### v0.2.7 — 2026-12-24
 
