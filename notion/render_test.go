@@ -298,9 +298,8 @@ func TestRenderPageRewritesSubpageAndAssetLinksSafely(t *testing.T) {
 
 	assertContains(t, html, `href="/my%20doc%2Funsafe/bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"`)
 	assertContains(t, html, `<span class="notion-page-icon" aria-hidden="true">📄</span>Child &lt;Page&gt;`)
-	assertContains(t, html, `Child &lt;Page&gt;`)
 	assertContains(t, html, `<a class="notion-media__link" href="/notion-assets/asset%201/hero.png" data-collection-lightbox data-full-src="/notion-assets/asset%201/hero.png">`)
-	assertContains(t, html, `src="/notion-assets/asset%201/hero.png"`)
+	assertContains(t, html, `<img src="/notion-assets/asset%201/hero.png"`)
 	assertContains(t, html, `hero &lt;shot&gt;`)
 	assertContains(t, html, `href="https://cdn.example.com/spec.pdf" rel="noopener noreferrer"><span class="notion-file__icon" aria-hidden="true"></span><span class="notion-file__name">Spec PDF</span></a>`)
 	assertContains(t, html, `href="https://www.notion.so/e9f86f7a08604f51a4a8b7df25ad8ae3?pvs=25"`)
@@ -308,7 +307,6 @@ func TestRenderPageRewritesSubpageAndAssetLinksSafely(t *testing.T) {
 	assertContains(t, html, `src="https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ"`)
 	assertContains(t, html, `sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-presentation"`)
 	assertContains(t, html, `<figcaption><strong>Video caption &lt;safe&gt;</strong><br><a href="https://www.youtube.com/watch?v=dQw4w9WgXcQ" rel="noopener noreferrer">Watch</a></figcaption>`)
-	assertContains(t, html, `href="https://www.youtube.com/watch?v=dQw4w9WgXcQ"`)
 	assertContains(t, html, `class="notion-bookmark notion-bookmark--embed"`)
 	assertContains(t, html, `href="https://example.com/embed"`)
 	assertContains(t, html, `<span class="notion-bookmark__body"><strong>https://example.com/embed</strong><span class="notion-bookmark__host">example.com</span></span>`)
@@ -455,10 +453,6 @@ func TestRenderPageResolvesRichTextLinksInCaptionsAndTables(t *testing.T) {
 	})
 	if err != nil {
 		t.Fatal(err)
-	}
-	internalHref := `href="/doc/bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"`
-	if got := strings.Count(html, internalHref); got < 4 {
-		t.Fatalf("resolved internal page href count = %d, want at least 4 in captions/table: %s", got, html)
 	}
 	assertContains(t, html, `<figcaption><a href="/doc/bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb" rel="noopener noreferrer">Image caption</a> stale</figcaption>`)
 	assertContains(t, html, `<div class="notion-code__caption"><a href="/doc/bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb" rel="noopener noreferrer">Code caption</a> stale</div>`)

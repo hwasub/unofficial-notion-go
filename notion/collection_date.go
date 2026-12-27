@@ -17,7 +17,6 @@ type collectionTimelineEntry struct {
 	RowID    string
 	Label    string
 	StartKey string
-	EndKey   string
 	Start    time.Time
 	End      time.Time
 }
@@ -35,7 +34,8 @@ func collectionDateBuckets(rm recordMap, coll collection, rowIDs []string, dateP
 		if !ok {
 			continue
 		}
-		label, key := collectionDateLabelAndKey(collectionDateValue(row, coll, dateProperty, input), layouts)
+		label, first, _ := collectionDateRange(collectionDateValue(row, coll, dateProperty, input), layouts)
+		key := dateKey(first)
 		if key == "" {
 			unscheduled = append(unscheduled, id)
 			continue
@@ -115,7 +115,8 @@ func collectionDateValue(row block, coll collection, property string, input Rend
 }
 
 func collectionTimelineEntryForRow(rowID string, value any, layouts dateLayouts) (collectionTimelineEntry, bool) {
-	label, startKey, endKey := collectionDateRangeLabelAndKeys(value, layouts)
+	label, first, last := collectionDateRange(value, layouts)
+	startKey := dateKey(first)
 	if startKey == "" {
 		return collectionTimelineEntry{}, false
 	}
@@ -124,7 +125,7 @@ func collectionTimelineEntryForRow(rowID string, value any, layouts dateLayouts)
 		return collectionTimelineEntry{}, false
 	}
 	end := start
-	if endKey != "" {
+	if endKey := dateKey(last); endKey != "" && endKey != startKey {
 		if parsedEnd, ok := parseDateKey(endKey); ok {
 			end = parsedEnd
 		}
@@ -136,7 +137,6 @@ func collectionTimelineEntryForRow(rowID string, value any, layouts dateLayouts)
 		RowID:    NormalizeID(rowID),
 		Label:    firstNonBlank(label, startKey),
 		StartKey: startKey,
-		EndKey:   firstNonBlank(endKey, startKey),
 		Start:    start,
 		End:      end,
 	}, true
@@ -258,30 +258,12 @@ func collectionSchemaIsDate(coll collection, property string) bool {
 	}
 }
 
-func collectionDateLabelAndKey(value any, layouts dateLayouts) (string, string) {
-	if label, start := richTextDateMention(value, layouts); label != "" {
-		return label, dateKey(start)
-	}
-	if label, start, _ := formatDateRangeMention(value, layouts); label != "" {
-		return label, dateKey(start)
-	}
-	text := plainText(value)
-	if text == "" {
-		text = strings.TrimSpace(fmt.Sprint(value))
-	}
-	text = strings.TrimSpace(text)
-	if text == "" || text == "<nil>" {
-		return "", ""
-	}
-	return text, dateKey(text)
-}
-
-func collectionDateRangeLabelAndKeys(value any, layouts dateLayouts) (string, string, string) {
+func collectionDateRange(value any, layouts dateLayouts) (string, string, string) {
 	if label, start, end := richTextDateRangeMention(value, layouts); label != "" {
-		return label, dateKey(start), dateKey(firstNonBlank(end, start))
+		return label, start, end
 	}
 	if label, start, end := formatDateRangeMention(value, layouts); label != "" {
-		return label, dateKey(start), dateKey(firstNonBlank(end, start))
+		return label, start, end
 	}
 	text := plainText(value)
 	if text == "" {
@@ -291,13 +273,7 @@ func collectionDateRangeLabelAndKeys(value any, layouts dateLayouts) (string, st
 	if text == "" || text == "<nil>" {
 		return "", "", ""
 	}
-	key := dateKey(text)
-	return text, key, key
-}
-
-func richTextDateMention(value any, layouts dateLayouts) (string, string) {
-	label, start, _ := richTextDateRangeMention(value, layouts)
-	return label, start
+	return text, text, ""
 }
 
 func richTextDateRangeMention(value any, layouts dateLayouts) (string, string, string) {

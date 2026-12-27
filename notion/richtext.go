@@ -268,12 +268,10 @@ func linkMentionHTML(rawHref string, rawText string) string {
 }
 
 type linkMentionMetadata struct {
-	Href        string
-	Title       string
-	IconURL     string
-	Provider    string
-	Description string
-	Thumbnail   string
+	Href     string
+	Title    string
+	IconURL  string
+	Provider string
 }
 
 func linkMentionHTMLValue(value any, rawText string, input *RenderInput, rm *recordMap) string {
@@ -317,12 +315,10 @@ func linkMentionMetadataFromValue(value any) linkMentionMetadata {
 		return linkMentionMetadata{}
 	}
 	return linkMentionMetadata{
-		Href:        stringValue(firstNonNil(data["href"], data["url"])),
-		Title:       stringValue(data["title"]),
-		IconURL:     stringValue(firstNonNil(data["icon_url"], data["icon"])),
-		Provider:    stringValue(firstNonNil(data["link_provider"], data["provider"])),
-		Description: stringValue(data["description"]),
-		Thumbnail:   stringValue(data["thumbnail_url"]),
+		Href:     stringValue(firstNonNil(data["href"], data["url"])),
+		Title:    stringValue(data["title"]),
+		IconURL:  stringValue(firstNonNil(data["icon_url"], data["icon"])),
+		Provider: stringValue(firstNonNil(data["link_provider"], data["provider"])),
 	}
 }
 
