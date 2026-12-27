@@ -143,20 +143,11 @@ func renderCollectionComputedSingleValue(value any, resultType string, schema co
 		return renderCollectionPills(collectionPlainValuesFromText(computedPlainText(value)), schema)
 	case "unique_id":
 		return renderCollectionUniqueID(computedPlainText(value), schema)
-	case "string", "text", "title", "rich_text":
-		if rich := richTextWithResolver(value, notionMentionResolver(rm, input)); rich != "" {
-			return rich
-		}
-		return html.EscapeString(computedPlainText(value))
 	default:
 		if rich := richTextWithResolver(value, notionMentionResolver(rm, input)); rich != "" {
 			return rich
 		}
-		text := computedPlainText(value)
-		if text == "" {
-			return ""
-		}
-		return html.EscapeString(text)
+		return html.EscapeString(computedPlainText(value))
 	}
 }
 

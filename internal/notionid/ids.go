@@ -112,12 +112,6 @@ func NormalizeBlockID(value any) string {
 	return fmt.Sprint(value)
 }
 
-// IsNormalizedID reports whether value is already a hyphenated lowercase UUID,
-// meaning it is unchanged by HyphenatePageID.
-func IsNormalizedID(value string) bool {
-	return HyphenatePageID(value) == value
-}
-
 // UUIDToID returns uuid with all hyphens removed, yielding a compact ID.
 func UUIDToID(uuid string) string {
 	return strings.ReplaceAll(uuid, "-", "")

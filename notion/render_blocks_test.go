@@ -84,6 +84,5 @@ func TestRenderInertButtonBlock(t *testing.T) {
 	// (it must never become a live actionable control in static HTML).
 	assertContains(t, html, `class="notion-button-block"`)
 	assertContains(t, html, "Click me")
-	assertContains(t, html, "disabled")
-	assertContains(t, html, `aria-disabled="true"`)
+	assertContains(t, html, ` disabled aria-disabled="true"`)
 }

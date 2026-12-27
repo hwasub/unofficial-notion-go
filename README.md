@@ -61,7 +61,7 @@ production deployment.
 Install the current release explicitly:
 
 ```sh
-go get github.com/hwasub/unofficial-notion-go@v0.2.11
+go get github.com/hwasub/unofficial-notion-go@v0.2.12
 ```
 
 The following program fetches one page, renders its text and external content,
@@ -479,6 +479,14 @@ Before exposing rendered pages to users:
 
 This section summarizes user-visible changes. Follow the linked comparisons for
 the complete code history.
+
+### v0.2.12 (2026-12-27)
+
+- Share date extraction between calendars and timelines. Skip duplicate date
+  parsing and unused link mention metadata during rendering.
+- Keep the public API and snapshot format compatible with v0.2.11.
+
+[Compare v0.2.11...v0.2.12](https://github.com/hwasub/unofficial-notion-go/compare/v0.2.11...v0.2.12)
 
 ### v0.2.11 (2026-12-27)
 
