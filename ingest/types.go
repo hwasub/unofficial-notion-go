@@ -62,7 +62,9 @@ type Snapshot struct {
 	// MissingBlocks counts the referenced blocks Notion did not return, up to
 	// RequestLimits.MaxMissingBlocks. Missing page content is also reported in
 	// Errors; missing targets of inline page mentions are only counted here.
-	MissingBlocks int `json:"missing_blocks,omitempty"`
+	MissingBlocks        int `json:"missing_blocks,omitempty"`
+	MissingContentBlocks int `json:"missing_content_blocks,omitempty"`
+	MissingMentions      int `json:"missing_mentions,omitempty"`
 }
 
 // SnapshotLimits records the asset and block limits that applied when a

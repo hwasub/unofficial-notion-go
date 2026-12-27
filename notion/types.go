@@ -22,7 +22,9 @@ type Snapshot struct {
 	Truncated     SnapshotFlags   `json:"truncated"` // which limits were hit during capture
 
 	// MissingBlocks counts the referenced blocks Notion did not return.
-	MissingBlocks int `json:"missing_blocks,omitempty"`
+	MissingBlocks        int `json:"missing_blocks,omitempty"`
+	MissingContentBlocks int `json:"missing_content_blocks,omitempty"`
+	MissingMentions      int `json:"missing_mentions,omitempty"`
 }
 
 // SnapshotLimits records the asset and block caps applied while capturing a

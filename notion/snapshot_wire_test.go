@@ -36,9 +36,12 @@ func TestIngestAndRendererSnapshotWireContract(t *testing.T) {
 			},
 			AssetCount: 1,
 		},
-		Assets:    []ingest.AssetSnapshot{{BlockID: rootID + ":icon", PageID: rootID, Type: "page", Source: "attachment:icon.png", SignedURL: "https://file.notion.so/signed", Filename: "icon.png"}},
-		Errors:    []ingest.SnapshotError{{PageID: rootID, Message: "partial collection"}},
-		Truncated: ingest.SnapshotFlags{Assets: true, Blocks: false, Collections: true},
+		Assets:               []ingest.AssetSnapshot{{BlockID: rootID + ":icon", PageID: rootID, Type: "page", Source: "attachment:icon.png", SignedURL: "https://file.notion.so/signed", Filename: "icon.png"}},
+		Errors:               []ingest.SnapshotError{{PageID: rootID, Message: "partial collection"}},
+		MissingBlocks:        3,
+		MissingContentBlocks: 1,
+		MissingMentions:      2,
+		Truncated:            ingest.SnapshotFlags{Assets: true, Blocks: false, Collections: true},
 	}
 	wire, err := json.Marshal(source)
 	if err != nil {

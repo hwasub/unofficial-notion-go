@@ -61,7 +61,7 @@ production deployment.
 Install the current release explicitly:
 
 ```sh
-go get github.com/hwasub/unofficial-notion-go@v0.2.10
+go get github.com/hwasub/unofficial-notion-go@v0.2.11
 ```
 
 The following program fetches one page, renders its text and external content,
@@ -434,7 +434,11 @@ Before exposing rendered pages to users:
    baseline.
 2. Inspect `Snapshot.Errors`, `Snapshot.Truncated`, and `Snapshot.MissingBlocks`
    so partial page, asset, or collection results are visible to operators and
-   readers.
+   readers. Before removing a previously linked page, check
+   `Snapshot.MissingContentBlocks`. A missing child or synced block can hide
+   a whole subtree. `Snapshot.MissingMentions` counts unavailable targets of
+   inline mentions only. If an older snapshot gives a total without a
+   breakdown, treat those gaps as unclassified.
 3. Download signed asset URLs immediately, store the bytes on an origin you
    control, and pass only those stable URLs to `RenderInput.AssetURLs`.
 4. Map linked pages through `RenderInput.PageURLs` or a route backed by
@@ -475,6 +479,15 @@ Before exposing rendered pages to users:
 
 This section summarizes user-visible changes. Follow the linked comparisons for
 the complete code history.
+
+### v0.2.11 (2026-12-27)
+
+- Report missing content blocks and inline mentions separately on both snapshot
+  types. The optional JSON fields `missing_content_blocks` and `missing_mentions`
+  add up to `missing_blocks`. Counts reflect the records after collection repair.
+- Keep the existing schema version, strict fetch default and missing block limit.
+
+[Compare v0.2.10...v0.2.11](https://github.com/hwasub/unofficial-notion-go/compare/v0.2.10...v0.2.11)
 
 ### v0.2.10 (2026-12-26)
 
