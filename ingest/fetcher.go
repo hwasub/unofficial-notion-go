@@ -106,10 +106,6 @@ func FetchSnapshot(ctx context.Context, request FetchRequest, limits RequestLimi
 		MaxMissingBlocks:        limits.MaxMissingBlocks,
 		UserTimeZone:            opts.UserTimeZone,
 	})
-	var missingContent, missingMentions []string
-	if err == nil && limits.MaxMissingBlocks > 0 {
-		missingContent, missingMentions = notionapi.MissingBlockIDs(recordMap, rootPageID)
-	}
 	if err == nil {
 		// Re-validate at the trust boundary: PageClient is an interface, so the
 		// client's own MaxBlocks enforcement cannot be assumed. No post-repair
@@ -152,6 +148,10 @@ func FetchSnapshot(ctx context.Context, request FetchRequest, limits RequestLimi
 			PageID:  rootPageID,
 			Message: "asset URL signing failed: " + err.Error(),
 		})
+	}
+	var missingContent, missingMentions []string
+	if limits.MaxMissingBlocks > 0 {
+		missingContent, missingMentions = notionapi.MissingBlockIDs(recordMap, rootPageID)
 	}
 	if missing := len(missingContent) + len(missingMentions); missing > 0 {
 		log("notion_blocks_missing", map[string]any{
@@ -227,7 +227,9 @@ func FetchSnapshot(ctx context.Context, request FetchRequest, limits RequestLimi
 			Blocks:      truncatedBlocks,
 			Collections: truncatedCollections,
 		},
-		MissingBlocks: len(missingContent) + len(missingMentions),
+		MissingBlocks:        len(missingContent) + len(missingMentions),
+		MissingContentBlocks: len(missingContent),
+		MissingMentions:      len(missingMentions),
 	}, nil
 }
 

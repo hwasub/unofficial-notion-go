@@ -132,10 +132,13 @@ func TestFetchSnapshotReportsMissingBlocks(t *testing.T) {
 		children []string
 		limit    int
 		missing  int
+		content  int
+		mentions int
 		errors   int
 	}{
-		{name: "missing content is counted and reported", children: []string{textID, goneID}, limit: 5, missing: 2, errors: 1},
-		{name: "a private mention is only counted", children: []string{textID}, limit: 5, missing: 1},
+		{name: "missing content is counted and reported", children: []string{textID, goneID}, limit: 5, missing: 2, content: 1, mentions: 1, errors: 1},
+		{name: "a private mention is only counted", children: []string{textID}, limit: 5, missing: 1, mentions: 1},
+		{name: "only missing content", children: []string{goneID}, limit: 1, missing: 1, content: 1, errors: 1},
 		{name: "strict requests report nothing", children: []string{textID, goneID}},
 	}
 	for _, tc := range tests {
@@ -164,6 +167,9 @@ func TestFetchSnapshotReportsMissingBlocks(t *testing.T) {
 			}
 			if snapshot.MissingBlocks != tc.missing || len(snapshot.Errors) != tc.errors {
 				t.Fatalf("missing = %d, errors = %#v", snapshot.MissingBlocks, snapshot.Errors)
+			}
+			if snapshot.MissingContentBlocks != tc.content || snapshot.MissingMentions != tc.mentions {
+				t.Fatalf("missing content = %d, mentions = %d", snapshot.MissingContentBlocks, snapshot.MissingMentions)
 			}
 			if (logged > 0) != (tc.missing > 0) {
 				t.Fatalf("logged %d missing-block events", logged)
