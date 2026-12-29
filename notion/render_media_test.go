@@ -134,7 +134,7 @@ func TestRenderPageRendersExternalObjectGitHubCardsSafely(t *testing.T) {
 	assertContains(t, html, `<span class="notion-external-object__meta">ExampleOrg · Jun 1, 2026</span>`)
 	assertContains(t, html, `<strong class="notion-external-object__title">No signed icon</strong>`)
 	assertContains(t, html, `<figure class="notion-external-object notion-external-object--linear-app"><a class="notion-external-object__link" href="https://linear.app/acme/issue/ABC-1/fix-renderer" rel="noopener noreferrer">`)
-	assertContains(t, html, `<span class="notion-external-object__icon" aria-hidden="true"><span>EX</span></span><span class="notion-external-object__body"><span class="notion-external-object__eyebrow">linear.app</span><strong class="notion-external-object__title">Fix &lt;renderer&gt;</strong>`)
+	assertContains(t, html, `<span class="notion-external-object__icon" aria-hidden="true"><span>LI</span></span><span class="notion-external-object__body"><span class="notion-external-object__eyebrow">linear.app</span><strong class="notion-external-object__title">Fix &lt;renderer&gt;</strong>`)
 	if strings.Contains(html, `<Title>`) || strings.Contains(html, "file.notion.so") || strings.Contains(html, "signature=secret") {
 		t.Fatalf("external object title was not escaped: %s", html)
 	}
@@ -449,7 +449,7 @@ func TestRenderPageFallsBackUnknownSourceBlocksToBookmark(t *testing.T) {
 	assertContains(t, html, `<figure class="notion-bookmark notion-bookmark--unknown-widgetscript"><a href="https://widgets.example.com/render?id=1"`)
 	assertContains(t, html, `<strong>Widget &lt;title&gt;</strong>`)
 	assertContains(t, html, `<span class="notion-bookmark__host">widgets.example.com</span>`)
-	assertContains(t, html, `<p>Plain fallback</p>`)
+	assertContains(t, html, `<p dir="auto">Plain fallback</p>`)
 	if strings.Contains(html, `<script`) || strings.Contains(html, `<title>`) {
 		t.Fatalf("unknown source block leaked unsafe metadata: %s", html)
 	}
@@ -874,7 +874,7 @@ func TestRenderPageRendersCoreEmbedProvidersWithStableClasses(t *testing.T) {
 	assertContains(t, html, `<figure class="notion-embed notion-embed--figma"><iframe title="figma.com" src="https://www.figma.com/embed?embed_host=unofficial-notion-go&amp;url=https%3A%2F%2Fwww.figma.com%2Ffile%2Fabc123%2FDesign"`)
 	assertContains(t, html, `<figcaption>Figma &lt;safe&gt;<br><a href="https://www.figma.com/file/abc123/Design" rel="noopener noreferrer">`)
 	assertContains(t, html, `<figure class="notion-embed notion-embed--embed notion-embed--soundcloud"><iframe title="soundcloud.com" src="https://w.soundcloud.com/player/?auto_play=false&amp;hide_related=true&amp;show_comments=false&amp;show_reposts=false&amp;show_user=true&amp;url=https%3A%2F%2Fsoundcloud.com%2Fartist%2Ftrack&amp;visual=true"`)
-	assertContains(t, html, `<figure class="notion-embed notion-embed--embed notion-embed--airtable"><iframe title="airtable.com" src="https://airtable.com/embed/shrABC123"`)
+	assertContains(t, html, `<figure class="notion-embed notion-embed--embed notion-embed--airtable"><iframe title="airtable.com" src="https://airtable.com/embed/shrABC123/tbl456"`)
 	if strings.Count(html, `sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-presentation"`) != 5 {
 		t.Fatalf("core embed providers did not render as sandboxed iframes: %s", html)
 	}

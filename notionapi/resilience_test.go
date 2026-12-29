@@ -205,3 +205,62 @@ func TestRetryAfterToMSIsBounded(t *testing.T) {
 		}
 	}
 }
+
+func TestTransientReadFailures(t *testing.T) {
+	for _, kind := range []string{"short hint", "body hint", "dropped body", "timeout", "past deadline"} {
+		t.Run(kind, func(t *testing.T) {
+			var calls atomic.Int32
+			server := jsonServer(func(w http.ResponseWriter, _ *http.Request) {
+				if calls.Add(1) == 1 {
+					switch kind {
+					case "short hint":
+						w.Header().Set("Retry-After", "0.001")
+						w.WriteHeader(429)
+					case "body hint":
+						w.WriteHeader(429)
+						fmt.Fprint(w, `{"clientData":{"retryAfter":0.001}}`)
+					case "dropped body":
+						w.Header().Set("Content-Length", "8")
+						fmt.Fprint(w, "{")
+					case "timeout":
+						w.WriteHeader(408)
+					case "past deadline":
+						w.Header().Set("Retry-After", "3")
+						w.WriteHeader(429)
+					}
+					return
+				}
+				fmt.Fprint(w, "{}")
+			})
+			defer server.Close()
+			client := New(WithAPIBaseURL(server.URL))
+			client.retryDelay = time.Millisecond
+			ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+			defer cancel()
+			_, err := client.GetBlocks(ctx, []string{"id"})
+			if kind == "past deadline" {
+				var upstream *HTTPError
+				if !errors.As(err, &upstream) || upstream.StatusCode != 429 || calls.Load() != 1 {
+					t.Errorf("got %v after %d calls", err, calls.Load())
+				}
+			} else if err != nil || calls.Load() != 2 {
+				t.Errorf("got %v after %d calls", err, calls.Load())
+			}
+		})
+	}
+}
+
+func TestGetPageParsesLastPathID(t *testing.T) {
+	const id = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
+	c := referenceServer(t, func(_ string, body map[string]any, _ *http.Request) (int, any) {
+		if body["pageId"] != id {
+			t.Error("wrong page ID")
+		}
+		return 200, map[string]any{"recordMap": map[string]any{"block": map[string]any{id: boxed(map[string]any{"id": id, "type": "page"})}}}
+	})
+	for _, input := range []string{strings.ToUpper(id), "https://example.com/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/Page-" + id} {
+		if _, err := c.GetPage(context.Background(), input, PageOptions{}); err != nil {
+			t.Error(err)
+		}
+	}
+}

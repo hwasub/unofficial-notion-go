@@ -52,23 +52,41 @@ func LooseStringValue(value any) string {
 	return fmt.Sprint(value)
 }
 
-// Unbox unwraps record-map envelopes by repeatedly following the "value" key
-// until it reaches a non-map or a map without one. It returns the unwrapped
-// value, or nil if the nesting exceeds the depth limit.
+// Unbox returns the innermost value of a readable record.
 func Unbox(value any) any {
-	current := value
-	for depth := 0; depth < 64; depth++ {
-		record, ok := current.(map[string]any)
-		if !ok {
-			return current
+	record, _ := recordValue(value)
+	return record
+}
+
+// DeniedRole treats an unreadable role as a denial. Omitted roles are
+// handled by callers because normalized records need not carry a role.
+func DeniedRole(role any) bool {
+	name, ok := role.(string)
+	return !ok || strings.EqualFold(strings.TrimSpace(name), "none")
+}
+
+// Role none on any envelope is final, even if Notion included a value.
+func recordValue(value any) (any, bool) {
+	for range 64 {
+		record := AsMap(value)
+		if role, exists := record["role"]; exists && DeniedRole(role) {
+			return nil, true
 		}
 		child, ok := record["value"]
 		if !ok {
-			return current
+			return value, false
 		}
-		current = child
+		value = child
 	}
-	return nil
+	return nil, true
+}
+
+// Known reports whether the record is available or explicitly denied.
+// Neither outcome needs another lookup.
+func Known(raw any) bool {
+	value, denied := recordValue(raw)
+	_, ok := AsMap(value)["id"]
+	return denied || ok
 }
 
 // GetBlockValue unboxes value and returns it as a block map, requiring an "id"
@@ -106,6 +124,10 @@ func GetBlockCollectionID(block map[string]any, recordMap map[string]any) string
 	return ""
 }
 
+func ViewCollectionID(view map[string]any, fallback string) string {
+	return FirstNonEmpty(collectionPointerID(view), fallback)
+}
+
 func collectionPointerID(record map[string]any) string {
 	return IDValue(AsMap(AsMap(record["format"])["collection_pointer"])["id"])
 }
@@ -132,66 +154,85 @@ const MaxContentDepth = 64
 // name order), and alias/transclusion references while stopping at nested
 // pages and at MaxContentDepth.
 func GetPageContentBlockIDs(recordMap map[string]any, blockID string) []string {
+	return WalkPage(recordMap, blockID).All
+}
+
+// PageBlocks separates structural references from inline mentions. A block
+// reached both ways is content even if a mention was encountered first.
+type PageBlocks struct {
+	All     []string // all references including mentions, in first-seen order
+	Content []string // children, aliases and synced blocks in display order
+}
+
+// WalkPage follows the page body, recording mentions without expanding them.
+func WalkPage(recordMap map[string]any, root string) PageBlocks {
 	blocks := AsMap(recordMap["block"])
+	var page PageBlocks
 	if len(blocks) == 0 {
-		return nil
+		return page
 	}
-	rootBlockID := blockID
-	if rootBlockID == "" {
+	if root == "" {
 		for id := range blocks {
-			if rootBlockID == "" || id < rootBlockID {
-				rootBlockID = id
+			if root == "" || id < root {
+				root = id
 			}
 		}
 	}
-	seen := map[string]struct{}{}
-	out := []string{}
-
-	var addContentBlocks func(string, int)
-	addContentBlocks = func(id string, depth int) {
+	seen := map[string]bool{}
+	var walk func(string, int, bool)
+	walk = func(id string, depth int, mention bool) {
 		if id == "" || depth > MaxContentDepth {
 			return
 		}
-		if _, ok := seen[id]; ok {
+		id = RecordKey(blocks, id)
+		expanded, listed := seen[id]
+		if expanded || listed && mention {
 			return
 		}
-		seen[id] = struct{}{}
-		out = append(out, id)
-
+		if !listed {
+			page.All = append(page.All, id)
+		}
+		seen[id] = !mention
+		if mention {
+			return
+		}
+		page.Content = append(page.Content, id)
 		block := GetBlockValue(blocks[id])
 		if block == nil {
 			return
 		}
-		if properties := AsMap(block["properties"]); properties != nil {
-			names := MapKeys(properties)
-			sort.Strings(names)
-			for _, name := range names {
-				for _, value := range richTextPagePointers(properties[name]) {
-					addContentBlocks(value, depth+1)
-				}
-			}
-		}
-		for _, value := range formatPointers(block) {
-			addContentBlocks(value, depth+1)
-		}
-
-		content := AsSlice(block["content"])
-		if len(content) == 0 {
+		if depth > 0 && (block["type"] == "page" || block["type"] == "collection_view_page") {
 			return
 		}
-		if id != rootBlockID {
-			switch StringValue(block["type"]) {
-			case "page", "collection_view_page":
-				return
+		properties := pageFields(recordMap, block)
+		names := MapKeys(properties)
+		sort.Strings(names)
+		for _, name := range names {
+			for _, ref := range richTextPointers(properties[name], "p") {
+				walk(ref, depth+1, true)
 			}
 		}
-		for _, child := range content {
-			addContentBlocks(StringValue(child), depth+1)
+		for _, ref := range StructuralBlockRefs(block) {
+			walk(ref, depth+1, false)
 		}
 	}
+	walk(root, 0, false)
+	return page
+}
 
-	addContentBlocks(rootBlockID, 0)
-	return out
+// RecordKey resolves a compact or hyphenated ID in a record map table.
+func RecordKey(table map[string]any, id string) string {
+	if _, ok := table[id]; !ok {
+		if uuid := notionid.HyphenatePageID(id); uuid != "" {
+			if _, ok := table[uuid]; ok {
+				return uuid
+			}
+			if compact := notionid.UUIDToID(uuid); table[compact] != nil {
+				return compact
+			}
+		}
+	}
+	return id
 }
 
 // StructuralBlockRefs returns the IDs of the blocks that value, a block record,
@@ -225,11 +266,11 @@ func formatPointers(block map[string]any) []string {
 	return out
 }
 
-// richTextPagePointers returns every page-pointer decoration in a Notion
+// richTextPointers returns each matching pointer decoration in a Notion
 // rich-text property. A property contains multiple text parts and each part
 // may contain multiple decorations, so looking only at the first of either can
 // silently omit blocks that GetPage must hydrate.
-func richTextPagePointers(value any) []string {
+func richTextPointers(value any, kind string) []string {
 	var out []string
 	for _, rawPart := range AsSlice(value) {
 		part := AsSlice(rawPart)
@@ -238,7 +279,7 @@ func richTextPagePointers(value any) []string {
 		}
 		for _, rawDecoration := range AsSlice(part[1]) {
 			decoration := AsSlice(rawDecoration)
-			if len(decoration) > 1 && StringValue(decoration[0]) == "p" {
+			if len(decoration) > 1 && StringValue(decoration[0]) == kind {
 				if id := StringValue(decoration[1]); id != "" {
 					out = append(out, id)
 				}
@@ -255,4 +296,76 @@ func MapKeys(value map[string]any) []string {
 		keys = append(keys, key)
 	}
 	return keys
+}
+
+// UntrimmedText joins the text of rich-text runs without their marks.
+func UntrimmedText(value any) string {
+	return joinText(value, false)
+}
+
+func DisplayText(value any) string {
+	return joinText(value, true)
+}
+
+func Suggested(part []any) bool {
+	if len(part) < 2 {
+		return false
+	}
+	for _, raw := range AsSlice(part[1]) {
+		if mark := AsSlice(raw); len(mark) > 0 && mark[0] == "si" {
+			return true
+		}
+	}
+	return false
+}
+
+func joinText(value any, display bool) string {
+	if value == nil {
+		return ""
+	}
+	raw, ok := value.([]any)
+	if !ok {
+		return fmt.Sprint(value)
+	}
+	var b strings.Builder
+	for _, part := range raw {
+		arr, ok := part.([]any)
+		if !ok || len(arr) == 0 || display && Suggested(arr) {
+			continue
+		}
+		if text, ok := arr[0].(string); ok {
+			if len(raw) == 1 {
+				return text
+			}
+			b.WriteString(text)
+		}
+	}
+	return b.String()
+}
+
+// MaxCellValues is the number of values of one cell that are shown:
+// options, files, people, or the items of a rollup. Each takes some hundred
+// bytes of markup, which a cell of "a,a,a,…" would turn into gigabytes before
+// the output limit is looked at.
+const MaxCellValues = 1000
+
+// SplitValues returns the bounded list of labels in a select cell.
+func SplitValues(text string) []string {
+	if text == "" {
+		return nil
+	}
+	var out []string
+	for part := range strings.SplitSeq(text, ",") {
+		part = strings.TrimSpace(part)
+		if part != "" {
+			if len(out) == MaxCellValues {
+				break
+			}
+			out = append(out, part)
+		}
+	}
+	if len(out) == 0 && strings.TrimSpace(text) != "" {
+		out = append(out, strings.TrimSpace(text))
+	}
+	return out
 }

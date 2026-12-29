@@ -2,6 +2,7 @@ package notionapi
 
 import (
 	"context"
+	"maps"
 	"sort"
 
 	"github.com/hwasub/unofficial-notion-go/internal/notionrecordmap"
@@ -28,19 +29,48 @@ const maxUserReferenceDepth = 32
 // cover blocks of gallery and board cards, and the users named by mentions and
 // person properties. GetPage does this itself when FetchMissingBlocks or
 // FetchCollections is set; call it again after adding rows to a record map,
-// for example by querying more collection results. It considers every block
-// in the record map and sends no request when nothing is missing. A failure to
+// for example by querying more collection results. It considers every block unless
+// ReferenceRootID is set and sends no request when nothing is missing. A failure to
 // load collection or view records is returned for a cancelled context or under
-// opts.ThrowOnCollectionErrors; cover and user records are cosmetic, so their
+// opts.ThrowOnCollectionErrors, upon rate limiting or budget exhaustion.
+// Missing query rows are loaded before covers. Cover and user records are cosmetic, so their
 // failures are returned only under opts.ThrowOnCollectionErrors.
 func (c *Client) LoadReferencedRecords(ctx context.Context, recordMap map[string]any, opts PageOptions) error {
 	c = c.normalized()
-	blockIDs := notionrecordmap.MapKeys(notionrecordmap.AsMap(recordMap["block"]))
-	sort.Strings(blockIDs)
-	if err := supplementalError(ctx, c.syncCollectionRecords(ctx, recordMap, blockIDs, opts.ChunkLimit), opts); err != nil {
+	defer notionrecordmap.RedactDenied(recordMap)
+	if opts.LinkChildDatabases && opts.ReferenceRootID != "" {
+		notionrecordmap.LinkChildDatabases(recordMap, opts.ReferenceRootID, true)
+	}
+	var blockIDs []string
+	if opts.ReferenceRootID != "" {
+		blockIDs = notionrecordmap.WalkPage(recordMap, opts.ReferenceRootID).Content
+	} else {
+		blockIDs = sortedKeys(notionrecordmap.AsMap(recordMap["block"]))
+	}
+	if err := supplementalError(ctx, c.syncCollectionRecords(ctx, recordMap, blockIDs, opts.ChunkLimit, opts.ReferenceRootID), opts); err != nil {
+		return err
+	}
+	if opts.LinkChildDatabases && opts.ReferenceRootID != "" {
+		notionrecordmap.LinkChildDatabases(recordMap, opts.ReferenceRootID, true)
+	}
+	notionrecordmap.DropDeniedQueries(recordMap)
+	source := recordMap
+	notionrecordmap.EnsureMap(source, "block")
+	notionrecordmap.EnsureMap(source, "notion_user")
+	if opts.ReferenceRootID != "" {
+		recordMap = maps.Clone(source)
+		recordMap["collection_query"] = visibleQueries(source, blockIDs)
+	}
+	if err := supplementalError(ctx, c.syncCollectionRows(ctx, recordMap, opts), opts); err != nil {
 		return err
 	}
 	if err := optionalError(c.syncPageContentCovers(ctx, recordMap, opts.ChunkLimit, opts.MaxBlocks), opts); err != nil {
+		return err
+	}
+	if opts.ReferenceRootID != "" {
+		recordMap, _ = notionrecordmap.PageAssets(recordMap, opts.ReferenceRootID)
+	}
+	if err := optionalError(c.syncEmojis(ctx, source, recordMap, opts.ChunkLimit), opts); err != nil {
 		return err
 	}
 	return optionalError(c.syncReferencedUsers(ctx, recordMap, opts.ChunkLimit), opts)
@@ -51,6 +81,10 @@ func (c *Client) LoadReferencedRecords(ctx context.Context, recordMap map[string
 // the upstream uses for every record map table. Requests use the pointer form
 // because the upstream ignores the flat form for some tables (notion_user).
 func (c *Client) syncRecords(ctx context.Context, table string, ids []string, batchSize int) (map[string]any, error) {
+	return c.syncPointers(ctx, table, ids, batchSize, nil)
+}
+
+func (c *Client) syncPointers(ctx context.Context, table string, ids []string, batchSize int, spaces map[string]string) (map[string]any, error) {
 	if batchSize <= 0 {
 		batchSize = 100
 	}
@@ -62,8 +96,12 @@ func (c *Client) syncRecords(ctx context.Context, table string, ids []string, ba
 		end := min(start+batchSize, len(ids))
 		requests := make([]any, 0, end-start)
 		for _, id := range ids[start:end] {
+			pointer := map[string]any{"table": table, "id": id}
+			if space := spaces[id]; space != "" {
+				pointer["spaceId"] = space
+			}
 			requests = append(requests, map[string]any{
-				"pointer": map[string]any{"table": table, "id": id},
+				"pointer": pointer,
 				"version": -1,
 			})
 		}
@@ -83,7 +121,7 @@ func (c *Client) syncRecords(ctx context.Context, table string, ids []string, ba
 // column) would otherwise be queried without its view and rendered without
 // one. Views are loaded first because a linked database names its collection
 // only through its view's collection_pointer.
-func (c *Client) syncCollectionRecords(ctx context.Context, recordMap map[string]any, contentBlockIDs []string, batchSize int) error {
+func (c *Client) syncCollectionRecords(ctx context.Context, recordMap map[string]any, contentBlockIDs []string, batchSize int, root string) error {
 	blocks := notionrecordmap.AsMap(recordMap["block"])
 	collectionBlocks := []map[string]any{}
 	for _, id := range contentBlockIDs {
@@ -96,7 +134,12 @@ func (c *Client) syncCollectionRecords(ctx context.Context, recordMap map[string
 			collectionBlocks = append(collectionBlocks, block)
 		}
 	}
-	if len(collectionBlocks) == 0 {
+	row := notionrecordmap.GetBlockValue(blocks[notionrecordmap.RecordKey(blocks, root)])
+	parent := ""
+	if row["parent_table"] == "collection" {
+		parent = notionrecordmap.IDValue(row["parent_id"])
+	}
+	if len(collectionBlocks) == 0 && parent == "" {
 		return nil
 	}
 
@@ -105,7 +148,7 @@ func (c *Client) syncCollectionRecords(ctx context.Context, recordMap map[string
 	missingViews := newIDSet()
 	for _, block := range collectionBlocks {
 		for _, rawID := range notionrecordmap.AsSlice(block["view_ids"]) {
-			if viewID := notionrecordmap.StringValue(rawID); viewID != "" && !knownViews.has(viewID) {
+			if viewID := notionrecordmap.IDValue(rawID); viewID != "" && !knownViews.has(viewID) {
 				missingViews.add(viewID)
 			}
 		}
@@ -121,9 +164,19 @@ func (c *Client) syncCollectionRecords(ctx context.Context, recordMap map[string
 	collections := notionrecordmap.EnsureMap(recordMap, "collection")
 	knownCollections := newRecordKeyIndex(collections)
 	missingCollections := newIDSet()
+	if parent != "" && !knownCollections.has(parent) {
+		missingCollections.add(parent)
+	}
 	for _, block := range collectionBlocks {
-		if collectionID := notionrecordmap.GetBlockCollectionID(block, recordMap); collectionID != "" && !knownCollections.has(collectionID) {
-			missingCollections.add(collectionID)
+		fallback := notionrecordmap.GetBlockCollectionID(block, recordMap)
+		if fallback != "" && !knownCollections.has(fallback) {
+			missingCollections.add(fallback)
+		}
+		for _, rawID := range notionrecordmap.AsSlice(block["view_ids"]) {
+			view := notionrecordmap.GetBlockValue(views[notionrecordmap.RecordKey(views, notionrecordmap.IDValue(rawID))])
+			if cid := notionrecordmap.ViewCollectionID(view, ""); cid != "" && !knownCollections.has(cid) {
+				missingCollections.add(cid)
+			}
 		}
 	}
 	if len(missingCollections.ids) > 0 {
@@ -159,10 +212,10 @@ collect:
 	for _, collectionID := range sortedKeys(queries) {
 		byView := notionrecordmap.AsMap(queries[collectionID])
 		for _, viewID := range sortedKeys(byView) {
-			if !pageContentCoverView(notionrecordmap.GetBlockValue(views.records[views.key(viewID)])) {
+			if !notionrecordmap.PageContentCoverView(notionrecordmap.GetBlockValue(views.records[views.key(viewID)])) {
 				continue
 			}
-			for _, rowID := range notionrecordmap.ReducerRowIDs(notionrecordmap.AsMap(byView[viewID])) {
+			for _, rowID := range notionrecordmap.QueryRows(recordMap, collectionID, viewID, notionrecordmap.AsMap(byView[viewID])) {
 				row := notionrecordmap.GetBlockValue(blocks[rowID])
 				if row == nil {
 					continue
@@ -175,7 +228,9 @@ collect:
 					if id == "" {
 						continue
 					}
-					if child := notionrecordmap.GetBlockValue(blocks[id]); child != nil {
+					raw := blocks[notionrecordmap.RecordKey(blocks, id)]
+					if notionrecordmap.Known(raw) {
+						child := notionrecordmap.GetBlockValue(raw)
 						if notionrecordmap.StringValue(child["type"]) == "image" {
 							hasImage = true
 							break
@@ -216,6 +271,10 @@ collect:
 func (c *Client) syncReferencedUsers(ctx context.Context, recordMap map[string]any, batchSize int) error {
 	users := notionrecordmap.EnsureMap(recordMap, "notion_user")
 	referenced := newIDSet()
+	people, _ := recordMap["group_people"].([]string)
+	for _, id := range people {
+		referenced.add(id)
+	}
 	for _, value := range notionrecordmap.AsMap(recordMap["block"]) {
 		if block := notionrecordmap.GetBlockValue(value); block != nil {
 			collectUserReferences(block["properties"], referenced, 0)
@@ -262,25 +321,6 @@ func collectUserReferences(value any, ids *idSet, depth int) {
 	}
 }
 
-func pageContentCoverView(view map[string]any) bool {
-	format := notionrecordmap.AsMap(view["format"])
-	var cover map[string]any
-	switch notionrecordmap.StringValue(view["type"]) {
-	case "gallery":
-		cover = notionrecordmap.AsMap(format["gallery_cover"])
-	case "board":
-		cover = notionrecordmap.AsMap(format["board_cover"])
-	default:
-		return false
-	}
-	switch notionrecordmap.StringValue(cover["type"]) {
-	case "page_content", "page_content_first":
-		return true
-	default:
-		return false
-	}
-}
-
 type idSet struct {
 	ids  []string
 	seen map[string]struct{}
@@ -305,4 +345,73 @@ func sortedKeys(value map[string]any) []string {
 	}
 	sort.Strings(keys)
 	return keys
+}
+
+// Notion can list every matching row ID but include only the first thousand
+// records. Load the rest once across views, within the same page budget.
+func (c *Client) syncCollectionRows(ctx context.Context, rm map[string]any, opts PageOptions) error {
+	blocks := notionrecordmap.EnsureMap(rm, "block")
+	known := newRecordKeyIndex(blocks)
+	missing := newIDSet()
+	queries := notionrecordmap.AsMap(rm["collection_query"])
+	for _, cid := range sortedKeys(queries) {
+		byView := notionrecordmap.AsMap(queries[cid])
+		for _, vid := range sortedKeys(byView) {
+			for _, id := range notionrecordmap.QueryRows(rm, cid, vid, notionrecordmap.AsMap(byView[vid])) {
+				if !known.has(id) {
+					missing.add(id)
+					if opts.MaxBlocks > 0 && len(blocks)+len(missing.ids) > opts.MaxBlocks {
+						return maxBlocksExceededError(opts.MaxBlocks)
+					}
+				}
+			}
+		}
+	}
+	if len(missing.ids) == 0 {
+		return nil
+	}
+	records, err := c.syncRecords(ctx, "block", missing.ids, opts.ChunkLimit)
+	if err != nil {
+		return err
+	}
+	if err := enforceMapMergeMaxBlocks(blocks, records, opts.MaxBlocks); err != nil {
+		return err
+	}
+	mergeMap(blocks, records)
+	return nil
+}
+
+func (c *Client) syncEmojis(ctx context.Context, rm, visible map[string]any, batchSize int) error {
+	refs := notionrecordmap.EmojiReferences(visible)
+	known := newRecordKeyIndex(notionrecordmap.AsMap(rm["custom_emoji"]))
+	var missing []string
+	for id, space := range refs {
+		if space != "" && !known.has(id) {
+			missing = append(missing, id)
+		}
+	}
+	if len(missing) == 0 {
+		return nil
+	}
+	sort.Strings(missing)
+	records, err := c.syncPointers(ctx, "custom_emoji", missing, batchSize, refs)
+	if err != nil {
+		return err
+	}
+	mergeMap(notionrecordmap.EnsureMap(rm, "custom_emoji"), records)
+	return nil
+}
+
+func visibleQueries(rm map[string]any, ids []string) map[string]any {
+	queries := notionrecordmap.AsMap(rm["collection_query"])
+	scoped := map[string]any{}
+	for _, instance := range collectionInstances(rm, ids, nil) {
+		cid := notionrecordmap.RecordKey(queries, instance.CollectionID)
+		byView := notionrecordmap.AsMap(queries[cid])
+		vid := notionrecordmap.RecordKey(byView, instance.ViewID)
+		if result := byView[vid]; result != nil {
+			notionrecordmap.EnsureMap(scoped, cid)[vid] = result
+		}
+	}
+	return scoped
 }

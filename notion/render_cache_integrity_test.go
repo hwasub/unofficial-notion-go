@@ -144,3 +144,27 @@ func TestRenderCacheRemovesStaleTemporaryFiles(t *testing.T) {
 		t.Errorf("a temporary file of an hour ago is still there after %d new entries", 2*renderCacheRescanPuts)
 	}
 }
+
+func TestCacheBudgetSpansVersions(t *testing.T) {
+	c := DiskRenderCache{dir: t.TempDir(), maxBytes: 3}
+	for _, name := range []string{"v9", "vendor", "v1-other"} {
+		path := filepath.Join(c.dir, name)
+		if err := os.Mkdir(path, 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(path, "entry.html"), []byte("data"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := c.Snapshot(); got.Entries != 1 || got.UsedBytes != 4 {
+		t.Error(got)
+	}
+	if used := c.prune(); used != 0 || c.Snapshot().Evictions != 1 {
+		t.Error(c.Snapshot())
+	}
+	for _, name := range []string{"vendor", "v1-other"} {
+		if _, err := os.Stat(filepath.Join(c.dir, name, "entry.html")); err != nil {
+			t.Fatal(err)
+		}
+	}
+}

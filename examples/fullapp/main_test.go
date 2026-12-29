@@ -7,9 +7,11 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/hwasub/unofficial-notion-go/ingest"
 )
@@ -71,8 +73,8 @@ func TestHandleRenderShowsTheFormAgainAfterAWrongLink(t *testing.T) {
 	if message < 0 || form < message {
 		t.Fatalf("message at %d, form at %d, want the message above the form: %s", message, form, body)
 	}
-	if got := strings.Count(body, `value="https://team.notion.site/&#34;&gt;&lt;script&gt;"`); got != 2 {
-		t.Fatalf("link kept in %d inputs, want both: %s", got, body)
+	if got := strings.Count(body, `value="https://team.notion.site/&#34;&gt;&lt;script&gt;"`); got != 1 {
+		t.Fatalf("link kept in %d inputs, want one: %s", got, body)
 	}
 }
 
@@ -84,6 +86,7 @@ func TestEmbeddedScriptEnhancesServerRenderedTabs(t *testing.T) {
 	source := string(script)
 	for _, want := range []string{
 		"initializeNotionTabs();",
+		"target = target.nextElementSibling;",
 		`root.classList.add("notion-tabs--enhanced")`,
 		"panel.hidden = panel.id !== targetID",
 	} {
@@ -172,5 +175,86 @@ func TestPagesCarrySecurityHeaders(t *testing.T) {
 	}
 	if body := recorder.Body.String(); strings.Count(body, `integrity="sha384-`) != 2 {
 		t.Errorf("KaTeX files lack an integrity hash: %s", body)
+	}
+}
+
+func TestHomeShowsOneForm(t *testing.T) {
+	w := httptest.NewRecorder()
+	(&app{}).handleIndex(w, httptest.NewRequest("GET", "/", nil))
+	if count := strings.Count(w.Body.String(), "<form "); count != 1 {
+		t.Errorf("got %d forms", count)
+	}
+}
+
+func TestAssetSandbox(t *testing.T) {
+	a, err := newApp(t.TempDir(), 10, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.assetRoot.Close()
+	const key = "1234567890123456"
+	if err := a.assetRoot.WriteFile(key, []byte(`<?xml version="1.0"?><svg xmlns="http://www.w3.org/2000/svg"/>`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	w := httptest.NewRecorder()
+	a.handleAsset(w, httptest.NewRequest("GET", "/assets/"+key, nil))
+	if w.Header().Get("Content-Type") != "image/svg+xml" || w.Header().Get("Content-Security-Policy") != "default-src 'none'; style-src 'unsafe-inline'; sandbox" || w.Header().Get("Content-Disposition") != "" {
+		t.Errorf("SVG headers = %v", w.Header())
+	}
+}
+
+func TestSampleScriptMatchesEmbeddedCopy(t *testing.T) {
+	source, err := os.ReadFile("../notion.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	embedded, err := embeddedStatic.ReadFile("static/notion.js")
+	if err != nil || string(source) != string(embedded) {
+		t.Fatalf("embedded sample differs: %v", err)
+	}
+}
+
+func TestStoreAssetsOverlapsDownloadsAndHonorsCancellation(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	var requests atomic.Int32
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if requests.Add(1) == 4 {
+			cancel()
+		}
+		<-r.Context().Done()
+	}))
+	defer upstream.Close()
+	a, err := newApp(t.TempDir(), 10, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.assetRoot.Close()
+	a.client = upstream.Client()
+	assets := make([]ingest.AssetSnapshot, 7)
+	for i := range assets {
+		assets[i] = ingest.AssetSnapshot{BlockID: strconv.Itoa(i), Source: strconv.Itoa(i), SignedURL: upstream.URL}
+	}
+	_, failures := a.storeAssets(ctx, assets)
+	if requests.Load() != 4 || failures != len(assets) {
+		t.Errorf("requests=%d failures=%d", requests.Load(), failures)
+	}
+}
+
+func TestPartialCollectionWarning(t *testing.T) {
+	const id = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
+	s := &ingest.Snapshot{
+		Truncated: ingest.SnapshotFlags{Collections: true},
+		Assets:    []ingest.AssetSnapshot{{BlockID: "missing"}},
+		Page: ingest.PageSnapshot{
+			PageID: id,
+			RecordMap: ingest.NormalizedRecordMap{
+				Block: map[string]map[string]any{id: {"id": id, "type": "page"}},
+			},
+		},
+	}
+	html, err := (&app{}).renderSnapshot(t.Context(), s)
+	if err != nil || !strings.Contains(html, "asset download warnings") || !strings.Contains(html, "Collection data is incomplete") {
+		t.Fatalf("rendered warning = %s, %v", html, err)
 	}
 }

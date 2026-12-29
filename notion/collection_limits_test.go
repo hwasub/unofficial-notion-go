@@ -356,3 +356,36 @@ func TestDateViewsBoundTheirOutputForExtremeDates(t *testing.T) {
 		t.Errorf("the axis of a timeline of 121 days has %d days, want no axis", days)
 	}
 }
+
+func TestRepeatedViewAndSchemaWorkIsBounded(t *testing.T) {
+	for _, which := range []string{"view", "schema", "query"} {
+		t.Run(which, func(t *testing.T) {
+			page := collectionPage{embeds: 200, view: map[string]any{"type": "table"}, schema: map[string]any{}}
+			switch which {
+			case "view":
+				specs := make([]any, 4000)
+				for i := range specs {
+					specs[i] = map[string]any{"visible": false, "property": "title"}
+				}
+				page.view["format"] = map[string]any{"table_properties": specs}
+			case "schema":
+				page.schema["long"] = map[string]any{"type": "text", "name": strings.Repeat(" ", 100000)}
+			case "query":
+				page.view["type"] = "board"
+				page.query = map[string]any{"board_columns": map[string]any{"results": []any{groupOf("select", strings.Repeat("x", 100000))}}}
+			}
+			_, err := RenderPage(RenderInput{RecordMap: page.marshal(t), PageID: collectionPageRootID, MaxOutputBytes: -1})
+			if !errors.Is(err, ErrOutputTooLarge) {
+				t.Error(err)
+			}
+		})
+	}
+}
+
+func TestRepeatedHiddenGroupingValueIsCharged(t *testing.T) {
+	page := collectionPage{embeds: 100, schema: map[string]any{"tags": map[string]any{"type": "select"}}, view: map[string]any{"type": "list", "format": map[string]any{"collection_group_by": map[string]any{"property": "tags"}, "list_properties": []any{map[string]any{"property": "title"}}}}, rows: []map[string]any{{"tags": largeEmptyNumber(128 << 10)}}}
+	_, err := RenderPage(RenderInput{PageID: collectionPageRootID, RecordMap: page.marshal(t)})
+	if !errors.Is(err, ErrOutputTooLarge) {
+		t.Error(err)
+	}
+}

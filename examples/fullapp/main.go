@@ -6,7 +6,6 @@ import (
 	"crypto/sha256"
 	"embed"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -19,9 +18,11 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/hwasub/unofficial-notion-go/examples/internal/assethttp"
+	"github.com/hwasub/unofficial-notion-go/examples/internal/reader"
 	"github.com/hwasub/unofficial-notion-go/ingest"
 	"github.com/hwasub/unofficial-notion-go/notion"
 )
@@ -130,7 +131,7 @@ func (a *app) handleIndex(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	writeHTML(w, http.StatusOK, document("Notion renderer starter", "", homeBody("", "")))
+	writeHTML(w, http.StatusOK, homeDocument("", ""))
 }
 
 // renderSlots bounds the pages that are fetched and rendered at one time. A
@@ -163,10 +164,12 @@ func (a *app) handleRender(w http.ResponseWriter, r *http.Request) {
 	pageURL := strings.TrimSpace(r.URL.Query().Get("url"))
 	req, ok := renderFetchRequest(r, a.maxAssets)
 	if !ok {
-		writeHTML(w, http.StatusOK, document("Notion renderer starter", "", homeBody("Enter a public Notion page URL.", "")))
+		writeHTML(w, http.StatusOK, homeDocument("Enter a public Notion page URL.", ""))
 		return
 	}
-	release, ok := admitRender(w, r)
+	ctx, cancel := context.WithTimeout(r.Context(), 100*time.Second)
+	defer cancel()
+	release, ok := admitRender(w, r.WithContext(ctx))
 	if !ok {
 		return
 	}
@@ -175,39 +178,35 @@ func (a *app) handleRender(w http.ResponseWriter, r *http.Request) {
 	defaults := ingest.DefaultLimitsFromEnv()
 	limits := ingest.RequestLimitsForRequest(req, defaults)
 
-	snapshot, err := ingest.FetchSnapshot(r.Context(), req, limits, ingest.FetchOptions{})
+	snapshot, err := ingest.FetchSnapshot(ctx, req, limits, ingest.FetchOptions{AllowMissingMentions: true, LinkChildDatabases: true})
 	if err != nil {
 		status, message := fetchFailure(err)
-		writeHTML(w, status, document("Notion renderer starter", pageURL, homeBody(message, pageURL)))
+		writeHTML(w, status, homeDocument(message, pageURL))
 		return
 	}
 
-	assetURLs, assetErrors := a.storeAssets(r.Context(), snapshot.Assets)
-
-	recordMap, err := json.Marshal(snapshot.Page.RecordMap)
-	if err != nil {
-		http.Error(w, "marshal record map: "+err.Error(), http.StatusInternalServerError)
-		return
-	}
-	pagePaths, err := notion.BuildPagePaths(recordMap, snapshot.RootPageID)
-	if err != nil {
-		http.Error(w, "build page links: "+err.Error(), http.StatusInternalServerError)
-		return
-	}
-
-	body, err := notion.RenderPage(notion.RenderInput{
-		RecordMap: recordMap,
-		PageID:    snapshot.RootPageID,
-		PageURLs:  renderPageURLs(pagePaths),
-		AssetURLs: assetURLs,
-		Warnings:  warningsForSnapshot(snapshot, assetErrors),
-	})
+	body, err := a.renderSnapshot(ctx, snapshot)
 	if err != nil {
 		http.Error(w, "render: "+err.Error(), http.StatusInternalServerError)
 		return
 	}
 
-	writeHTML(w, http.StatusOK, document(firstNonEmpty(snapshot.Page.Title, "Rendered Notion page"), pageURL, body))
+	writeHTML(w, http.StatusOK, document(firstNonEmpty(snapshot.Page.Title, "Rendered Notion page"), pageURL, body, true))
+}
+
+func (a *app) renderSnapshot(ctx context.Context, snapshot *ingest.Snapshot) (string, error) {
+	assetURLs, assetErrors := a.storeAssets(ctx, snapshot.Assets)
+	input, err := reader.Input(snapshot, assetURLs, assetErrors)
+	if err != nil {
+		return "", err
+	}
+	pagePaths, err := notion.BuildPagePaths(input.RecordMap, input.PageID)
+	if err != nil {
+		return "", fmt.Errorf("build page links: %w", err)
+	}
+	input.PageURLs = renderPageURLs(pagePaths)
+	input.ShowRowProperties = true
+	return notion.RenderPageContext(ctx, input)
 }
 
 // fetchFailure returns the HTTP status and the message that explain a failed
@@ -244,59 +243,67 @@ func renderPageURLs(pagePaths map[string]string) map[string]string {
 
 func (a *app) storeAssets(ctx context.Context, assets []ingest.AssetSnapshot) (map[string]string, int) {
 	urls := make(map[string]string, len(assets)*3)
-	stored := map[string]string{} // public URL of each downloaded source
-	var errors int
-	var used int64
-	budget := a.maxTotalBytes
-	if budget <= 0 {
-		budget = defaultMaxTotalAssetBytes
-	}
+	// Keep exact sources separate from query-free aliases. Two different queries
+	// can refer to different files.
+	files := make([]ingest.AssetSnapshot, 0, len(assets))
+	seen := map[string]bool{}
 	for _, asset := range assets {
-		// Many blocks can show the same file, such as the icon of database rows.
-		if publicURL := stored[asset.Source]; publicURL != "" {
-			if asset.BlockID != "" {
-				urls[asset.BlockID] = publicURL
+		if strings.TrimSpace(asset.SignedURL) == "" || (asset.Source != "" && seen[asset.Source]) {
+			continue
+		}
+		seen[asset.Source] = true
+		files = append(files, asset)
+	}
+	remaining := a.maxTotalBytes
+	if remaining <= 0 {
+		remaining = defaultMaxTotalAssetBytes
+	}
+	stored := map[string]string{}
+	for len(files) > 0 && remaining > 0 && ctx.Err() == nil {
+		// Reserve a file's maximum size per slot so concurrency cannot increase
+		// the one-file overshoot of the serial byte budget.
+		count := min(len(files), 4, 1+int((remaining-1)/maxAssetBytes))
+		batch := files[:count]
+		files = files[count:]
+		sizes := make([]int, count)
+		paths := make([]string, count)
+		var wg sync.WaitGroup
+		for i, asset := range batch {
+			wg.Go(func() {
+				data, err := a.fetchAsset(ctx, asset.SignedURL)
+				if err != nil {
+					return
+				}
+				sizes[i] = len(data)
+				key := hashKey(asset.BlockID, asset.Source)
+				if err := writeFileAtomic(filepath.Join(a.assetDir, key), data); err == nil {
+					paths[i] = "/assets/" + key
+				}
+			})
+		}
+		wg.Wait()
+		for i, asset := range batch {
+			remaining -= int64(sizes[i])
+			if paths[i] == "" {
+				continue
 			}
-			continue
-		}
-		signedURL := strings.TrimSpace(asset.SignedURL)
-		if signedURL == "" {
-			errors++
-			log.Printf("asset %s: missing signed URL", asset.BlockID)
-			continue
-		}
-		if used >= budget {
-			errors++
-			log.Printf("asset %s: per-request asset budget of %d bytes reached, skipping the rest", asset.BlockID, budget)
-			break
-		}
-		data, err := a.fetchAsset(ctx, signedURL)
-		if err != nil {
-			errors++
-			log.Printf("asset %s: %v", asset.BlockID, err)
-			continue
-		}
-		used += int64(len(data))
-
-		key := hashKey(asset.BlockID, asset.Source)
-		if err := writeFileAtomic(filepath.Join(a.assetDir, key), data); err != nil {
-			errors++
-			log.Printf("asset %s: write: %v", asset.BlockID, err)
-			continue
-		}
-
-		publicURL := "/assets/" + key
-		if asset.BlockID != "" {
-			urls[asset.BlockID] = publicURL
-		}
-		if asset.Source != "" {
-			stored[asset.Source] = publicURL
-		}
-		for _, source := range sourceURLKeys(asset.Source) {
-			urls[source] = publicURL
+			if asset.Source != "" {
+				stored[asset.Source] = paths[i]
+			}
+			reader.MapAsset(urls, asset, paths[i])
 		}
 	}
-	return urls, errors
+	failed := 0
+	for _, asset := range assets {
+		if public := stored[asset.Source]; public != "" {
+			if asset.BlockID != "" {
+				urls[asset.BlockID] = public
+			}
+		} else if asset.Source != "" || urls[asset.BlockID] == "" {
+			failed++
+		}
+	}
+	return urls, failed
 }
 
 // writeFileAtomic writes data to a temp file in the same directory and renames
@@ -368,12 +375,7 @@ func (a *app) handleAsset(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	contentType, inline := safeAssetContentType(data)
-	w.Header().Set("Content-Type", contentType)
-	w.Header().Set("X-Content-Type-Options", "nosniff")
-	if !inline {
-		w.Header().Set("Content-Disposition", "attachment")
-	}
+	assethttp.SetHeaders(w.Header(), data)
 	if r.Method == http.MethodHead {
 		return
 	}
@@ -406,9 +408,19 @@ func writeHTML(w http.ResponseWriter, status int, html string) {
 	io.WriteString(w, html)
 }
 
-func homeBody(message, currentURL string) string {
+func homeDocument(message, currentURL string) string {
 	var out strings.Builder
-	out.WriteString(`<section class="fullapp-home"><h1>Notion renderer starter</h1>`)
+	out.WriteString(`<section class="fullapp-home">
+<svg width="112" height="82" viewBox="0 0 112 82" fill="none" aria-hidden="true">
+  <g stroke="var(--ink)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M4 24Q35 18 56 34Q80 18 108 24V70Q81 67 56 78Q28 66 4 70Z" fill="var(--action)"/>
+    <path d="M11 17Q35 15 56 31Q78 15 101 17V62Q78 61 56 74Q34 61 11 62Z" fill="var(--surface)"/>
+    <path d="M56 31V74M21 30Q34 31 45 38M21 40Q34 41 45 48M21 50Q34 51 39 55M68 38Q79 31 91 30M68 48Q79 41 91 40" stroke-width="1.5"/>
+    <path d="M75 22V54L81 47L87 50V18Z" fill="#f5bc55"/>
+    <path d="M47 15L43 7M56 12V2M65 15L69 7" stroke="var(--action)"/>
+  </g>
+</svg>
+<h1>Read a Notion page</h1><p>Paste a public link to view the page in this browser.</p>`)
 	if message != "" {
 		out.WriteString(`<p class="fullapp-message" role="alert">`)
 		out.WriteString(html.EscapeString(message))
@@ -419,11 +431,11 @@ func homeBody(message, currentURL string) string {
 	out.WriteString(`<div class="fullapp-form__row"><input id="notion-url" name="url" type="url" autocomplete="url" value="`)
 	out.WriteString(html.EscapeString(currentURL))
 	out.WriteString(`" placeholder="https://www.notion.so/..." required>`)
-	out.WriteString(`<button type="submit">Render</button></div></form></section>`)
-	return out.String()
+	out.WriteString(`<button type="submit">Open page</button></div></form></section>`)
+	return document("Notion reader", currentURL, out.String(), false)
 }
 
-func document(title, currentURL, body string) string {
+func document(title, currentURL, body string, showForm bool) string {
 	escapedTitle := html.EscapeString(firstNonEmpty(title, "Rendered Notion page"))
 	var out strings.Builder
 	out.WriteString(`<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">`)
@@ -445,51 +457,20 @@ func document(title, currentURL, body string) string {
 	out.WriteString(`" crossorigin="anonymous"></script>`)
 	out.WriteString(`<script defer src="/static/notion.js"></script>`)
 	out.WriteString(`</head><body><header class="fullapp-topbar">`)
-	out.WriteString(`<a class="fullapp-brand" href="/">unofficial-notion-go</a>`)
-	out.WriteString(`<form class="fullapp-topbar__form" action="/render" method="get">`)
-	out.WriteString(`<label class="fullapp-visually-hidden" for="topbar-url">Public Notion URL</label>`)
-	out.WriteString(`<input id="topbar-url" name="url" type="url" autocomplete="url" value="`)
-	out.WriteString(html.EscapeString(currentURL))
-	out.WriteString(`" placeholder="https://www.notion.so/...">`)
-	out.WriteString(`<button type="submit">Render</button></form></header>`)
+	out.WriteString(`<a class="fullapp-brand" href="/"><svg width="28" height="28" viewBox="0 0 28 28" fill="none" aria-hidden="true"><rect width="28" height="28" rx="7" fill="currentColor"/><path d="M7 8h5l2 2 2-2h5v12h-5l-2 2-2-2H7zM14 10v12" stroke="var(--paper)" stroke-width="1.6" stroke-linejoin="round"/></svg>Notion reader</a>`)
+	if showForm {
+		out.WriteString(`<form class="fullapp-topbar__form" action="/render" method="get">`)
+		out.WriteString(`<label class="fullapp-visually-hidden" for="topbar-url">Public Notion URL</label>`)
+		out.WriteString(`<input id="topbar-url" name="url" type="url" autocomplete="url" value="`)
+		out.WriteString(html.EscapeString(currentURL))
+		out.WriteString(`" placeholder="https://www.notion.so/...">`)
+		out.WriteString(`<button type="submit">Open page</button></form>`)
+	}
+	out.WriteString(`</header>`)
 	out.WriteString(`<main class="notion-body-wrap" data-collection-lightbox-labels data-lightbox-previous="Previous" data-lightbox-next="Next" data-lightbox-close="Close" data-lightbox-label="Image viewer">`)
 	out.WriteString(body)
 	out.WriteString(`</main></body></html>`)
 	return out.String()
-}
-
-func warningsForSnapshot(snapshot *ingest.Snapshot, assetErrors int) []notion.RenderWarning {
-	if snapshot == nil {
-		return nil
-	}
-	warnings := make([]notion.RenderWarning, 0, 4)
-	if len(snapshot.Errors) > 0 {
-		warnings = append(warnings, notion.RenderWarning{Kind: notion.RenderWarningFetchErrors, Count: len(snapshot.Errors)})
-	}
-	if assetErrors > 0 {
-		warnings = append(warnings, notion.RenderWarning{Kind: notion.RenderWarningAssetDownloadErrors, Count: assetErrors})
-	}
-	if snapshot.Truncated.Assets {
-		warnings = append(warnings, notion.RenderWarning{Kind: notion.RenderWarningAssetsTruncated, Count: 1})
-	}
-	if snapshot.Truncated.Blocks {
-		warnings = append(warnings, notion.RenderWarning{Kind: notion.RenderWarningBlocksTruncated, Count: 1})
-	}
-	return warnings
-}
-
-func safeAssetContentType(data []byte) (string, bool) {
-	detected := strings.ToLower(strings.TrimSpace(http.DetectContentType(data)))
-	switch {
-	case strings.HasPrefix(detected, "image/") && detected != "image/svg+xml":
-		return detected, true
-	case strings.HasPrefix(detected, "audio/"), strings.HasPrefix(detected, "video/"):
-		return detected, true
-	case detected == "application/pdf":
-		return detected, false
-	default:
-		return "application/octet-stream", false
-	}
 }
 
 func hashKey(parts ...string) string {
@@ -507,25 +488,6 @@ func validAssetKey(key string) bool {
 		}
 	}
 	return true
-}
-
-func sourceURLKeys(source string) []string {
-	source = strings.TrimSpace(source)
-	if source == "" {
-		return nil
-	}
-	keys := []string{source}
-	parsed, err := url.Parse(source)
-	if err != nil || parsed.Scheme == "" || parsed.Host == "" {
-		return keys
-	}
-	parsed.RawQuery = ""
-	parsed.Fragment = ""
-	withoutQuery := parsed.String()
-	if withoutQuery != source {
-		keys = append(keys, withoutQuery)
-	}
-	return keys
 }
 
 func firstNonEmpty(values ...string) string {

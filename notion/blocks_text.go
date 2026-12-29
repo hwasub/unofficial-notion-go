@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"html"
 	"math"
+	"regexp"
 	"strconv"
 	"strings"
 )
@@ -59,13 +60,13 @@ func notionBreadcrumbItems(rm recordMap, input RenderInput) []notionBreadcrumbIt
 			break
 		}
 		seen[id] = struct{}{}
-		page, ok := rm.Block[id]
-		if !ok || page.Type != "page" {
+		page, ok := rm.readPage(id)
+		if !ok || !isPageBlock(page.Type) {
 			break
 		}
 		items = append(items, notionBreadcrumbItem{
 			PageID: id,
-			Title:  firstNonBlank(plainText(page.titleDecoration()), "Page"),
+			Title:  firstNonBlank(plainText(pageTitleValue(rm, page)), "Page"),
 			Href:   notionPageHrefForInput(input, id),
 		})
 		id = NormalizeID(page.ParentID)
@@ -78,17 +79,24 @@ func notionBreadcrumbItems(rm recordMap, input RenderInput) []notionBreadcrumbIt
 
 func renderLinkedPageBlock(out *strings.Builder, rm recordMap, blk block, input RenderInput) {
 	pageID, ok := linkedPageID(blk)
+	if _, exists := rm.Block[pageID]; blk.Type == "alias" && !exists && plainText(blk.titleDecoration()) == "" {
+		return
+	}
 	untitled := escapeText(input.t("notion.untitled", "Untitled"))
 	if ok {
-		if href := notionPageHrefForInput(input, pageID); href != "" {
+		href := notionPageHrefForInput(input, pageID)
+		if href == "" && blk.Type == "collection_view_page" && IsNormalizedID(pageID) {
+			href = "https://www.notion.so/" + strings.ReplaceAll(pageID, "-", "")
+		}
+		if href != "" {
 			// The title sits inside the link, so its page mentions must not
 			// become links of their own.
-			linkTitle := richTextWithResolver(blk.titleDecoration(), linkedTitleMentionResolver(rm, input))
+			linkTitle := richTextWithResolver(pageTitleValue(rm, blk), linkedTitleMentionResolver(rm, input))
 			out.WriteString(`<p class="notion-subpage"><a`)
 			out.WriteString(attr("href", href))
 			out.WriteString(`>`)
 			renderLinkedPageIcon(out, rm, blk, pageID, input)
-			out.WriteString(linkedPageTitle(rm, pageID, input, linkTitle, untitled))
+			out.WriteString(withoutLinks(linkedPageTitle(rm, pageID, input, linkTitle, untitled)))
 			out.WriteString(`</a></p>`)
 			return
 		}
@@ -104,7 +112,7 @@ func renderLinkedPageBlock(out *strings.Builder, rm recordMap, blk block, input 
 }
 
 func renderLinkedPageIcon(out *strings.Builder, rm recordMap, blk block, pageID string, input RenderInput) {
-	if page, ok := rm.Block[pageID]; ok && page.Type == "page" {
+	if page, ok := rm.readPage(pageID); ok && isPageBlock(page.Type) {
 		renderPageIcon(out, rm, page, input)
 		return
 	}
@@ -115,15 +123,17 @@ func linkedPageTitle(rm recordMap, pageID string, input RenderInput, title, unti
 	if strings.TrimSpace(title) != "" {
 		return title
 	}
-	page, ok := rm.Block[pageID]
+	page, ok := rm.readPage(pageID)
 	if !ok || (page.Type != "page" && !isDatabaseBlock(page.Type)) {
 		return untitled
 	}
 	return firstNonBlank(richTextWithResolver(pageTitleValue(rm, page), linkedTitleMentionResolver(rm, input)), untitled)
 }
 
+func isPageBlock(kind string) bool { return kind == "page" || kind == "collection_view_page" }
+
 func linkedPageID(blk block) (string, bool) {
-	if blk.Type == "page" {
+	if isPageBlock(blk.Type) {
 		return normalizedPageID(blk.ID)
 	}
 	for _, key := range []string{"alias_pointer", "page_pointer", "link_to_page", "block_pointer"} {
@@ -139,13 +149,17 @@ func linkedPageID(blk block) (string, bool) {
 	return "", false
 }
 
-func renderHeading(out *strings.Builder, rm recordMap, level int, text string, blk block, input RenderInput) {
-	if level < 1 || level > 4 {
+func renderHeading(out *strings.Builder, rm recordMap, level int, text string, blk block) {
+	if strings.TrimSpace(text) == "" {
+		return
+	}
+	if level < 1 || level > 5 {
 		level = 3
 	}
 	tag := "h" + fmt.Sprint(level)
 	out.WriteString(`<`)
 	out.WriteString(tag)
+	out.WriteString(` dir="auto"`)
 	out.WriteString(blockClassAttr(blk))
 	if anchor := headingAnchor(blk.ID); anchor != "" {
 		out.WriteString(` id="`)
@@ -153,7 +167,7 @@ func renderHeading(out *strings.Builder, rm recordMap, level int, text string, b
 		out.WriteString(`"`)
 	}
 	out.WriteString(`>`)
-	out.WriteString(firstText(text, input.t("notion.untitled", "Untitled")))
+	out.WriteString(text)
 	out.WriteString(`</`)
 	out.WriteString(tag)
 	out.WriteString(`>`)
@@ -163,7 +177,7 @@ func renderToggleHeading(out *strings.Builder, rm recordMap, blk block, input Re
 	if !boolValue(blk.Format["toggleable"]) {
 		return false
 	}
-	if level < 1 || level > 4 {
+	if level < 1 || level > 5 {
 		level = 3
 	}
 	out.WriteString(`<details`)
@@ -174,16 +188,29 @@ func renderToggleHeading(out *strings.Builder, rm recordMap, blk block, input Re
 		out.WriteString(`"`)
 	}
 	headingTag := "h" + fmt.Sprint(level)
-	out.WriteString(`><summary><`)
-	out.WriteString(headingTag)
-	out.WriteString(` class="notion-toggle-heading__title">`)
-	out.WriteString(firstText(text, input.t("notion.toggle_details", "Details")))
-	out.WriteString(`</`)
-	out.WriteString(headingTag)
-	out.WriteString(`></summary>`)
+	out.WriteString(">")
+	renderSummaryStart(out, text, input)
+	if strings.TrimSpace(text) != "" {
+		out.WriteString("<")
+		out.WriteString(headingTag)
+		out.WriteString(` class="notion-toggle-heading__title">`)
+		out.WriteString(text)
+		out.WriteString(`</`)
+		out.WriteString(headingTag)
+		out.WriteString(">")
+	}
+	out.WriteString(`</summary>`)
 	renderChildren(out, rm, blk, input, depth)
 	out.WriteString(`</details>`)
 	return true
+}
+
+func renderSummaryStart(out *strings.Builder, text string, input RenderInput) {
+	out.WriteString(`<summary dir="auto"`)
+	if strings.TrimSpace(text) == "" {
+		out.WriteString(attr("aria-label", input.t("notion.toggle_details", "Details")))
+	}
+	out.WriteString(">")
 }
 
 func notionIsHeading(blockType string) bool {
@@ -206,7 +233,7 @@ func notionHeadingLevel(blockType string) int {
 	case "sub_sub_header":
 		return 4
 	case "header_4":
-		return 4
+		return 5
 	default:
 		return 3
 	}
@@ -291,6 +318,12 @@ func automationByID(rm recordMap, id string) (automation, bool) {
 	}
 	for _, candidate := range idCandidates(id) {
 		if automation, ok := rm.Automation[candidate]; ok {
+			if !rm.spendWork(len(automation.Properties.Name)) {
+				return automation, false
+			}
+			if len(automation.ActionIDs) > 0 && !rm.spendWork(len(automation.ActionIDs[0])) {
+				return automation, false
+			}
 			return automation, true
 		}
 	}
@@ -303,6 +336,9 @@ func automationActionByID(rm recordMap, id string) (automationAction, bool) {
 	}
 	for _, candidate := range idCandidates(id) {
 		if action, ok := rm.AutomationAction[candidate]; ok {
+			if !rm.spendWork(len(action.Config.Target.URL) + len(action.Config.Target.PageID)) {
+				return action, false
+			}
 			return action, true
 		}
 	}
@@ -344,6 +380,9 @@ func columnRatioStyle(blk block) string {
 func renderTabBlock(out *strings.Builder, rm recordMap, blk block, input RenderInput, depth int) {
 	tabIDs := make([]string, 0, len(blk.Content))
 	for _, rawID := range blk.Content {
+		if !rm.charge(8 + len(rawID)) {
+			return
+		}
 		id := NormalizeID(rawID)
 		if _, ok := rm.Block[id]; ok {
 			tabIDs = append(tabIDs, id)
@@ -366,7 +405,10 @@ func renderTabBlock(out *strings.Builder, rm recordMap, blk block, input RenderI
 		if !rm.withinOutput() {
 			break
 		}
-		tab := rm.Block[tabID]
+		tab, ok := rm.readPage(tabID)
+		if !ok {
+			break
+		}
 		label := plainText(tab.titleDecoration())
 		if label == "" {
 			label = input.t("notion.tab", "Tab") + " " + strconv.Itoa(i+1)
@@ -392,7 +434,9 @@ func renderTabBlock(out *strings.Builder, rm recordMap, blk block, input RenderI
 		out.WriteString(tabIndex)
 		out.WriteString(`" data-notion-tab-target="`)
 		out.WriteString(html.EscapeString(panelID))
-		out.WriteString(`"><span class="notion-tab-button__label">`)
+		out.WriteString(`">`)
+		renderPageIcon(out, rm, tab, input)
+		out.WriteString(`<span class="notion-tab-button__label">`)
 		out.WriteString(html.EscapeString(label))
 		out.WriteString(`</span></button>`)
 	}
@@ -477,9 +521,13 @@ func renderCode(out *strings.Builder, rm recordMap, blk block, input RenderInput
 	if languageLabel == "" {
 		languageLabel, _ = blk.Format["code_language"].(string)
 	}
-	language := sanitizeClassToken(languageLabel)
+	language := codeLanguageToken(languageLabel)
 	languageDisplay := codeLanguageDisplayLabel(languageLabel)
-	out.WriteString(`<div class="notion-code">`)
+	if boolValue(blk.Format["code_wrap"]) {
+		out.WriteString(`<div class="notion-code notion-code--wrap">`)
+	} else {
+		out.WriteString(`<div class="notion-code">`)
+	}
 	out.WriteString(`<div class="notion-code__bar">`)
 	if languageDisplay != "" {
 		out.WriteString(`<span class="notion-code__language">`)
@@ -497,7 +545,7 @@ func renderCode(out *strings.Builder, rm recordMap, blk block, input RenderInput
 	// Code is emitted as a plain, escaped <pre><code> with a language-* class.
 	// Syntax coloring is left to the caller's stylesheet or a client-side
 	// highlighter (e.g. Prism.js), which keeps this library dependency-free.
-	out.WriteString(`<pre><code`)
+	out.WriteString(`<pre` + scrollRegion(input.t("notion.code", "Code")) + `><code`)
 	if language != "" {
 		out.WriteString(` class="language-`)
 		out.WriteString(html.EscapeString(language))
@@ -512,6 +560,36 @@ func renderCode(out *strings.Builder, rm recordMap, blk block, input RenderInput
 		out.WriteString(`</div>`)
 	}
 	out.WriteString(`</div>`)
+}
+
+func codeLanguageToken(label string) string {
+	switch strings.ToLower(strings.TrimSpace(label)) {
+	case "c#":
+		return "csharp"
+	case "c++":
+		return "cpp"
+	case "f#":
+		return "fsharp"
+	case "plain text":
+		return "plaintext"
+	case "objective-c", "objective c":
+		return "objectivec"
+	case "java/c/c++/c#":
+		return "clike"
+	case "shell":
+		return "bash"
+	case "vb.net":
+		return "vbnet"
+	case "visual basic":
+		return "visual-basic"
+	case "dockerfile":
+		return "docker"
+	case "webassembly":
+		return "wasm"
+	case "assembly":
+		return "nasm"
+	}
+	return sanitizeClassToken(label)
 }
 
 func codeLanguageDisplayLabel(label string) string {
@@ -529,7 +607,7 @@ func renderEquation(out *strings.Builder, blk block) {
 		return
 	}
 	escaped := html.EscapeString(equation)
-	out.WriteString(`<div class="notion-equation" role="math" data-tex="`)
+	out.WriteString(`<div class="notion-equation" role="math" tabindex="0" data-tex="`)
 	out.WriteString(escaped)
 	out.WriteString(`">`)
 	out.WriteString(escaped)
@@ -540,17 +618,23 @@ func renderEquation(out *strings.Builder, blk block) {
 // built once per RenderPage call and reused by every table_of_contents block,
 // and it skips headings deeper than the renderer's depth cap, which are never
 // rendered and so have no anchor.
-func renderTableOfContents(out *strings.Builder, rm recordMap, input RenderInput) {
+func renderTableOfContents(out *strings.Builder, rm recordMap, blk block, input RenderInput) {
+	var toc string
 	if rm.state != nil && rm.state.tocBuilt {
-		out.WriteString(rm.state.tocHTML)
+		toc = rm.state.tocHTML
+	} else {
+		toc = tableOfContentsHTML(rm, input)
+		if rm.state != nil {
+			rm.state.tocBuilt = true
+			rm.state.tocHTML = toc
+		}
+	}
+	if toc == "" || !rm.charge(len(toc)) {
 		return
 	}
-	toc := tableOfContentsHTML(rm, input)
-	if rm.state != nil {
-		rm.state.tocBuilt = true
-		rm.state.tocHTML = toc
-	}
+	out.WriteString("<nav" + blockClassAttr(blk, "notion-toc") + attr("aria-label", input.t("notion.toc", "Table of contents")) + ">")
 	out.WriteString(toc)
+	out.WriteString("</nav>")
 }
 
 func tableOfContentsHTML(rm recordMap, input RenderInput) string {
@@ -571,6 +655,9 @@ func tableOfContentsHTML(rm recordMap, input RenderInput) string {
 			return
 		}
 		for _, rawID := range ids {
+			if !rm.charge(8 + len(rawID)) {
+				return
+			}
 			id := NormalizeID(rawID)
 			// Guard against block-content cycles and blocks shared by
 			// several parents.
@@ -579,16 +666,19 @@ func tableOfContentsHTML(rm recordMap, input RenderInput) string {
 			}
 			seen[id] = struct{}{}
 			blk, ok := rm.Block[id]
-			if !ok {
+			if !ok || input.hideChildren(blk.Type) {
 				continue
 			}
 			switch blk.Type {
 			case "header", "sub_header", "sub_sub_header", "header_4":
-				title := plainText(blk.Properties["title"])
-				if title != "" {
-					items = append(items, item{level: headingLevel(blk.Type), id: headingAnchor(blk.ID), title: title})
+				if !rm.spendWork(blk.titleBytes + len(blk.ID)) {
+					return
 				}
-			case "page", "quote":
+				title := headingText(blk, rm, input)
+				if title != "" {
+					items = append(items, item{level: notionHeadingLevel(blk.Type), id: headingAnchor(blk.ID), title: title})
+				}
+			case "page", "collection_view_page", "collection_view", "quote":
 				// Notion includes headings nested in containers such as
 				// callouts, toggles, and columns, but excludes quote contents
 				// from the table of contents.
@@ -597,7 +687,10 @@ func tableOfContentsHTML(rm recordMap, input RenderInput) string {
 				// A tab block renders each tab's content one level down; the
 				// tabs themselves are not a rendered level.
 				for _, tabID := range blk.Content {
-					if tab, ok := rm.Block[NormalizeID(tabID)]; ok {
+					if !rm.charge(8 + len(tabID)) {
+						return
+					}
+					if tab, ok := rm.readBlock(NormalizeID(tabID)); ok {
 						walk(tab.Content, depth+1)
 					}
 				}
@@ -611,22 +704,35 @@ func tableOfContentsHTML(rm recordMap, input RenderInput) string {
 		return ""
 	}
 	var b strings.Builder
-	b.WriteString(`<nav class="notion-toc"><ol>`)
+	b.WriteString(`<ol>`)
+	var levels []int
 	for _, item := range items {
+		if !rm.charge(len(item.title)) {
+			return ""
+		}
 		b.WriteString(`<li class="notion-toc__item notion-toc__item--level-`)
-		b.WriteString(strconv.Itoa(item.level))
+		for len(levels) > 0 && levels[len(levels)-1] >= item.level {
+			levels = levels[:len(levels)-1]
+		}
+		levels = append(levels, item.level)
+		// Page titles are level 1, so the outermost heading is level 2.
+		b.WriteString(strconv.Itoa(len(levels) + 1))
 		b.WriteString(`"><a`)
 		b.WriteString(attr("href", "#"+item.id))
 		b.WriteString(`>`)
 		b.WriteString(html.EscapeString(item.title))
 		b.WriteString(`</a></li>`)
 	}
-	b.WriteString(`</ol></nav>`)
+	b.WriteString(`</ol>`)
 	return b.String()
 }
 
-func headingLevel(blockType string) int {
-	return notionHeadingLevel(blockType)
+var headingTags = regexp.MustCompile(`<[^>]+>`)
+
+func headingText(blk block, rm recordMap, input RenderInput) string {
+	rendered := richTextWithResolver(blk.Properties["title"], notionMentionResolver(rm, input))
+	text := headingTags.ReplaceAllString(strings.ReplaceAll(rendered, "<br>", " "), "")
+	return strings.TrimSpace(html.UnescapeString(text))
 }
 
 func renderCaptionOrLabel(out *strings.Builder, rm recordMap, blk block, input RenderInput, labelHTML string) {

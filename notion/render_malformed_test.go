@@ -1,6 +1,7 @@
 package notion
 
 import (
+	"strings"
 	"testing"
 )
 
@@ -111,7 +112,49 @@ func FuzzRenderPageMalformed(f *testing.F) {
 		f.Add([]byte(raw))
 	}
 	f.Add([]byte(`{"block": {"aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa": {"id": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa", "type": "page", "properties": {"title": [["ok"]]}}}}`))
+	for _, kind := range []string{"callout", "code", "alias", "breadcrumb", "text"} {
+		f.Add([]byte(`{"block":{"` + malformedRootID + `":{"type":"page","content":["b","b"],"parent_id":"cccccccc-cccc-cccc-cccc-cccccccccccc"},"b":{"type":"` + kind + `","format":{"alias_pointer":"cccccccc-cccc-cccc-cccc-cccccccccccc","page_icon":"https://example.org/%","code_language":"   "},"properties":{"title":[["‣",[["p","cccccccc-cccc-cccc-cccc-cccccccccccc"]]],["‣",[["eoi","x"]]]]}},"cccccccc-cccc-cccc-cccc-cccccccccccc":{"type":"page","properties":{"title":[["   "]]}},"x":{"type":"external_object_instance","format":{"original_url":"%"}}}}`))
+	}
 	f.Fuzz(func(t *testing.T, data []byte) {
 		_, _ = RenderPage(RenderInput{RecordMap: data, PageID: malformedRootID})
 	})
+}
+
+func TestOptionalRootFieldsAndDamagedDatabaseMetadata(t *testing.T) {
+	for _, field := range []string{"format", "properties", "parent_id", "schema", "view", "view format", "view query", "no type", "missing"} {
+		t.Run(field, func(t *testing.T) {
+			root := map[string]any{"id": "root", "type": "page", "content": []string{"body"}}
+			blocks := map[string]any{"root": root, "body": map[string]any{"type": "text", "properties": map[string]any{"title": [][]string{{"Survives"}}}}}
+			view := map[string]any{"type": "table"}
+			views := map[string]any{"view": view}
+			schema := map[string]any{"title": map[string]any{"type": "title"}}
+			switch field {
+			case "schema":
+				schema["bad"] = []any{}
+			case "view":
+				views["view"] = []any{}
+			case "view format":
+				view["format"] = []any{}
+			case "view query":
+				view["query2"] = []any{}
+			case "parent_id":
+				root[field] = 5
+			case "no type":
+				delete(root, "type")
+			case "missing":
+				delete(blocks, "root")
+			default:
+				root[field] = []any{}
+			}
+			rm := map[string]any{"block": blocks, "collection_view": views, "collection": map[string]any{"db": map[string]any{"schema": schema}}}
+			got, err := RenderPage(RenderInput{PageID: "root", RecordMap: marshalRecordMapObject(t, rm)})
+			if field == "missing" || field == "no type" {
+				if err == nil {
+					t.Fatal("accepted unusable root")
+				}
+			} else if err != nil || !strings.Contains(got, "Survives") {
+				t.Errorf("page lost: %s, %v", got, err)
+			}
+		})
+	}
 }

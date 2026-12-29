@@ -36,7 +36,7 @@ func TestRenderPagePreservesAllowlistedPageFormatClasses(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	assertContains(t, html, `<div class="notion-body notion-body--full-width notion-body--small-text notion-body--font-serif"><p>Formatted page</p></div>`)
+	assertContains(t, html, `<div class="notion-body notion-body--full-width notion-body--small-text notion-body--font-serif"><p dir="auto">Formatted page</p></div>`)
 }
 
 func TestRenderPageDropsUnsafePageFontClass(t *testing.T) {
@@ -311,7 +311,7 @@ func TestRenderPageRewritesSubpageAndAssetLinksSafely(t *testing.T) {
 	assertContains(t, html, `href="https://example.com/embed"`)
 	assertContains(t, html, `<span class="notion-bookmark__body"><strong>https://example.com/embed</strong><span class="notion-bookmark__host">example.com</span></span>`)
 	assertContains(t, html, `<figure class="notion-embed notion-embed--pdf"><iframe title="Spec Sheet.pdf" src="/notion-assets/spec/Spec%20Sheet.pdf"`)
-	assertContains(t, html, `sandbox="allow-same-origin"`)
+	assertNotContains(t, html, `sandbox="allow-same-origin"`)
 	assertContains(t, html, `Spec Sheet.pdf</a></figcaption></figure>`)
 	if strings.Contains(html, "javascript:") {
 		t.Fatalf("rendered HTML contains an unsafe javascript URL: %s", html)
@@ -368,7 +368,7 @@ func TestRenderPageRendersSanitizedSnapshotWarnings(t *testing.T) {
 	assertContains(t, html, `<li>3 fetch warnings</li>`)
 	assertContains(t, html, `<li>1 asset download warnings</li>`)
 	assertContains(t, html, `<li>Block limit reached; some page content may be missing.</li>`)
-	assertContains(t, html, `<p>Visible body</p>`)
+	assertContains(t, html, `<p dir="auto">Visible body</p>`)
 	if strings.Contains(html, "raw message") || strings.Contains(html, "<script>") {
 		t.Fatalf("render warning leaked raw warning kind: %s", html)
 	}
@@ -506,7 +506,7 @@ func TestRenderPageResolvesInPageHeadingAnchorLink(t *testing.T) {
 	}
 	// The heading carries the anchor id and the in-page link must point at it,
 	// fragment included — otherwise clicking the link does nothing.
-	assertContains(t, html, `<h2 id="notion-`+headingCompact+`">Getting started</h2>`)
+	assertContains(t, html, `<h2 dir="auto" id="notion-`+headingCompact+`">Getting started</h2>`)
 	assertContains(t, html, `<a href="/doc#notion-`+headingCompact+`" rel="noopener noreferrer">Jump to start</a>`)
 	if strings.Contains(html, `<a href="/doc" rel="noopener noreferrer">Jump to start</a>`) {
 		t.Fatalf("in-page heading link dropped its #fragment: %s", html)
@@ -930,6 +930,7 @@ func TestBuildPagePathsIncludesPagesAliasesAndRichTextReferences(t *testing.T) {
 		aliasID   = "cccccccc-cccc-cccc-cccc-cccccccccccc"
 		targetID  = "dddddddd-dddd-dddd-dddd-dddddddddddd"
 		textID    = "eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee"
+		deniedID  = "33333333-3333-4333-8333-333333333333"
 		mentionID = "ffffffff-ffff-ffff-ffff-ffffffffffff"
 	)
 	recordMap := marshalRecordMap(t, map[string]any{
@@ -938,6 +939,7 @@ func TestBuildPagePathsIncludesPagesAliasesAndRichTextReferences(t *testing.T) {
 			"type":    "page",
 			"content": []string{aliasID, textID},
 		},
+		deniedID: map[string]any{"id": deniedID, "role": "none"},
 		rowID: map[string]any{
 			"id":   rowID,
 			"type": "page",
@@ -953,7 +955,7 @@ func TestBuildPagePathsIncludesPagesAliasesAndRichTextReferences(t *testing.T) {
 			"id":   textID,
 			"type": "text",
 			"properties": map[string]any{
-				"title": [][]any{{"Mention", [][]any{{"p", mentionID}}}},
+				"title": [][]any{{"Mention", [][]any{{"p", mentionID}}}, {"‣", [][]any{{"p", deniedID}}}},
 			},
 		},
 	})
@@ -1296,7 +1298,7 @@ func TestRenderPageRendersTabBlocks(t *testing.T) {
 	assertContains(t, html, `data-notion-tab-target="notion-tab-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb-panel-0"><span class="notion-tab-button__label">Overview</span></button>`)
 	assertContains(t, html, `<span class="notion-tab-button__label">Unsafe &#34;&gt;&lt;script&gt;alert(1)&lt;/script&gt;</span></button>`)
 	assertContains(t, html, `<section class="notion-tab-panel" role="tabpanel" tabindex="0" id="notion-tab-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb-panel-1"`)
-	assertContains(t, html, `data-notion-tab-panel><p>Second panel</p></section>`)
+	assertContains(t, html, `data-notion-tab-panel><p dir="auto">Second panel</p></section>`)
 	assertNotContains(t, html, `data-notion-tab-panel hidden`)
 	if strings.Contains(html, `<script>`) || strings.Contains(html, `"><script`) {
 		t.Fatalf("tab label rendered unsafe markup: %s", html)
@@ -1341,7 +1343,7 @@ func TestRenderPageRendersTransclusionReferenceContent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	assertContains(t, html, `<div class="notion-synced-block"><p>Copied content</p></div>`)
+	assertContains(t, html, `<div class="notion-synced-block"><p dir="auto">Copied content</p></div>`)
 	if strings.Contains(html, `<div class="notion-synced-block"></div>`) {
 		t.Fatalf("transclusion reference rendered empty synced block: %s", html)
 	}
@@ -1418,12 +1420,12 @@ func TestRenderPageRendersDateMentionsAndTableOfContents(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	assertContains(t, html, `<nav class="notion-toc"><ol>`)
+	assertContains(t, html, `<nav class="notion-toc" aria-label="Table of contents"><ol>`)
 	assertContains(t, html, `href="#notion-cccccccccccccccccccccccccccccccc"`)
 	assertContains(t, html, `<span class="notion-date-mention"><time datetime="2026-06-01">Jun 1, 2026</time></span>`)
 	assertContains(t, html, `<mark class="notion-highlight notion-color--blue-background"> highlight</mark>`)
 	assertContains(t, html, `<a class="notion-external-object-mention notion-external-object-mention--github" href="https://github.com/ExampleOrg/render-kit" rel="noopener noreferrer"><span class="notion-external-object-mention__mark" aria-hidden="true">GH</span><span class="notion-external-object-mention__title">render-kit</span></a>`)
-	assertContains(t, html, `<a class="notion-external-object-mention notion-external-object-mention--linear-app" href="https://linear.app/acme/issue/ABC-1/fix-renderer" rel="noopener noreferrer"><span class="notion-external-object-mention__mark" aria-hidden="true">EX</span><span class="notion-external-object-mention__title">Fix renderer</span></a>`)
+	assertContains(t, html, `<a class="notion-external-object-mention notion-external-object-mention--linear-app" href="https://linear.app/acme/issue/ABC-1/fix-renderer" rel="noopener noreferrer"><span class="notion-external-object-mention__mark" aria-hidden="true">LI</span><span class="notion-external-object-mention__title">Fix renderer</span></a>`)
 	assertContains(t, html, `<a class="notion-mention notion-mention--link" href="https://example.com/report?x=1&amp;unsafe=&lt;tag&gt;" rel="noopener noreferrer">Example report</a>`)
 	assertContains(t, html, `<a class="notion-mention notion-mention--link" href="https://docs.example.com/guide" rel="noopener noreferrer">Docs</a>`)
 	assertContains(t, html, `<span class="notion-mention">Bad</span>`)

@@ -44,7 +44,7 @@ func TestCalendarPlacesRowsByCreatedTime(t *testing.T) {
 	if len(unscheduled) != 0 || len(buckets) != 1 || buckets[0].Key != "2026-03-05" {
 		t.Errorf("calendar: %+v, unscheduled %v", buckets, unscheduled)
 	}
-	entries, unscheduled := collectionTimelineEntries(rm, coll, []string{row.ID}, "made", input)
+	entries, unscheduled := collectionTimelineEntries(rm, coll, []string{row.ID}, "made", "", input)
 	if len(unscheduled) != 0 || len(entries) != 1 || entries[0].StartKey != "2026-03-05" {
 		t.Errorf("timeline: %+v, unscheduled %v", entries, unscheduled)
 	}
@@ -89,7 +89,7 @@ func TestLinksToBlocksHaveATarget(t *testing.T) {
 			t.Errorf("%s has %d targets: %s", id, got, html)
 		}
 	}
-	assertContains(t, html, `<li><span class="notion-anchor" id="`+headingAnchor(item)+`"></span>text`)
+	assertContains(t, html, `<li dir="auto"><span class="notion-anchor" id="`+headingAnchor(item)+`"></span>text`)
 	assertNotContains(t, html, headingAnchor(other))
 }
 
