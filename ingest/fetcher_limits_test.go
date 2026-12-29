@@ -238,6 +238,7 @@ func TestFetchSnapshotLeavesNoGoroutinesWhenCancelled(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	release := make(chan struct{})
+	before := runtime.NumGoroutine()
 	notion := newFakeNotion(t)
 	notion.page(map[string]any{limitsPageID: boxedBlock(limitsPageID, "page", map[string]any{"content": children})}, nil)
 	notion.handlers["syncRecordValuesMain"] = func(map[string]any) any {
@@ -245,14 +246,17 @@ func TestFetchSnapshotLeavesNoGoroutinesWhenCancelled(t *testing.T) {
 		<-release
 		return `{"recordMap":{}}`
 	}
-	client := notionapi.New(notionapi.WithAPIBaseURL(notion.server.URL))
-	before := runtime.NumGoroutine()
+	httpClient := notion.server.Client()
+	client := notionapi.New(notionapi.WithAPIBaseURL(notion.server.URL), notionapi.WithHTTPClient(httpClient))
 	_, err := FetchSnapshot(ctx, FetchRequest{PageID: limitsPageID}, RequestLimits{}, FetchOptions{Client: client})
 	if err == nil {
 		t.Error("the cancelled fetch returned a snapshot")
 	}
 	close(release)
-	notion.server.CloseClientConnections()
+	// Close the listener before counting workers. A canceled request can
+	// still finish dialing after CloseClientConnections has returned.
+	notion.server.Close()
+	httpClient.CloseIdleConnections()
 	// The goroutines of the connections end a moment after they are closed.
 	deadline := time.Now().Add(10 * time.Second)
 	for runtime.NumGoroutine() > before && time.Now().Before(deadline) {

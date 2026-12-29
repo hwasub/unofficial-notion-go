@@ -117,7 +117,7 @@ func TestRenderPageBuildsTableOfContentsOnceWithinTheDepthCap(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := strings.Count(html, `<nav class="notion-toc">`); got != 3 {
+	if got := strings.Count(html, `<nav class="notion-toc" aria-label="Table of contents">`); got != 3 {
 		t.Fatalf("table of contents blocks = %d, want 3", got)
 	}
 	if got := strings.Count(html, ">Shallow</a>"); got != 3 {

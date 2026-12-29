@@ -1,0 +1,235 @@
+{
+ "page_id": "38fa73d4-9b8f-40aa-b1f3-f8c82332e518",
+ "record_map": {
+  "block": {
+   "0523dda9-7163-44c0-8f3c-d140a4eaa9b7": {
+    "alive": true,
+    "copied_from": "70563f59-66d0-4c8c-a9ee-a109ac96bf90",
+    "format": {},
+    "id": "0523dda9-7163-44c0-8f3c-d140a4eaa9b7",
+    "parent_id": "38fa73d4-9b8f-40aa-b1f3-f8c82332e518",
+    "parent_table": "block",
+    "properties": {
+     "checked": [
+      [
+       "Yes"
+      ]
+     ],
+     "title": [
+      [
+       "Page title/description for SEO"
+      ]
+     ]
+    },
+    "type": "to_do"
+   },
+   "38fa73d4-9b8f-40aa-b1f3-f8c82332e518": {
+    "alive": true,
+    "content": [
+     "72debf3b-4014-44d6-a462-cd6dbe2d41db",
+     "5fd621d3-4e73-4647-9006-f254053e2377",
+     "9cfbec6b-5fbc-465b-b3b3-b079cd5296b0",
+     "fefb456a-7682-4889-9a00-545f4eb2403a",
+     "adb39972-7d71-4f90-8bc2-c9d681d5518b",
+     "0523dda9-7163-44c0-8f3c-d140a4eaa9b7",
+     "53059785-966c-46e3-b1e9-46747609e6a3",
+     "eb7c8cef-6e1e-4743-9fab-b84c05918b9d",
+     "608b832a-3211-4b29-9f3d-a4eab5094863",
+     "5d6e996a-ea21-48a8-87f6-92a4aa5554ab",
+     "a17750cf-0711-4d51-9e22-01557700439b"
+    ],
+    "format": {
+     "page_icon": "✅"
+    },
+    "id": "38fa73d4-9b8f-40aa-b1f3-f8c82332e518",
+    "parent_id": "e375c183-5037-435e-b169-e88d14a9ffa2",
+    "parent_table": "block",
+    "properties": {
+     "title": [
+      [
+       "Checklists"
+      ]
+     ]
+    },
+    "type": "page"
+   },
+   "53059785-966c-46e3-b1e9-46747609e6a3": {
+    "alive": true,
+    "copied_from": "0f276646-5878-405e-92a7-18d95bd78ba0",
+    "format": {},
+    "id": "53059785-966c-46e3-b1e9-46747609e6a3",
+    "parent_id": "38fa73d4-9b8f-40aa-b1f3-f8c82332e518",
+    "parent_table": "block",
+    "properties": {
+     "checked": [
+      [
+       "Yes"
+      ]
+     ],
+     "title": [
+      [
+       "Custom scripts"
+      ]
+     ]
+    },
+    "type": "to_do"
+   },
+   "5d6e996a-ea21-48a8-87f6-92a4aa5554ab": {
+    "alive": true,
+    "copied_from": "04abc3b4-0264-4f02-984a-f91b6465015f",
+    "format": {},
+    "id": "5d6e996a-ea21-48a8-87f6-92a4aa5554ab",
+    "parent_id": "38fa73d4-9b8f-40aa-b1f3-f8c82332e518",
+    "parent_table": "block",
+    "properties": {
+     "title": [
+      [
+       "Hide the What's New banner"
+      ]
+     ]
+    },
+    "type": "to_do"
+   },
+   "5fd621d3-4e73-4647-9006-f254053e2377": {
+    "alive": true,
+    "id": "5fd621d3-4e73-4647-9006-f254053e2377",
+    "parent_id": "38fa73d4-9b8f-40aa-b1f3-f8c82332e518",
+    "parent_table": "block",
+    "type": "text"
+   },
+   "608b832a-3211-4b29-9f3d-a4eab5094863": {
+    "alive": true,
+    "copied_from": "2393a36a-f4af-46cc-908b-38f824957d31",
+    "format": {},
+    "id": "608b832a-3211-4b29-9f3d-a4eab5094863",
+    "parent_id": "38fa73d4-9b8f-40aa-b1f3-f8c82332e518",
+    "parent_table": "block",
+    "properties": {
+     "title": [
+      [
+       "Stop random pages from showing up under custom domain"
+      ]
+     ]
+    },
+    "type": "to_do"
+   },
+   "72debf3b-4014-44d6-a462-cd6dbe2d41db": {
+    "alive": true,
+    "id": "72debf3b-4014-44d6-a462-cd6dbe2d41db",
+    "parent_id": "38fa73d4-9b8f-40aa-b1f3-f8c82332e518",
+    "parent_table": "block",
+    "properties": {
+     "title": [
+      [
+       "This block type is called "
+      ],
+      [
+       "to_do",
+       [
+        [
+         "c"
+        ]
+       ]
+      ]
+     ]
+    },
+    "type": "quote"
+   },
+   "9cfbec6b-5fbc-465b-b3b3-b079cd5296b0": {
+    "alive": true,
+    "copied_from": "6a1358e0-b48a-40ac-994f-8909460521d6",
+    "format": {},
+    "id": "9cfbec6b-5fbc-465b-b3b3-b079cd5296b0",
+    "parent_id": "38fa73d4-9b8f-40aa-b1f3-f8c82332e518",
+    "parent_table": "block",
+    "properties": {
+     "checked": [
+      [
+       "Yes"
+      ]
+     ],
+     "title": [
+      [
+       "Pretty URLs"
+      ]
+     ]
+    },
+    "type": "to_do"
+   },
+   "a17750cf-0711-4d51-9e22-01557700439b": {
+    "alive": true,
+    "id": "a17750cf-0711-4d51-9e22-01557700439b",
+    "parent_id": "38fa73d4-9b8f-40aa-b1f3-f8c82332e518",
+    "parent_table": "block",
+    "type": "text"
+   },
+   "adb39972-7d71-4f90-8bc2-c9d681d5518b": {
+    "alive": true,
+    "copied_from": "9db55d61-9a28-4f4d-92d2-8fcf8f50451b",
+    "format": {},
+    "id": "adb39972-7d71-4f90-8bc2-c9d681d5518b",
+    "parent_id": "38fa73d4-9b8f-40aa-b1f3-f8c82332e518",
+    "parent_table": "block",
+    "properties": {
+     "checked": [
+      [
+       "Yes"
+      ]
+     ],
+     "title": [
+      [
+       "Google Fonts"
+      ]
+     ]
+    },
+    "type": "to_do"
+   },
+   "eb7c8cef-6e1e-4743-9fab-b84c05918b9d": {
+    "alive": true,
+    "copied_from": "ff553d72-f7c4-4b61-aa88-74098efacdc4",
+    "format": {},
+    "id": "eb7c8cef-6e1e-4743-9fab-b84c05918b9d",
+    "parent_id": "38fa73d4-9b8f-40aa-b1f3-f8c82332e518",
+    "parent_table": "block",
+    "properties": {
+     "checked": [
+      [
+       "Yes"
+      ]
+     ],
+     "title": [
+      [
+       "A setup wizard to customize the script (instead of having to change the raw code)"
+      ]
+     ]
+    },
+    "type": "to_do"
+   },
+   "fefb456a-7682-4889-9a00-545f4eb2403a": {
+    "alive": true,
+    "copied_from": "a8af6ea6-8d24-468f-8506-d44298acbebf",
+    "format": {},
+    "id": "fefb456a-7682-4889-9a00-545f4eb2403a",
+    "parent_id": "38fa73d4-9b8f-40aa-b1f3-f8c82332e518",
+    "parent_table": "block",
+    "properties": {
+     "checked": [
+      [
+       "Yes"
+      ]
+     ],
+     "title": [
+      [
+       "Custom domains"
+      ]
+     ]
+    },
+    "type": "to_do"
+   }
+  },
+  "collection": {},
+  "collection_query": {},
+  "collection_view": {},
+  "custom_emojis": {}
+ }
+}

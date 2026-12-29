@@ -4,14 +4,16 @@ import (
 	"encoding/json"
 	"fmt"
 	"sort"
+
+	"github.com/hwasub/unofficial-notion-go/internal/notionrecordmap"
 )
 
 // BuildPagePaths returns the PagePaths membership map for every page that can
 // be linked from a normalized record map. The root maps to the empty path and
 // every other page maps to its normalized ID, matching RenderInput's safe
 // ResourceSlug routing contract. It includes page records (including database
-// rows), alias targets, and rich-text page references. It refuses a record map
-// that RenderPage refuses with its default limits.
+// rows), full-page databases, alias targets, and rich-text page references. It
+// applies the same default record map size limit as RenderPage.
 func BuildPagePaths(rawRecordMap json.RawMessage, pageID string) (paths map[string]string, err error) {
 	defer recoverRender(&err)
 	rm, err := parseRecordMap(rawRecordMap, DefaultMaxRecordMapBytes)
@@ -19,20 +21,20 @@ func BuildPagePaths(rawRecordMap json.RawMessage, pageID string) (paths map[stri
 		return nil, err
 	}
 	rootID := NormalizeID(pageID)
-	if _, ok := rm.Block[rootID]; !ok {
-		return nil, fmt.Errorf("notion root page %q not found", pageID)
+	if root, ok := rm.Block[rootID]; !ok || root.invalid {
+		return nil, fmt.Errorf("%w: %q", ErrPageNotFound, pageID)
 	}
 
 	paths = map[string]string{rootID: ""}
 	add := func(rawID string) {
 		id, ok := normalizedPageID(rawID)
-		if !ok || id == rootID {
+		if !ok || id == rootID || rm.deniedBlocks[id] {
 			return
 		}
 		paths[id] = id
 	}
 	for id, blk := range rm.Block {
-		if blk.Type == "page" {
+		if isPageBlock(blk.Type) {
 			add(id)
 		}
 		if linkedID, ok := linkedPageID(blk); ok {
@@ -49,8 +51,8 @@ func BuildPagePaths(rawRecordMap json.RawMessage, pageID string) (paths map[stri
 }
 
 // DirectSubpageLinks returns the child pages directly linked from the page
-// identified by pageID within rawRecordMap. It collects both child-page and
-// alias blocks and inline page mentions/links whose target is a direct child,
+// identified by pageID within rawRecordMap. It collects child pages, full-page
+// databases, aliases and inline mentions or links to direct children,
 // de-duplicating by normalized page ID and skipping the root itself. It returns
 // an error if the record map cannot be parsed or the root page is missing, and
 // refuses a record map that RenderPage refuses with its default limits.
@@ -62,8 +64,8 @@ func DirectSubpageLinks(rawRecordMap json.RawMessage, pageID string) (links []Su
 	}
 	rootID := NormalizeID(pageID)
 	root, ok := rm.Block[rootID]
-	if !ok {
-		return nil, fmt.Errorf("notion root page %q not found", pageID)
+	if !ok || root.invalid {
+		return nil, fmt.Errorf("%w: %q", ErrPageNotFound, pageID)
 	}
 
 	seen := map[string]struct{}{}
@@ -96,24 +98,27 @@ func DirectSubpageLinks(rawRecordMap json.RawMessage, pageID string) (links []Su
 				continue
 			}
 			walked[id] = struct{}{}
-			if blk.Type == "page" || blk.Type == "alias" {
+			if isPageBlock(blk.Type) || blk.Type == "alias" {
 				linkID, ok := linkedPageID(blk)
-				if !ok || linkID == rootID {
+				if _, exists := seen[linkID]; !ok || exists || linkID == rootID {
 					continue
 				}
-				appendLink(linkID, firstNonBlank(plainText(blk.titleDecoration()), plainText(pageTitleValue(rm, rm.Block[linkID]))))
+				appendLink(linkID, firstNonBlank(plainText(pageTitleValue(rm, blk)), plainText(pageTitleValue(rm, rm.Block[linkID]))))
 				continue
 			}
 			for _, candidate := range richTextSubpageLinkCandidates(blk.Properties) {
+				if _, exists := seen[candidate.PageID]; exists {
+					continue
+				}
 				target, ok := rm.Block[candidate.PageID]
-				if !ok || target.Type != "page" {
+				if !ok || !isPageBlock(target.Type) {
 					continue
 				}
 				parentID := NormalizeID(target.ParentID)
 				if parentID != "" && parentID != rootID {
 					continue
 				}
-				appendLink(candidate.PageID, firstNonBlank(plainText(target.titleDecoration()), candidate.Title))
+				appendLink(candidate.PageID, firstNonBlank(plainText(pageTitleValue(rm, target)), candidate.Title))
 			}
 			if blk.Type == "tab" {
 				// Tabs render their content one level down; the tabs
@@ -160,6 +165,9 @@ func richTextValueSubpageLinkCandidates(value any) []subpageLinkCandidate {
 			continue
 		}
 		label, _ := arr[0].(string)
+		if notionrecordmap.Suggested(arr) {
+			label = ""
+		}
 		out = append(out, decorationSubpageLinkCandidates(arr[1], label)...)
 	}
 	return out

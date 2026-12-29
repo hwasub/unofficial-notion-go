@@ -120,7 +120,7 @@ func TestFormulaFormatDatePatterns(t *testing.T) {
 		{"ddd", "Wed"},
 		{"[on] MMM d", "on Jun 3"},
 		{"", "Jun 3, 2026"},
-		{"!!!", "Jun 3, 2026"},
+		{"!!!", ""},
 	}
 	for _, tc := range cases {
 		if got := formulaFormatDate(date, tc.pattern); got != tc.want {
@@ -140,11 +140,11 @@ func TestCollectionGroupsHonorConfiguredOrder(t *testing.T) {
 		},
 	}
 	specs := []collectionGroup{
-		{Label: "Not started"},
-		{Label: "In progress"},
-		{Label: "Done"},
+		{Key: "results:status:Not started", Label: "Not started"},
+		{Key: "results:status:In progress", Label: "In progress"},
+		{Key: "results:status:Done", Label: "Done"},
 	}
-	groups := collectionGroups(query, nil, specs, RenderInput{})
+	groups := collectionGroups(query, specs, RenderInput{})
 	got := make([]string, len(groups))
 	for i, g := range groups {
 		got[i] = g.Label
@@ -152,54 +152,6 @@ func TestCollectionGroupsHonorConfiguredOrder(t *testing.T) {
 	want := []string{"Not started", "In progress", "Done"}
 	if strings.Join(got, "|") != strings.Join(want, "|") {
 		t.Fatalf("group order = %v, want %v (must follow configured specs, not alphabetical)", got, want)
-	}
-}
-
-// TestRenderCollectionPeopleComputedMap ensures a computed/rollup person value
-// that arrives as a map renders the display name instead of raw Go map text.
-// Specs whose labels do not survive the query-key round trip (e.g. "+" decodes
-// to a space) or differ only in case must still land in their configured slot.
-func TestCollectionGroupsMatchSpecsByConstructedKeyAndNormalizedLabel(t *testing.T) {
-	query := collectionQuery{
-		Results: map[string]collectionResults{
-			"results:status:C++":   {BlockIDs: []string{"row-a"}},
-			"results:status:ready": {BlockIDs: []string{"row-b"}},
-		},
-	}
-	specs := []collectionGroup{
-		{Label: "Ready", ValueType: "status", Collapsed: true},
-		{Label: "C++", ValueType: "status", Hidden: true},
-	}
-	groups := collectionGroups(query, nil, specs, RenderInput{})
-	if len(groups) != 2 {
-		t.Fatalf("groups = %#v", groups)
-	}
-	if groups[0].Key != "results:status:ready" || groups[0].Label != "Ready" || !groups[0].Collapsed {
-		t.Fatalf("normalized-label match failed: %#v", groups[0])
-	}
-	if groups[1].Key != "results:status:C++" || !groups[1].Hidden {
-		t.Fatalf("constructed-key match failed: %#v", groups[1])
-	}
-}
-
-// A later spec's exact-label match must win the bucket over an earlier spec's
-// weaker normalized-label match.
-func TestCollectionGroupsExactMatchBeatsEarlierNormalizedMatch(t *testing.T) {
-	query := collectionQuery{
-		Results: map[string]collectionResults{
-			"results:status:ready": {BlockIDs: []string{"row-a"}},
-		},
-	}
-	specs := []collectionGroup{
-		{Label: "READY", ValueType: "status", Hidden: true},
-		{Label: "ready", ValueType: "status", Collapsed: true},
-	}
-	groups := collectionGroups(query, nil, specs, RenderInput{})
-	if len(groups) != 1 {
-		t.Fatalf("groups = %#v", groups)
-	}
-	if groups[0].Label != "ready" || !groups[0].Collapsed || groups[0].Hidden {
-		t.Fatalf("exact-match spec did not win the bucket: %#v", groups[0])
 	}
 }
 

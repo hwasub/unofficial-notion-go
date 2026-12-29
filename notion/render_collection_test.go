@@ -840,10 +840,10 @@ func TestFormatCollectionNumberMatchesNotionCurrencyPrecision(t *testing.T) {
 }
 
 func TestRenderCollectionDatePreservesRFC3339Offset(t *testing.T) {
-	html := renderCollectionDate(map[string]any{
+	html := renderPropertyDate(map[string]any{
 		"start": "2026-06-01T10:30:00+09:00",
 		"end":   "2026-06-01T12:00:00+09:00",
-	}, recordMap{}, RenderInput{})
+	}, recordMap{}, RenderInput{}, collectionProperty{})
 	assertContains(t, html, `<span class="notion-date-mention"><time datetime="2026-06-01T10:30:00+09:00">Jun 1, 2026 10:30 AM → 12:00 PM</time></span>`)
 	if strings.Contains(html, "01:30") || strings.Contains(html, "03:00") {
 		t.Fatalf("date range was converted to UTC instead of preserving the explicit offset: %s", html)
@@ -1262,7 +1262,7 @@ func TestRenderPageDerivesGroupedCollectionViewPageFromFormat(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertContains(t, html, `<section class="notion-collection notion-collection--table notion-collection--view-page">`)
-	assertContains(t, html, `<div class="notion-collection-groups"><section class="notion-collection-group"><h3><span class="notion-collection-group__label">No value</span><span class="notion-collection-group__count">1</span></h3>`)
+	assertContains(t, html, `<div class="notion-collection-groups"><section class="notion-collection-group"><h3><span class="notion-collection-group__label">No Tags</span><span class="notion-collection-group__count">1</span></h3>`)
 	assertContains(t, html, `<section class="notion-collection-group"><h3><span class="notion-collection-group__label">group 1</span><span class="notion-collection-group__count">1</span></h3>`)
 	assertContains(t, html, `<section class="notion-collection-group"><h3><span class="notion-collection-group__label">group 2</span><span class="notion-collection-group__count">2</span></h3>`)
 	assertContains(t, html, `<td class="notion-collection-cell--title">First row</td>`)
@@ -1507,6 +1507,7 @@ func TestRenderPageRendersBoardCollectionLanes(t *testing.T) {
 				"type": "board",
 				"name": "Board view",
 				"format": map[string]any{
+					"board_columns_by": map[string]any{"property": "status", "type": "select"},
 					"board_properties": []map[string]any{
 						{"property": "title", "visible": true},
 						{"property": "status", "visible": true},
@@ -1538,7 +1539,7 @@ func TestRenderPageRendersBoardCollectionLanes(t *testing.T) {
 	}
 	assertContains(t, html, `<section class="notion-collection notion-collection--board">`)
 	assertContains(t, html, `<div class="notion-collection-board">`)
-	assertContains(t, html, `<section class="notion-collection-board__lane"><h3>No status</h3>`)
+	assertContains(t, html, `<section class="notion-collection-board__lane"><h3>No Status</h3>`)
 	assertContains(t, html, `<strong>Backlog card</strong>`)
 	assertContains(t, html, `<section class="notion-collection-board__lane"><h3>Ready</h3>`)
 	assertContains(t, html, `<strong>Ready card</strong>`)
@@ -1656,7 +1657,7 @@ func TestRenderPageRendersCalendarAndTimelineCollectionViews(t *testing.T) {
 	}
 	assertContains(t, html, `<section class="notion-collection notion-collection--calendar">`)
 	assertContains(t, html, `<div class="notion-collection-calendar">`)
-	assertContains(t, html, `<section class="notion-collection-calendar__day"><h3><time datetime="2026-06-01">Jun 1, 2026 → Jun 2, 2026</time></h3>`)
+	assertContains(t, html, `<section class="notion-collection-calendar__day"><h3><time datetime="2026-06-01">Jun 1, 2026</time></h3>`)
 	assertContains(t, html, `<section class="notion-collection-calendar__day notion-collection-calendar__day--unscheduled"><h3>No date</h3>`)
 	assertContains(t, html, `<section class="notion-collection notion-collection--timeline">`)
 	assertContains(t, html, `<div class="notion-collection-timeline__axis" style="--notion-timeline-days:2" aria-hidden="true"><span>Jun 1</span><span>Jun 2</span></div>`)
@@ -1666,10 +1667,7 @@ func TestRenderPageRendersCalendarAndTimelineCollectionViews(t *testing.T) {
 	assertContains(t, html, `<strong>Unscheduled item</strong>`)
 }
 
-// Calendar and timeline views honor explicit hide settings: hidden date group
-// specs and *_hide_unscheduled flags. With no signal (the test above) all
-// groups and the "No date" section stay visible.
-func TestRenderPageHonorsHiddenCalendarAndTimelineGroups(t *testing.T) {
+func TestSchedulesIgnoreOldGroupsAndHonorHideUnscheduled(t *testing.T) {
 	const (
 		rootID       = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
 		calendarID   = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"
@@ -1789,9 +1787,8 @@ func TestRenderPageHonorsHiddenCalendarAndTimelineGroups(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Calendar: the 2026-06-01 group spec is hidden, unscheduled is hidden.
 	assertContains(t, html, `<time datetime="2026-06-03">`)
-	assertNotContains(t, html, `<time datetime="2026-06-01">`)
+	assertContains(t, html, `<time datetime="2026-06-01">`)
 	assertNotContains(t, html, `notion-collection-calendar__day--unscheduled`)
 	// Timeline: hide_unscheduled removes the "No date" section.
 	assertNotContains(t, html, `notion-collection-timeline__unscheduled`)

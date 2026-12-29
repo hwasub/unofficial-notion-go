@@ -5,10 +5,13 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
 )
+
+const MaxProxyDepth = 5
 
 const Origin = "https://app.notion.com"
 
@@ -63,11 +66,18 @@ func isAssetURL(u *url.URL) bool {
 		return false
 	}
 	host := strings.ToLower(u.Hostname())
+	publicBucket := (host == "s3.us-west-2.amazonaws.com" || host == "s3-us-west-2.amazonaws.com") && strings.HasPrefix(u.EscapedPath(), "/public.notion-static.com/")
+	return publicBucket || isV012AssetURL(u)
+}
+
+func isV012AssetURL(u *url.URL) bool {
+	host := strings.ToLower(u.Hostname())
 	return legacy(u) || host == "file.notion.so" || host == "file.notion.com" || host == "img.notionusercontent.com" ||
 		(IsHost(host) && (strings.HasPrefix(u.Path, "/image/") || strings.HasPrefix(u.Path, "/images/") || strings.HasPrefix(u.Path, "/icons/")))
 }
 
-func proxySource(u *url.URL) string {
+// ProxySource returns the file behind a Notion image address.
+func ProxySource(u *url.URL) string {
 	if IsHost(u.Hostname()) && strings.HasPrefix(u.EscapedPath(), "/image/") {
 		s, err := url.PathUnescape(strings.TrimPrefix(u.EscapedPath(), "/image/"))
 		if err == nil {
@@ -77,28 +87,51 @@ func proxySource(u *url.URL) string {
 	return ""
 }
 
-func Signed(raw string) bool { return signed(raw, 0) }
+func Signed(raw string) bool { return signed(raw, 0, false) }
 
-func signed(raw string, depth int) bool {
+func signedInV012(raw string) bool { return signed(raw, 0, true) }
+
+func signed(raw string, depth int, v012 bool) bool {
 	u := parsed(raw)
-	if !isAssetURL(u) {
+	if v012 {
+		if u == nil || !isV012AssetURL(u) {
+			return false
+		}
+		for key := range u.Query() {
+			if signatureKey(key) {
+				return true
+			}
+		}
+	} else if !isAssetURL(u) {
 		return false
+	} else if hasSignature(u) {
+		return true
 	}
-	for key := range u.Query() {
-		k := strings.ToLower(key)
-		if k == "signature" || k == "sig" || k == "tok" || k == "token" || k == "expirationtimestamp" || k == "exp" || k == "expires" || strings.HasPrefix(k, "x-amz-") {
+	inner := ProxySource(u)
+	return inner != "" && (depth >= MaxProxyDepth || signed(inner, depth+1, v012))
+}
+
+func hasSignature(u *url.URL) bool {
+	for pair := range strings.SplitSeq(u.RawQuery, "&") {
+		key, _, _ := strings.Cut(pair, "=")
+		key, _ = url.QueryUnescape(key)
+		if signatureKey(key) {
 			return true
 		}
 	}
-	inner := proxySource(u)
-	return inner != "" && (depth >= 5 || signed(inner, depth+1))
+	return false
+}
+
+func signatureKey(key string) bool {
+	k := strings.ToLower(key)
+	return k == "signature" || k == "sig" || k == "tok" || k == "token" || k == "expirationtimestamp" || k == "exp" || k == "expires" || strings.HasPrefix(k, "x-amz-")
 }
 
 // Source recovers a stable asset identity. Opaque temporary URLs fail closed.
-func Source(raw string) string { return source(strings.TrimSpace(raw), 0) }
+func Source(raw string) string { return source(strings.TrimSpace(raw), 0, false) }
 
-func source(raw string, depth int) string {
-	if depth > 5 || len(raw) > 32*1024 {
+func source(raw string, depth int, v012 bool) string {
+	if depth > MaxProxyDepth || len(raw) > 32*1024 {
 		return ""
 	}
 	if strings.HasPrefix(raw, "attachment:") {
@@ -111,11 +144,11 @@ func source(raw string, depth int) string {
 		return Origin + raw
 	}
 	u := parsed(raw)
-	if !isAssetURL(u) {
+	if !isAssetURL(u) || v012 && !isV012AssetURL(u) {
 		return ""
 	}
-	if inner := proxySource(u); inner != "" {
-		return source(inner, depth+1)
+	if inner := ProxySource(u); inner != "" {
+		return source(inner, depth+1, v012)
 	}
 	host := strings.ToLower(u.Hostname())
 	if host == "file.notion.com" || host == "file.notion.so" {
@@ -136,7 +169,7 @@ func source(raw string, depth int) string {
 	}
 	if legacy(u) {
 		u.RawQuery, u.Fragment, u.ForceQuery = "", "", false
-	} else if Signed(raw) {
+	} else if signed(raw, 0, v012) {
 		return ""
 	}
 	if legacyBuiltin(u) {
@@ -154,7 +187,7 @@ func DownloadURL(raw string) string {
 		// caller's own network for a host of that name.
 		return ""
 	}
-	if inner := proxySource(u); inner != "" && Source(inner) == "" {
+	if inner := ProxySource(u); inner != "" && Source(inner) == "" {
 		return ""
 	}
 	if legacyBuiltin(u) && !Signed(raw) {
@@ -168,41 +201,79 @@ func legacyBuiltin(u *url.URL) bool {
 	return (host == "www.notion.so" || host == "notion.so") && (strings.HasPrefix(u.Path, "/images/") || strings.HasPrefix(u.Path, "/icons/"))
 }
 
+// NeedsProxy reports whether a download needs a fresh proxy address tied to
+// the current block. Legacy bucket URLs require a signature for direct use.
+func NeedsProxy(raw string, now time.Time) bool {
+	if raw == "" || strings.HasPrefix(raw, "attachment:") {
+		return true
+	}
+	u := parsed(raw)
+	if u == nil {
+		return false
+	}
+	if ProxySource(u) != "" {
+		return true
+	}
+	if hasSignature(u) && !expiration(u).After(now.Add(time.Minute)) {
+		return true
+	}
+	return legacy(u) && u.Query().Get("X-Amz-Signature") == "" && u.Query().Get("Signature") == ""
+}
+
+// Expired reports whether a recognized expiry time has passed.
 func Expired(raw string, now time.Time) bool {
-	for depth := 0; depth <= 5 && raw != ""; depth++ {
+	for depth := 0; depth <= MaxProxyDepth && raw != ""; depth++ {
 		u := parsed(raw)
 		if !isAssetURL(u) {
 			return false
 		}
-		q := u.Query()
-		for _, key := range []string{"exp", "Expires", "expirationTimestamp"} {
-			n, err := strconv.ParseInt(q.Get(key), 10, 64)
-			if err != nil || n <= 0 {
-				continue
-			}
-			expiry := time.Unix(n, 0)
-			if key == "expirationTimestamp" && n >= 1_000_000_000_000 {
-				expiry = time.UnixMilli(n)
-			}
-			if !expiry.After(now) {
-				return true
-			}
+		if expiry := expiration(u); !expiry.IsZero() && !expiry.After(now) {
+			return true
 		}
-		if strings.EqualFold(u.Hostname(), "img.notionusercontent.com") {
-			token := strings.Split(q.Get("tok"), ".")
-			if len(token) == 3 {
-				body, err := base64.RawURLEncoding.DecodeString(token[1])
-				var claims struct {
-					Expires int64 `json:"exp"`
-				}
-				if err == nil && json.Unmarshal(body, &claims) == nil && claims.Expires > 0 && claims.Expires <= now.Unix() {
-					return true
-				}
-			}
-		}
-		raw = proxySource(u)
+		raw = ProxySource(u)
 	}
 	return false
+}
+
+func expiration(u *url.URL) time.Time {
+	var earliest time.Time
+	set := func(t time.Time) {
+		if earliest.IsZero() || t.Before(earliest) {
+			earliest = t
+		}
+	}
+	q := u.Query()
+	if q.Has("X-Amz-Expires") {
+		start, dateErr := time.Parse("20060102T150405Z", q.Get("X-Amz-Date"))
+		seconds, ttlErr := strconv.ParseUint(q.Get("X-Amz-Expires"), 10, 32)
+		if dateErr == nil && ttlErr == nil {
+			set(start.Add(time.Duration(seconds) * time.Second))
+		}
+	}
+	for _, key := range []string{"exp", "Expires", "expirationTimestamp"} {
+		n, err := strconv.ParseInt(q.Get(key), 10, 64)
+		if err != nil || n <= 0 {
+			continue
+		}
+		expiry := time.Unix(n, 0)
+		if key == "expirationTimestamp" && n >= 1_000_000_000_000 {
+			expiry = time.UnixMilli(n)
+		}
+		set(expiry)
+	}
+	if strings.EqualFold(u.Hostname(), "img.notionusercontent.com") {
+		token := strings.Split(q.Get("tok"), ".")
+		if len(token) == 3 {
+			body, err := base64.RawURLEncoding.DecodeString(token[1])
+			var claims struct {
+				Expires int64 `json:"exp"`
+			}
+			if err == nil && json.Unmarshal(body, &claims) == nil && claims.Expires > 0 {
+				set(time.Unix(claims.Expires, 0))
+			}
+		}
+	}
+	return earliest
 }
 
 func SigningSource(raw string) string {
@@ -217,10 +288,17 @@ func SigningSource(raw string) string {
 	return ""
 }
 
-// ForStorage removes credentials only from recognized Notion asset URLs.
+// ForStorage keeps the file identities written by v0.2.12.
 func ForStorage(raw string) string {
-	if Signed(raw) {
-		return Source(raw)
+	if signedInV012(raw) {
+		return source(strings.TrimSpace(raw), 0, true)
 	}
 	return raw
+}
+
+var diagnosticURL = regexp.MustCompile(`(?i)(https?://[^\s?#"<>]+)[?#][^\s"<>]*`)
+
+// StripURLQueries removes HTTP queries and fragments from diagnostic messages.
+func StripURLQueries(message string) string {
+	return diagnosticURL.ReplaceAllString(message, "$1")
 }

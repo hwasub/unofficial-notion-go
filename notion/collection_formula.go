@@ -15,14 +15,21 @@ import (
 
 func renderCollectionComputedProperty(value any, schema collectionProperty, rm recordMap, input RenderInput) string {
 	resultType := strings.ToLower(strings.TrimSpace(schema.ResultType))
-	if rendered := renderCollectionStructuredComputedValue(value, resultType, schema, rm, input); rendered != "" {
-		return rendered
+	value, kind, structured := storedComputedValue(value)
+	if value == nil {
+		return ""
+	}
+	if structured {
+		if items, list := computedListItems(value); list {
+			return renderCollectionComputedList(items, resultType, schema, rm, input)
+		}
+		return renderCollectionComputedSingleValue(value, firstNonBlank(kind, resultType), schema, rm, input)
 	}
 	switch resultType {
 	case "number":
-		return renderCollectionNumber(plainText(value), schema.NumberFormat)
+		return renderCollectionNumber(plainText(value), schema)
 	case "date":
-		return renderCollectionDate(value, rm, input)
+		return renderPropertyDate(value, rm, input, schema)
 	case "checkbox", "boolean":
 		return renderCollectionCheckbox(plainText(value), input)
 	case "person", "people", "created_by", "last_edited_by":
@@ -48,27 +55,50 @@ func renderCollectionComputedProperty(value any, schema collectionProperty, rm r
 	}
 	text := plainText(value)
 	if text != "" {
-		if formatted := renderCollectionNumber(text, schema.NumberFormat); formatted != "" {
+		if formatted := renderCollectionNumber(text, schema); formatted != "" {
 			return formatted
 		}
 	}
 	return rendered
 }
 
-func renderCollectionStructuredComputedValue(value any, resultType string, schema collectionProperty, rm recordMap, input RenderInput) string {
+// Unwrap saved results before testing for content. Zero and false are
+// values, while empty containers let the caller use its fallback.
+func storedComputedValue(value any) (any, string, bool) {
+	var kind string
+	var structured bool
 	if items, ok := computedListItems(value); ok {
-		return renderCollectionComputedList(items, resultType, schema, rm, input)
+		value, structured = items, true
+	} else if payload, typ, ok := computedValuePayload(value); ok {
+		value, kind, structured = payload, typ, true
 	}
-	if payload, payloadType, ok := computedValuePayload(value); ok {
-		if payloadType != "" {
-			resultType = payloadType
-		}
-		if items, ok := computedListItems(payload); ok {
-			return renderCollectionComputedList(items, resultType, schema, rm, input)
-		}
-		return renderCollectionComputedSingleValue(payload, resultType, schema, rm, input)
+	if !hasPropertyContent(value) {
+		return nil, "", false
 	}
-	return ""
+	return value, kind, structured
+}
+
+func hasPropertyContent(value any) bool {
+	switch v := value.(type) {
+	case nil:
+		return false
+	case string:
+		return strings.TrimSpace(v) != ""
+	case []any:
+		if richTextArray(v) {
+			return rawPropertyText(v) != ""
+		}
+		return slices.ContainsFunc(v, hasPropertyContent)
+	case map[string]any:
+		for key, item := range v {
+			if key != "type" && hasPropertyContent(item) {
+				return true
+			}
+		}
+		return false
+	default:
+		return true
+	}
 }
 
 func renderCollectionComputedList(items []any, resultType string, schema collectionProperty, rm recordMap, input RenderInput) string {
@@ -117,11 +147,11 @@ func renderCollectionComputedSingleValue(value any, resultType string, schema co
 	switch resultType {
 	case "number":
 		if number, ok := numberValue(value); ok {
-			return `<span class="notion-property-number">` + html.EscapeString(formatCollectionNumber(number, schema.NumberFormat)) + `</span>`
+			return collectionNumberHTML(number, schema)
 		}
-		return renderCollectionNumber(computedPlainText(value), schema.NumberFormat)
+		return renderCollectionNumber(computedPlainText(value), schema)
 	case "date":
-		return renderCollectionDate(value, rm, input)
+		return renderPropertyDate(value, rm, input, schema)
 	case "checkbox", "boolean":
 		if checked, ok := value.(bool); ok {
 			return renderCollectionCheckbox(strconv.FormatBool(checked), input)
@@ -134,15 +164,15 @@ func renderCollectionComputedSingleValue(value any, resultType string, schema co
 	case "file", "files":
 		return renderCollectionFiles(value, rm, input)
 	case "url":
-		return renderCollectionURL(computedPlainText(value))
+		return renderCollectionURL(computedPropertyText(value, resultType))
 	case "email":
-		return renderEmailLink(computedPlainText(value))
+		return renderEmailLink(computedPropertyText(value, resultType))
 	case "phone_number":
-		return renderPhoneLink(computedPlainText(value))
+		return renderPhoneLink(computedPropertyText(value, resultType))
 	case "select", "multi_select", "status":
 		return renderCollectionPills(collectionPlainValuesFromText(computedPlainText(value)), schema)
-	case "unique_id":
-		return renderCollectionUniqueID(computedPlainText(value), schema)
+	case "unique_id", "auto_increment_id":
+		return renderCollectionUniqueID(computedPropertyText(value, resultType), schema)
 	default:
 		if rich := richTextWithResolver(value, notionMentionResolver(rm, input)); rich != "" {
 			return rich
@@ -158,19 +188,19 @@ func renderCollectionFormulaResult(value any, schema collectionProperty, rm reco
 	case bool:
 		return renderCollectionCheckbox(strconv.FormatBool(typed), input)
 	case float64:
-		return `<span class="notion-property-number">` + html.EscapeString(formatCollectionNumber(typed, schema.NumberFormat)) + `</span>`
+		return collectionNumberHTML(typed, schema)
 	case int:
-		return `<span class="notion-property-number">` + html.EscapeString(formatCollectionNumber(float64(typed), schema.NumberFormat)) + `</span>`
+		return collectionNumberHTML(float64(typed), schema)
 	case time.Time:
-		return renderCollectionDate(typed.Format(time.RFC3339), rm, input)
+		return renderPropertyDate(typed.Format(time.RFC3339), rm, input, schema)
 	case string:
 		switch strings.ToLower(strings.TrimSpace(schema.ResultType)) {
 		case "number":
-			return renderCollectionNumber(typed, schema.NumberFormat)
+			return renderCollectionNumber(typed, schema)
 		case "checkbox", "boolean":
 			return renderCollectionCheckbox(typed, input)
 		case "date":
-			return renderCollectionDate(typed, rm, input)
+			return renderPropertyDate(typed, rm, input, schema)
 		case "select", "multi_select", "status":
 			return renderCollectionPills(collectionPlainValuesFromText(typed), schema)
 		case "url":
@@ -218,22 +248,37 @@ func (ctx formulaEvalContext) spend(n int) bool {
 type formulaEvalContext struct {
 	row     block
 	coll    collection
+	rm      recordMap
 	now     time.Time
 	depth   int
 	scratch *renderScratch
+	active  map[formulaCell]bool
 }
 
-func evalCollectionFormula(formula map[string]any, row block, coll collection, scratch *renderScratch) (any, bool) {
-	location := time.UTC
-	if scratch != nil && scratch.location != nil {
-		location = scratch.location
+type formulaCell struct{ row, property string }
+
+func (in RenderInput) formulaTime() time.Time {
+	now := in.Now
+	if now.IsZero() {
+		now = time.Now()
 	}
-	return evalCollectionFormulaNode(formula, formulaEvalContext{
-		row:     row,
-		coll:    coll,
-		now:     time.Now().In(location),
-		scratch: scratch,
-	})
+	loc := in.Location
+	if loc == nil {
+		loc = time.UTC
+	}
+	return now.In(loc).Truncate(time.Minute)
+}
+
+func newFormulaContext(row block, coll collection, rm recordMap, input RenderInput) formulaEvalContext {
+	scratch := rm.scratch
+	if scratch == nil {
+		scratch = &renderScratch{}
+	}
+	now := scratch.now
+	if now.IsZero() {
+		now = input.formulaTime()
+	}
+	return formulaEvalContext{row: row, coll: coll, rm: rm, scratch: scratch, now: now, active: make(map[formulaCell]bool)}
 }
 
 func evalCollectionFormulaNode(node any, ctx formulaEvalContext) (any, bool) {
@@ -260,8 +305,18 @@ func evalCollectionFormulaNodeValue(node any, ctx formulaEvalContext) (any, bool
 		return nil, false
 	}
 	switch strings.ToLower(stringValue(data["type"])) {
+	case "conditional":
+		condition, ok := evalCollectionFormulaNode(data["condition"], ctx)
+		if !ok {
+			return nil, false
+		}
+		return evalCollectionFormulaNode(data[strconv.FormatBool(formulaTruthy(condition))], ctx)
 	case "symbol":
 		switch strings.ToLower(stringValue(data["name"])) {
+		case "e":
+			return math.E, true
+		case "pi":
+			return math.Pi, true
 		case "true":
 			return true, true
 		case "false":
@@ -278,7 +333,7 @@ func evalCollectionFormulaNodeValue(node any, ctx formulaEvalContext) (any, bool
 		switch strings.ToLower(firstNonBlank(stringValue(data["value_type"]), stringValue(data["result_type"]))) {
 		case "number":
 			number, err := strconv.ParseFloat(value, 64)
-			return number, err == nil
+			return number, err == nil && !math.IsNaN(number) && !math.IsInf(number, 0)
 		case "checkbox", "boolean":
 			return formulaBool(value), true
 		default:
@@ -308,17 +363,32 @@ func evalCollectionFormulaProperty(data map[string]any, ctx formulaEvalContext) 
 	if propertyID == "" {
 		return nil, false
 	}
-	value := ctx.row.Properties[propertyID]
 	schema := ctx.coll.Schema[propertyID]
-	resultType := strings.ToLower(firstNonBlank(stringValue(data["result_type"]), schema.ResultType, schema.Type))
+	return ctx.readProperty(propertyID, schema, stringValue(data["result_type"]), false)
+}
+
+func (ctx formulaEvalContext) readProperty(propertyID string, schema collectionProperty, hint string, end bool) (any, bool) {
+	value := ctx.row.propertyValue(propertyID, schema)
+	resultType := strings.ToLower(firstNonBlank(hint, schema.ResultType, schema.Type))
 	// Reading a property costs its length each time, however little of it the
 	// formula goes on to use.
-	text := plainText(value)
+	value, kind, structured := storedComputedValue(value)
+	if structured {
+		if _, list := computedListItems(value); list {
+			return nil, false
+		}
+		resultType = firstNonBlank(kind, resultType)
+	}
+	text := propertyText(value, schema.Type)
 	if !ctx.spend(len(text) / 64) {
 		return nil, false
 	}
 	if value == nil || strings.TrimSpace(text) == "" {
 		switch schema.Type {
+		case "formula", "rollup":
+			return ctx.computed(propertyID, schema, end)
+		case "checkbox":
+			return false, true
 		case "created_time":
 			value = blockTimestampValue(ctx.row.CreatedTime, ctx.now.Location())
 		case "last_edited_time":
@@ -335,7 +405,7 @@ func evalCollectionFormulaProperty(data map[string]any, ctx formulaEvalContext) 
 	case "checkbox", "boolean":
 		return formulaBool(text), true
 	case "date":
-		if date, ok := formulaDate(value, false); ok {
+		if date, ok := ctx.formulaDate(value, end); ok {
 			return date, true
 		}
 		return nil, false
@@ -346,6 +416,13 @@ func evalCollectionFormulaProperty(data map[string]any, ctx formulaEvalContext) 
 
 func evalCollectionFormulaFunction(data map[string]any, ctx formulaEvalContext) (any, bool) {
 	args, _ := anySlice(data["args"])
+	if load, ok := data["args"].(formulaArguments); ok {
+		var err error
+		args, err = load()
+		if err != nil {
+			return nil, false
+		}
+	}
 	arg := func(index int) (any, bool) {
 		if index < 0 || index >= len(args) {
 			return nil, false
@@ -354,6 +431,8 @@ func evalCollectionFormulaFunction(data map[string]any, ctx formulaEvalContext) 
 	}
 	name := strings.TrimSpace(stringValue(data["name"]))
 	switch name {
+	case "id":
+		return strings.ReplaceAll(ctx.row.ID, "-", ""), len(args) == 0 && ctx.row.ID != ""
 	case "if":
 		condition, ok := arg(0)
 		if !ok {
@@ -363,14 +442,22 @@ func evalCollectionFormulaFunction(data map[string]any, ctx formulaEvalContext) 
 			return arg(1)
 		}
 		return arg(2)
-	case "and":
-		left, okLeft := arg(0)
-		right, okRight := arg(1)
-		return formulaTruthy(left) && formulaTruthy(right), okLeft && okRight
-	case "or":
-		left, okLeft := arg(0)
-		right, okRight := arg(1)
-		return formulaTruthy(left) || formulaTruthy(right), okLeft && okRight
+	case "and", "or":
+		decisive := name == "or"
+		known := len(args) >= 2
+		for i := range args {
+			value, ok := arg(i)
+			if ok && formulaTruthy(value) == decisive {
+				return decisive, true
+			}
+			if !ok {
+				if !ctx.spend(0) {
+					return nil, false
+				}
+				known = false
+			}
+		}
+		return !decisive, known
 	case "not":
 		value, ok := arg(0)
 		return !formulaTruthy(value), ok
@@ -552,7 +639,8 @@ func evalCollectionFormulaFunction(data map[string]any, ctx formulaEvalContext) 
 		if !ok {
 			// A property without a value has no result of its type.
 			node, _ := args0(args).(map[string]any)
-			return true, strings.EqualFold(stringValue(node["type"]), "property")
+			schema := ctx.coll.Schema[stringValue(node["id"])]
+			return true, strings.EqualFold(stringValue(node["type"]), "property") && schema.Type != "formula" && schema.Type != "rollup"
 		}
 		switch typed := value.(type) {
 		case nil:
@@ -561,6 +649,8 @@ func evalCollectionFormulaFunction(data map[string]any, ctx formulaEvalContext) 
 			return typed == "", true
 		case float64:
 			return typed == 0, true
+		case bool:
+			return !typed, true
 		case time.Time:
 			return false, true
 		default:
@@ -603,16 +693,23 @@ func evalCollectionFormulaFunction(data map[string]any, ctx formulaEvalContext) 
 		if date, ok := value.(time.Time); ok {
 			return date.Format("Jan 2, 2006"), true
 		}
+		if number, ok := value.(float64); ok {
+			return formatFloat(displayComputedNumber(number)), true
+		}
 		return formulaString(value), true
 	case "now":
 		return ctx.now, true
-	case "hour", "minute", "date", "year", "timestamp", "start":
+	case "hour", "minute", "date", "month", "day", "year", "timestamp", "start":
 		value, ok := arg(0)
 		date, dateOK := value.(time.Time)
 		if !ok || !dateOK {
 			return nil, false
 		}
 		switch name {
+		case "month":
+			return float64(date.Month() - 1), true
+		case "day":
+			return float64(date.Weekday()), true
 		case "hour":
 			return float64(date.Hour()), true
 		case "minute":
@@ -628,8 +725,11 @@ func evalCollectionFormulaFunction(data map[string]any, ctx formulaEvalContext) 
 		}
 	case "end":
 		if node, ok := args0(args).(map[string]any); ok && strings.EqualFold(stringValue(node["type"]), "property") {
-			if date, ok := formulaDate(ctx.row.Properties[stringValue(node["id"])], true); ok {
-				return date, true
+			id := stringValue(node["id"])
+			if id != "" {
+				value, ok := ctx.readProperty(id, ctx.coll.Schema[id], "date", true)
+				date, isDate := value.(time.Time)
+				return date, ok && isDate
 			}
 		}
 		value, ok := arg(0)
@@ -651,7 +751,11 @@ func evalCollectionFormulaFunction(data map[string]any, ctx formulaEvalContext) 
 		if !okLeft || !okRight || !okUnit || !leftOK || !rightOK {
 			return nil, false
 		}
-		return formulaDateBetween(left, right, formulaString(unitRaw)), true
+		switch strings.ToLower(strings.TrimSpace(formulaString(unitRaw))) {
+		case "years", "year", "quarters", "quarter", "months", "month", "weeks", "week", "days", "day", "hours", "hour", "minutes", "minute":
+			return formulaDateBetween(left, right, formulaString(unitRaw)), true
+		}
+		return nil, false
 	case "dateSubtract", "dateAdd":
 		dateRaw, okDate := arg(0)
 		numberRaw, okNumber := arg(1)
@@ -672,7 +776,8 @@ func evalCollectionFormulaFunction(data map[string]any, ctx formulaEvalContext) 
 		if !okDate || !okFormat || !dateOK {
 			return nil, false
 		}
-		return formulaFormatDate(date, formulaString(formatRaw)), true
+		text := formulaFormatDate(date, formulaString(formatRaw))
+		return text, text != ""
 	default:
 		return nil, false
 	}
@@ -749,48 +854,66 @@ func formulaBool(value string) bool {
 	return normalized == "yes" || normalized == "true" || normalized == "checked" || normalized == "1"
 }
 
-func formulaDate(value any, end bool) (time.Time, bool) {
-	if _, start, finish := richTextDateRangeMention(value, englishDateLayouts); start != "" {
-		dateValue := start
-		if end && finish != "" {
-			dateValue = finish
-		}
-		return parseFormulaDate(dateValue, "")
-	}
-	start, finish, startTime, endTime, ok := dateRangeFields(value)
+func (ctx formulaEvalContext) formulaDate(value any, end bool) (time.Time, bool) {
+	fields := datePayload(value)
+	start, finish, clock, endClock, ok := dateRangeFields(fields)
 	if !ok {
-		if text := strings.TrimSpace(computedPlainText(value)); text != "" {
-			return parseFormulaDate(text, "")
-		}
-		return time.Time{}, false
+		return parseFormulaDate(computedPlainText(value), "")
 	}
-	dateValue := start
-	timeValue := startTime
 	if end && finish != "" {
-		dateValue = finish
-		timeValue = endTime
+		start, clock = finish, endClock
 	}
-	return parseFormulaDate(dateValue, timeValue)
+	loc := ctx.now.Location()
+	if zone := stringValue(fields["time_zone"]); zone != "" {
+		if len(zone) > 128 || zone == "Local" {
+			return time.Time{}, false
+		}
+		loc, ok = ctx.scratch.zones[zone]
+		if !ok {
+			if len(ctx.scratch.zones) >= 128 {
+				return time.Time{}, false
+			}
+			loc, _ = time.LoadLocation(zone)
+			if ctx.scratch.zones == nil {
+				ctx.scratch.zones = map[string]*time.Location{}
+			}
+			ctx.scratch.zones[zone] = loc
+		}
+		if loc == nil {
+			return time.Time{}, false
+		}
+	}
+	return parseFormulaDateIn(start, clock, loc)
 }
 
 func parseFormulaDate(dateValue string, timeValue string) (time.Time, bool) {
+	return parseFormulaDateIn(dateValue, timeValue, time.UTC)
+}
+
+func parseFormulaDateIn(dateValue, timeValue string, loc *time.Location) (time.Time, bool) {
 	dateValue = strings.TrimSpace(dateValue)
 	timeValue = strings.TrimSpace(timeValue)
 	if dateValue == "" {
 		return time.Time{}, false
 	}
-	if parsed, err := time.Parse(time.RFC3339, dateValue); err == nil {
-		// Keep the value's own offset: converting to UTC here would shift the
-		// rendered wall-clock time (and hour()/minute()) away from what Notion
-		// shows for the same property.
-		return parsed, true
-	}
-	if timeValue != "" {
-		if parsed, err := time.ParseInLocation("2006-01-02 15:04", dateValue+" "+timeValue, time.UTC); err == nil {
+	if len(dateValue) > len("2006-01-02") {
+		if parsed, err := time.Parse(time.RFC3339, dateValue); err == nil {
+			// Keep the value's own offset: converting to UTC here would shift the
+			// rendered wall-clock time (and hour()/minute()) away from what Notion
+			// shows for the same property.
 			return parsed, true
 		}
 	}
-	if parsed, err := time.ParseInLocation("2006-01-02", dateValue, time.UTC); err == nil {
+	if timeValue != "" {
+		for _, layout := range []string{"2006-01-02 15:04", "2006-01-02 15:04:05"} {
+			text := dateValue + " " + timeValue
+			if parsed, err := time.ParseInLocation(layout, text, loc); err == nil && parsed.Format(layout) == text {
+				return parsed, true
+			}
+		}
+		return time.Time{}, false
+	}
+	if parsed, err := time.ParseInLocation("2006-01-02", dateValue, loc); err == nil {
 		return parsed, true
 	}
 	return time.Time{}, false
@@ -807,13 +930,15 @@ func formulaDateBetween(left time.Time, right time.Time, unit string) float64 {
 	case "months", "month":
 		return float64(monthsBetween(left, right))
 	case "weeks", "week":
-		return math.Trunc(diff.Hours() / (24 * 7))
+		return math.Trunc(formulaDateBetween(left, right, "days") / 7)
 	case "hours", "hour":
 		return math.Trunc(diff.Hours())
 	case "minutes", "minute":
 		return math.Trunc(diff.Minutes())
 	default:
-		return math.Trunc(diff.Hours() / 24)
+		_, l := left.In(right.Location()).Zone()
+		_, r := right.Zone()
+		return math.Trunc((float64(left.Unix()-right.Unix()) + float64(l-r)) / 86400)
 	}
 }
 
@@ -864,8 +989,10 @@ func formulaDateAdd(date time.Time, amount float64, unit string) (any, bool) {
 		return elapsed(time.Hour)
 	case "minutes", "minute":
 		return elapsed(time.Minute)
-	default:
+	case "days", "day":
 		return formulaDateInRange(date.AddDate(0, 0, whole))
+	default:
+		return nil, false
 	}
 }
 
@@ -959,97 +1086,6 @@ func (ctx formulaEvalContext) formulaReplace(pattern formulaPattern, text string
 // maxFormatDatePattern bounds formatDate pattern length; the pattern comes
 // from the untrusted record map.
 const maxFormatDatePattern = 64
-
-// momentTokens maps Notion's moment/Luxon-style format tokens to formatted
-// output, longest match first per letter family. Both d/D mean day-of-month
-// here (Notion patterns use either case). Go has no single-digit 24-hour
-// token, so H renders zero-padded like HH.
-var momentTokens = []struct {
-	token  string
-	layout string
-}{
-	{"dddd", "Monday"},
-	{"ddd", "Mon"},
-	{"dd", "02"},
-	{"d", "2"},
-	{"DD", "02"},
-	{"D", "2"},
-	{"MMMM", "January"},
-	{"MMM", "Jan"},
-	{"MM", "01"},
-	{"M", "1"},
-	{"YYYY", "2006"},
-	{"yyyy", "2006"},
-	{"YY", "06"},
-	{"yy", "06"},
-	{"HH", "15"},
-	{"H", "15"},
-	{"hh", "03"},
-	{"h", "3"},
-	{"mm", "04"},
-	{"m", "4"},
-	{"ss", "05"},
-	{"s", "5"},
-	{"A", "PM"},
-	{"a", "pm"},
-}
-
-// formulaFormatDate renders a date through a Notion formatDate pattern by
-// substituting recognized tokens directly (never via a Go layout string, so
-// literal text can not be misread as layout tokens). Bracketed text passes
-// through verbatim, moment-style. Patterns with no recognized token at all
-// fall back to the default "Jan 2, 2006".
-func formulaFormatDate(date time.Time, pattern string) string {
-	pattern = strings.TrimSpace(pattern)
-	if pattern == "" || len(pattern) > maxFormatDatePattern {
-		return date.Format("Jan 2, 2006")
-	}
-	var b strings.Builder
-	matched := false
-	runes := []rune(pattern)
-	for i := 0; i < len(runes); {
-		if runes[i] == '[' {
-			end := i + 1
-			for end < len(runes) && runes[end] != ']' {
-				end++
-			}
-			b.WriteString(string(runes[i+1 : end]))
-			if end < len(runes) {
-				end++
-			}
-			i = end
-			continue
-		}
-		token := matchMomentToken(runes[i:])
-		if token >= 0 {
-			b.WriteString(date.Format(momentTokens[token].layout))
-			i += len(momentTokens[token].token)
-			matched = true
-			continue
-		}
-		b.WriteRune(runes[i])
-		i++
-	}
-	if !matched {
-		return date.Format("Jan 2, 2006")
-	}
-	return b.String()
-}
-
-// matchMomentToken returns the index of the longest momentTokens entry that
-// prefixes rest, or -1. Tokens are ASCII, so rune positions equal byte counts.
-func matchMomentToken(rest []rune) int {
-	for i, candidate := range momentTokens {
-		token := []rune(candidate.token)
-		if len(token) > len(rest) {
-			continue
-		}
-		if string(rest[:len(token)]) == candidate.token {
-			return i
-		}
-	}
-	return -1
-}
 
 func computedListItems(value any) ([]any, bool) {
 	if data, ok := value.(map[string]any); ok {
@@ -1176,6 +1212,10 @@ func richTextArray(items []any) bool {
 var computedLabelKeys = []string{"name", "title", "label", "plain_text", "text"}
 
 func computedPlainText(value any) string {
+	return computedPropertyText(value, "")
+}
+
+func computedPropertyText(value any, kind string) string {
 	switch typed := value.(type) {
 	case nil:
 		return ""
@@ -1191,23 +1231,23 @@ func computedPlainText(value any) string {
 		if math.IsNaN(typed) || math.IsInf(typed, 0) {
 			return ""
 		}
-		return formatFloat(typed)
+		return formatFloat(displayComputedNumber(typed))
 	case json.Number:
 		return typed.String()
 	case []any:
 		if richTextArray(typed) {
-			return plainText(typed)
+			return propertyText(typed, kind)
 		}
 		parts := make([]string, 0, len(typed))
 		for _, item := range typed {
-			if text := computedPlainText(item); text != "" {
+			if text := computedPropertyText(item, kind); text != "" {
 				parts = append(parts, text)
 			}
 		}
 		return strings.Join(parts, ", ")
 	case map[string]any:
 		for _, key := range computedLabelKeys {
-			if text := computedPlainText(typed[key]); text != "" {
+			if text := computedPropertyText(typed[key], kind); text != "" {
 				return text
 			}
 		}
@@ -1222,7 +1262,7 @@ func computedPlainText(value any) string {
 			return ""
 		}
 		payload, _, _ := computedValuePayload(typed)
-		return computedPlainText(payload)
+		return computedPropertyText(payload, kind)
 	default:
 		return strings.TrimSpace(fmt.Sprint(value))
 	}

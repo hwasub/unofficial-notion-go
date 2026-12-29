@@ -5,12 +5,15 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/hwasub/unofficial-notion-go/internal/notionrecordmap"
 )
 
 type collectionDateBucket struct {
-	Key    string
-	Label  string
-	RowIDs []string
+	Key      string
+	Label    string
+	RowIDs   []string
+	Detailed map[string]bool
 }
 
 type collectionTimelineEntry struct {
@@ -34,7 +37,7 @@ func collectionDateBuckets(rm recordMap, coll collection, rowIDs []string, dateP
 		if !ok {
 			continue
 		}
-		label, first, _ := collectionDateRange(collectionDateValue(row, coll, dateProperty, input), layouts)
+		_, first, last := collectionDateRange(collectionDateValue(rm, row, coll, dateProperty, input), layouts)
 		key := dateKey(first)
 		if key == "" {
 			unscheduled = append(unscheduled, id)
@@ -42,9 +45,11 @@ func collectionDateBuckets(rm recordMap, coll collection, rowIDs []string, dateP
 		}
 		bucket := byKey[key]
 		if bucket == nil {
-			bucket = &collectionDateBucket{Key: key, Label: firstNonBlank(label, key)}
+			label, _ := collectionDateTextLabel(key, layouts)
+			bucket = &collectionDateBucket{Key: key, Label: label, Detailed: map[string]bool{}}
 			byKey[key] = bucket
 		}
+		bucket.Detailed[id] = len(first) > 10 || last != ""
 		bucket.RowIDs = append(bucket.RowIDs, id)
 	}
 	keys := make([]string, 0, len(byKey))
@@ -59,7 +64,7 @@ func collectionDateBuckets(rm recordMap, coll collection, rowIDs []string, dateP
 	return out, unscheduled
 }
 
-func collectionTimelineEntries(rm recordMap, coll collection, rowIDs []string, dateProperty string, input RenderInput) ([]collectionTimelineEntry, []string) {
+func collectionTimelineEntries(rm recordMap, coll collection, rowIDs []string, dateProperty, endProperty string, input RenderInput) ([]collectionTimelineEntry, []string) {
 	if dateProperty == "" {
 		return nil, rowIDs
 	}
@@ -72,7 +77,14 @@ func collectionTimelineEntries(rm recordMap, coll collection, rowIDs []string, d
 		if !ok {
 			continue
 		}
-		entry, ok := collectionTimelineEntryForRow(id, collectionDateValue(row, coll, dateProperty, input), layouts)
+		value := collectionDateValue(rm, row, coll, dateProperty, input)
+		if endProperty != "" {
+			end := collectionDateValue(rm, row, coll, endProperty, input)
+			_, first, _ := collectionDateRange(value, layouts)
+			_, last, _ := collectionDateRange(end, layouts)
+			value = map[string]any{"start_date": first, "end_date": last}
+		}
+		entry, ok := collectionTimelineEntryForRow(id, value, propertyDateLayouts(layouts, coll.Schema[dateProperty], value))
 		if !ok {
 			unscheduled = append(unscheduled, id)
 			continue
@@ -94,13 +106,28 @@ func collectionTimelineEntries(rm recordMap, coll collection, rowIDs []string, d
 // collectionDateValue returns the date that places a row in a calendar or
 // timeline. The created and edited times are fields of the row's page, not
 // properties, and count as the day in the caller's time zone.
-func collectionDateValue(row block, coll collection, property string, input RenderInput) any {
-	value := row.Properties[property]
+func collectionDateValue(rm recordMap, row block, coll collection, property string, input RenderInput) any {
+	if !rm.charge(row.bytes) {
+		return nil
+	}
+	value := row.propertyValue(property, coll.Schema[property])
 	if !collectionPropertyValueEmpty(value) {
 		return value
 	}
 	var timestamp any
 	switch coll.Schema[property].Type {
+	case "rollup":
+		result, ok := newFormulaContext(row, coll, rm, input).rollup(coll.Schema[property].Rollup)
+		if ok {
+			return result.dateValue()
+		}
+		return nil
+	case "formula":
+		computed, ok := evalCollectionFormulaNode(coll.Schema[property].Formula, newFormulaContext(row, coll, rm, input))
+		if date, isDate := computed.(time.Time); ok && isDate {
+			return map[string]any{"start_date": date.Format(time.RFC3339)}
+		}
+		return nil
 	case "created_time":
 		timestamp = row.CreatedTime
 	case "last_edited_time":
@@ -133,83 +160,46 @@ func collectionTimelineEntryForRow(rowID string, value any, layouts dateLayouts)
 	if end.Before(start) {
 		end = start
 	}
+	if _, err := time.Parse(time.RFC3339, first); err != nil {
+		if _, err := time.Parse("2006-01-02T15:04", first); err != nil {
+			first = startKey
+		}
+	}
 	return collectionTimelineEntry{
 		RowID:    NormalizeID(rowID),
 		Label:    firstNonBlank(label, startKey),
-		StartKey: startKey,
+		StartKey: first,
 		Start:    start,
 		End:      end,
 	}, true
 }
 
-// collectionHideUnscheduled reports whether the view explicitly hides rows
-// without a date value. Only explicit signals hide content — a
-// *_hide_unscheduled format flag or a hidden uncategorized group spec; with no
-// signal the renderer keeps showing the "No date" section.
 func collectionHideUnscheduled(view collectionView, viewType string) bool {
 	for _, key := range []string{viewType + "_hide_unscheduled", "hide_unscheduled", "hide_no_date"} {
 		if boolValue(view.Format[key]) {
 			return true
 		}
 	}
-	items, ok := view.Format["collection_groups"].([]any)
-	if !ok {
-		return false
-	}
-	for _, item := range items {
-		data, ok := item.(map[string]any)
-		if !ok || !collectionGroupHidden(data) {
-			continue
-		}
-		// A hidden spec with no concrete value is the uncategorized group.
-		valueObject, isMap := data["value"].(map[string]any)
-		if data["value"] == nil || (isMap && valueObject["value"] == nil) {
-			return true
-		}
-	}
 	return false
 }
 
-// collectionHiddenDateGroupKeys returns the date keys (YYYY-MM-DD) of group
-// specs explicitly marked hidden in the view's collection_groups. Date group
-// specs carry their date under value.value.range.
-func collectionHiddenDateGroupKeys(view collectionView) map[string]struct{} {
-	items, ok := view.Format["collection_groups"].([]any)
-	if !ok {
-		return nil
-	}
-	hidden := map[string]struct{}{}
-	for _, item := range items {
-		data, ok := item.(map[string]any)
-		if !ok || !collectionGroupHidden(data) {
-			continue
-		}
-		valueObject, _ := data["value"].(map[string]any)
-		inner, _ := valueObject["value"].(map[string]any)
-		rng, _ := inner["range"].(map[string]any)
-		if key := dateKey(firstNonBlank(stringValue(rng["start_date"]), stringValue(rng["end_date"]))); key != "" {
-			hidden[key] = struct{}{}
+func configuredDateProperty(view collectionView, keys ...string) string {
+	for _, source := range []map[string]any{view.Query2, view.Query, view.Format} {
+		for _, key := range keys {
+			if property := collectionFormatPropertyID(source[key]); property != "" {
+				return property
+			}
 		}
 	}
-	if len(hidden) == 0 {
-		return nil
-	}
-	return hidden
+	return ""
 }
 
 func collectionDateProperty(view collectionView, coll collection, properties []string, viewType string) string {
-	for _, key := range []string{
-		viewType + "_by",
-		viewType + "_date",
-		viewType + "_date_property",
-		viewType + "_property",
-		"date_by",
-		"date_property",
-		"property",
-	} {
-		if property := collectionFormatPropertyID(view.Format[key]); collectionSchemaIsDate(coll, property) {
-			return property
+	if id := configuredDateProperty(view, viewType+"_by", viewType+"_date", viewType+"_date_property", viewType+"_property", "date_by", "date_property", "property"); id != "" {
+		if collectionSchemaIsDate(coll, id) {
+			return id
 		}
+		return ""
 	}
 	for _, property := range properties {
 		if collectionSchemaIsDate(coll, property) {
@@ -253,19 +243,18 @@ func collectionSchemaIsDate(coll collection, property string) bool {
 	switch schema.Type {
 	case "date", "created_time", "last_edited_time":
 		return true
+	case "formula", "rollup":
+		return schema.ResultType == "date"
 	default:
 		return false
 	}
 }
 
 func collectionDateRange(value any, layouts dateLayouts) (string, string, string) {
-	if label, start, end := richTextDateRangeMention(value, layouts); label != "" {
+	if label, start, end := formatDateRangeMention(datePayload(value), layouts); label != "" {
 		return label, start, end
 	}
-	if label, start, end := formatDateRangeMention(value, layouts); label != "" {
-		return label, start, end
-	}
-	text := plainText(value)
+	text := rawPropertyText(value)
 	if text == "" {
 		text = strings.TrimSpace(fmt.Sprint(value))
 	}
@@ -273,17 +262,27 @@ func collectionDateRange(value any, layouts dateLayouts) (string, string, string
 	if text == "" || text == "<nil>" {
 		return "", "", ""
 	}
+	if parts, ok := value.([]any); ok && richTextArray(parts) {
+		return plainText(value), text, ""
+	}
 	return text, text, ""
 }
 
-func richTextDateRangeMention(value any, layouts dateLayouts) (string, string, string) {
+func datePayload(value any) map[string]any {
+	return findDatePayload(value, false)
+}
+
+func findDatePayload(value any, display bool) map[string]any {
+	if fields, ok := value.(map[string]any); ok {
+		return fields
+	}
 	raw, ok := value.([]any)
 	if !ok {
-		return "", "", ""
+		return nil
 	}
 	for _, part := range raw {
 		arr, ok := part.([]any)
-		if !ok || len(arr) < 2 {
+		if !ok || len(arr) < 2 || display && notionrecordmap.Suggested(arr) {
 			continue
 		}
 		decorations, ok := arr[1].([]any)
@@ -299,10 +298,11 @@ func richTextDateRangeMention(value any, layouts dateLayouts) (string, string, s
 			if kind != "d" {
 				continue
 			}
-			return formatDateRangeMention(item[1], layouts)
+			fields, _ := item[1].(map[string]any)
+			return fields
 		}
 	}
-	return "", "", ""
+	return nil
 }
 
 func formatDateMention(value any, layouts dateLayouts) (string, string) {
@@ -315,6 +315,7 @@ func formatDateRangeMention(value any, layouts dateLayouts) (string, string, str
 	if !ok || start == "" {
 		return "", "", ""
 	}
+	layouts = propertyDateLayouts(layouts, collectionProperty{}, value)
 	startLabel, startDatetime := collectionDateTextLabel(start, layouts)
 	if startLabel == "" {
 		return "", "", ""
@@ -327,6 +328,7 @@ func formatDateRangeMention(value any, layouts dateLayouts) (string, string, str
 	label := startLabel
 	if startTime != "" {
 		label += " " + collectionClockLabel(startTime, layouts)
+		startDatetime = machineDateTime(startDatetime, startTime)
 	}
 	if endLabel != "" && endLabel != startLabel {
 		usedEndClock := false
@@ -342,7 +344,7 @@ func formatDateRangeMention(value any, layouts dateLayouts) (string, string, str
 	} else if endTime != "" {
 		label += " → " + collectionClockLabel(endTime, layouts)
 	}
-	return label, startDatetime, endDatetime
+	return label, startDatetime, machineDateTime(endDatetime, endTime)
 }
 
 func dateRangeFields(value any) (string, string, string, string, bool) {
@@ -418,4 +420,41 @@ func isISODatePrefix(value string) bool {
 		}
 	}
 	return true
+}
+
+func machineDateTime(day, clock string) string {
+	if len(day) == 10 && clock != "" {
+		if date, ok := parseFormulaDate(day, clock); ok {
+			return date.Format("2006-01-02T15:04")
+		}
+	}
+	return day
+}
+
+func propertyDateLayouts(layouts dateLayouts, schema collectionProperty, value any) dateLayouts {
+	fields := datePayload(value)
+	date := firstNonBlank(stringValue(fields["date_format"]), schema.DateFormat)
+	clock := firstNonBlank(stringValue(fields["time_format"]), schema.TimeFormat)
+	switch date {
+	case "YYYY/MM/DD":
+		layouts.date = "2006/01/02"
+	case "YYYY-MM-DD":
+		layouts.date = "2006-01-02"
+	case "MM/DD/YYYY":
+		layouts.date = "01/02/2006"
+	case "DD/MM/YYYY":
+		layouts.date = "02/01/2006"
+	case "L", "LL", "l", "ll":
+		layouts.date = dateTokenLayouts[date]
+	}
+	switch clock {
+	case "LT", "h:mm A":
+		layouts.clock = "3:04 PM"
+	case "HH:mm", "H:mm":
+		layouts.clock = "15:04"
+	}
+	if date != "" && date != "relative" || clock != "" {
+		layouts.dateTime = layouts.date + " " + layouts.clock
+	}
+	return layouts
 }

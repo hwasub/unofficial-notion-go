@@ -1,0 +1,820 @@
+{
+ "page_id": "5d4e290c-a460-4d8f-b809-af806a6c1749",
+ "record_map": {
+  "block": {
+   "00e4a733-703f-4935-8b6a-95a6e5e5c6eb": {
+    "alive": true,
+    "file_ids": [
+     "0518746e-3b99-483b-a211-3356f047a770"
+    ],
+    "id": "00e4a733-703f-4935-8b6a-95a6e5e5c6eb",
+    "parent_id": "31360ce8-3dc3-44a0-b40d-9e215b6627bd",
+    "parent_table": "block",
+    "properties": {
+     "title": [
+      [
+       "Copyright 2026 "
+      ],
+      [
+       "Travis Fischer",
+       [
+        [
+         "a",
+         "https://transitivebullsh.it"
+        ]
+       ]
+      ],
+      [
+       " • "
+      ],
+      [
+       "CC0 License",
+       [
+        [
+         "a",
+         "https://choosealicense.com/licenses/cc0-1.0/"
+        ]
+       ]
+      ],
+      [
+       "\n\n"
+      ],
+      [
+       "Home",
+       [
+        [
+         "a",
+         "https://www.notion.so/saasifysh/Notion-X-Test-Suite-067dd719a912471ea9a3ac10710e7fdf"
+        ]
+       ]
+      ],
+      [
+       " • "
+      ],
+      [
+       "GitHub",
+       [
+        [
+         "a",
+         "https://github.com/saasify-sh/notion-kit"
+        ]
+       ]
+      ],
+      [
+       " • "
+      ],
+      [
+       "Twitter",
+       [
+        [
+         "a",
+         "https://twitter.com/transitive_bs"
+        ]
+       ]
+      ]
+     ]
+    },
+    "type": "text"
+   },
+   "042f4079-184b-47b7-be4d-4ad62d7e774f": {
+    "alive": true,
+    "format": {
+     "block_full_width": false,
+     "block_height": 380,
+     "block_page_width": true,
+     "block_preserve_scale": false,
+     "block_width": 672,
+     "display_source": "https://open.spotify.com/embed/playlist/2MgkBl2rQnPdF3WZ6ciajc"
+    },
+    "id": "042f4079-184b-47b7-be4d-4ad62d7e774f",
+    "parent_id": "5d4e290c-a460-4d8f-b809-af806a6c1749",
+    "parent_table": "block",
+    "properties": {
+     "source": [
+      [
+       "https://open.spotify.com/playlist/2MgkBl2rQnPdF3WZ6ciajc?si=YO7W88RIQbCdeQpEPsq0eg"
+      ]
+     ]
+    },
+    "type": "embed"
+   },
+   "048a6e08-d3b8-442b-a3ae-bf5e1b5d4f48": {
+    "alive": true,
+    "copied_from": "e4049893-67d2-4281-969d-7c8fe014d31b",
+    "format": {
+     "block_full_width": true,
+     "block_height": 259,
+     "block_page_width": false,
+     "block_preserve_scale": false,
+     "block_width": 1488,
+     "display_source": "https://www.figma.com/embed?embed_host=oembed\u0026url=https://www.figma.com/file/Ix91gJ3LRCL6WChOQslcGApo/Design-%E2%80%93-Typography"
+    },
+    "id": "048a6e08-d3b8-442b-a3ae-bf5e1b5d4f48",
+    "parent_id": "5d4e290c-a460-4d8f-b809-af806a6c1749",
+    "parent_table": "block",
+    "properties": {
+     "caption": [
+      [
+       "Figma embed caption"
+      ]
+     ],
+     "source": [
+      [
+       "https://www.figma.com/file/Ix91gJ3LRCL6WChOQslcGApo/Design-%E2%80%93-Typography"
+      ]
+     ]
+    },
+    "type": "figma"
+   },
+   "09c7c5ef-43a0-45d9-bb63-5fa2a4dd0615": {
+    "alive": true,
+    "id": "09c7c5ef-43a0-45d9-bb63-5fa2a4dd0615",
+    "parent_id": "5d4e290c-a460-4d8f-b809-af806a6c1749",
+    "parent_table": "block",
+    "properties": {
+     "source": [
+      [
+       "https://twitter.com/emichan_iguana/status/1275210350665719810?s=20"
+      ]
+     ]
+    },
+    "type": "tweet"
+   },
+   "0b118b23-df45-48c3-b449-338e65bd92c0": {
+    "alive": true,
+    "id": "0b118b23-df45-48c3-b449-338e65bd92c0",
+    "parent_id": "5d4e290c-a460-4d8f-b809-af806a6c1749",
+    "parent_table": "block",
+    "properties": {
+     "title": [
+      [
+       "YouTube"
+      ]
+     ]
+    },
+    "type": "sub_header"
+   },
+   "0ea77ddb-4f08-4914-b02e-e3c4590ea957": {
+    "alive": true,
+    "id": "0ea77ddb-4f08-4914-b02e-e3c4590ea957",
+    "parent_id": "5d4e290c-a460-4d8f-b809-af806a6c1749",
+    "parent_table": "block",
+    "type": "text"
+   },
+   "154ee1b6-887d-4408-b198-e88337a9aefe": {
+    "alive": true,
+    "content": [
+     "31360ce8-3dc3-44a0-b40d-9e215b6627bd"
+    ],
+    "id": "154ee1b6-887d-4408-b198-e88337a9aefe",
+    "parent_id": "067dd719-a912-471e-a9a3-ac10710e7fdf",
+    "parent_table": "block",
+    "type": "transclusion_container"
+   },
+   "1630fe4e-6471-4ad9-98e4-63096680221a": {
+    "alive": true,
+    "format": {
+     "block_aspect_ratio": 0.5620608899297423,
+     "block_full_width": false,
+     "block_page_width": true,
+     "block_preserve_scale": true,
+     "block_width": 854,
+     "display_source": "https://www.youtube.com/embed/_ngbuYanRh8?feature=oembed"
+    },
+    "id": "1630fe4e-6471-4ad9-98e4-63096680221a",
+    "parent_id": "5d4e290c-a460-4d8f-b809-af806a6c1749",
+    "parent_table": "block",
+    "properties": {
+     "caption": [
+      [
+       "This is a caption"
+      ]
+     ],
+     "source": [
+      [
+       "https://www.youtube.com/watch?v=_ngbuYanRh8"
+      ]
+     ]
+    },
+    "type": "video"
+   },
+   "164e2bc5-6404-4347-89b5-b416d7112eca": {
+    "alive": true,
+    "id": "164e2bc5-6404-4347-89b5-b416d7112eca",
+    "parent_id": "5d4e290c-a460-4d8f-b809-af806a6c1749",
+    "parent_table": "block",
+    "type": "divider"
+   },
+   "17d2ec4e-d14e-403a-b682-9650db2b5ba8": {
+    "alive": true,
+    "id": "17d2ec4e-d14e-403a-b682-9650db2b5ba8",
+    "parent_id": "5d4e290c-a460-4d8f-b809-af806a6c1749",
+    "parent_table": "block",
+    "type": "text"
+   },
+   "1dea95dc-b6c8-4f1e-a1ba-f8f8aab9e579": {
+    "alive": true,
+    "id": "1dea95dc-b6c8-4f1e-a1ba-f8f8aab9e579",
+    "parent_id": "5d4e290c-a460-4d8f-b809-af806a6c1749",
+    "parent_table": "block",
+    "type": "text"
+   },
+   "206de077-3c52-4f74-a33c-24d3c2dc6151": {
+    "alive": true,
+    "id": "206de077-3c52-4f74-a33c-24d3c2dc6151",
+    "parent_id": "5d4e290c-a460-4d8f-b809-af806a6c1749",
+    "parent_table": "block",
+    "properties": {
+     "title": [
+      [
+       "Loom"
+      ]
+     ]
+    },
+    "type": "sub_header"
+   },
+   "268506f1-8087-4c76-a8f2-8490654e97df": {
+    "alive": true,
+    "copied_from": "bc4739db-6d7d-4006-8ded-2788170885ff",
+    "format": {
+     "block_full_width": false,
+     "block_height": 232,
+     "block_page_width": false,
+     "block_preserve_scale": false,
+     "block_width": 1296,
+     "display_source": "https://open.spotify.com/embed-podcast/episode/1sTz31srankwiOvIhhjgA9"
+    },
+    "id": "268506f1-8087-4c76-a8f2-8490654e97df",
+    "parent_id": "5d4e290c-a460-4d8f-b809-af806a6c1749",
+    "parent_table": "block",
+    "properties": {
+     "source": [
+      [
+       "https://open.spotify.com/episode/1sTz31srankwiOvIhhjgA9"
+      ]
+     ]
+    },
+    "type": "embed"
+   },
+   "287c1a70-32f4-4fe3-9fa9-abdb42627a13": {
+    "alive": true,
+    "id": "287c1a70-32f4-4fe3-9fa9-abdb42627a13",
+    "parent_id": "5d4e290c-a460-4d8f-b809-af806a6c1749",
+    "parent_table": "block",
+    "type": "text"
+   },
+   "2e6ccb97-dc72-4fb8-9a03-a85ce17910e5": {
+    "alive": true,
+    "id": "2e6ccb97-dc72-4fb8-9a03-a85ce17910e5",
+    "parent_id": "5d4e290c-a460-4d8f-b809-af806a6c1749",
+    "parent_table": "block",
+    "properties": {
+     "title": [
+      [
+       "Spotify Podcast"
+      ]
+     ]
+    },
+    "type": "sub_header"
+   },
+   "2f1a2815-029a-46d7-97f6-482274404a18": {
+    "alive": true,
+    "copied_from": "0b2a4b10-9834-48e0-92d0-937202274436",
+    "format": {
+     "block_full_width": false,
+     "block_page_width": false,
+     "block_preserve_scale": true,
+     "block_width": 480
+    },
+    "id": "2f1a2815-029a-46d7-97f6-482274404a18",
+    "parent_id": "5d4e290c-a460-4d8f-b809-af806a6c1749",
+    "parent_table": "block",
+    "properties": {
+     "source": [
+      [
+       "https://open.spotify.com/embed/track/2S2ASICVK0L1LtjaysKsel"
+      ]
+     ]
+    },
+    "type": "embed"
+   },
+   "30e245d5-277f-4e4b-a26b-5c4d754bc82b": {
+    "alive": true,
+    "format": {
+     "block_aspect_ratio": 0.75,
+     "block_full_width": false,
+     "block_page_width": true,
+     "block_preserve_scale": true,
+     "block_width": 1920,
+     "display_source": "https://www.loom.com/embed/6195e8c337154882bb394e2ddf0d2e78"
+    },
+    "id": "30e245d5-277f-4e4b-a26b-5c4d754bc82b",
+    "parent_id": "5d4e290c-a460-4d8f-b809-af806a6c1749",
+    "parent_table": "block",
+    "properties": {
+     "source": [
+      [
+       "https://www.loom.com/share/6195e8c337154882bb394e2ddf0d2e78"
+      ]
+     ]
+    },
+    "type": "video"
+   },
+   "31360ce8-3dc3-44a0-b40d-9e215b6627bd": {
+    "alive": true,
+    "content": [
+     "00e4a733-703f-4935-8b6a-95a6e5e5c6eb"
+    ],
+    "format": {
+     "block_color": "gray_background",
+     "callout_version": 2,
+     "page_icon": "©️"
+    },
+    "id": "31360ce8-3dc3-44a0-b40d-9e215b6627bd",
+    "parent_id": "154ee1b6-887d-4408-b198-e88337a9aefe",
+    "parent_table": "block",
+    "type": "callout"
+   },
+   "4d441734-e9b8-4a1f-8593-d52219e08f50": {
+    "alive": true,
+    "id": "4d441734-e9b8-4a1f-8593-d52219e08f50",
+    "parent_id": "5d4e290c-a460-4d8f-b809-af806a6c1749",
+    "parent_table": "block",
+    "type": "text"
+   },
+   "5a2ad958-38c9-47cd-aac7-c0ca28a6564b": {
+    "alive": true,
+    "id": "5a2ad958-38c9-47cd-aac7-c0ca28a6564b",
+    "parent_id": "5d4e290c-a460-4d8f-b809-af806a6c1749",
+    "parent_table": "block",
+    "type": "text"
+   },
+   "5d37fe58-4a1e-43c6-8734-139883cd7e0a": {
+    "alive": true,
+    "id": "5d37fe58-4a1e-43c6-8734-139883cd7e0a",
+    "parent_id": "5d4e290c-a460-4d8f-b809-af806a6c1749",
+    "parent_table": "block",
+    "properties": {
+     "title": [
+      [
+       "Spotify Podcast 2"
+      ]
+     ]
+    },
+    "type": "sub_header"
+   },
+   "5d4e290c-a460-4d8f-b809-af806a6c1749": {
+    "alive": true,
+    "content": [
+     "dbd379de-ece9-48c3-b1ef-d3ccacdc60dc",
+     "c4ac5eab-ea0c-4c0d-b339-ddc51993c266",
+     "0b118b23-df45-48c3-b449-338e65bd92c0",
+     "1630fe4e-6471-4ad9-98e4-63096680221a",
+     "d2a908b7-e24e-40b4-a8a1-fd6063c43e60",
+     "602bdf3c-163a-4ddd-bda8-f21e751d9cd8",
+     "09c7c5ef-43a0-45d9-bb63-5fa2a4dd0615",
+     "8f0a72cb-0273-485a-97b7-42b0c0057981",
+     "61171f66-a121-41c2-bd25-9e639bd15da6",
+     "042f4079-184b-47b7-be4d-4ad62d7e774f",
+     "d60f3438-f1ae-4745-926d-e9a23d65842b",
+     "2e6ccb97-dc72-4fb8-9a03-a85ce17910e5",
+     "268506f1-8087-4c76-a8f2-8490654e97df",
+     "287c1a70-32f4-4fe3-9fa9-abdb42627a13",
+     "5d37fe58-4a1e-43c6-8734-139883cd7e0a",
+     "cffc3210-7cd0-45a4-a9ff-69dc78f0c8ec",
+     "8cd9ffd9-6953-47af-ac2f-d04ade4240ed",
+     "a20eabcb-4805-4e99-9a15-d57fa4c6a029",
+     "2f1a2815-029a-46d7-97f6-482274404a18",
+     "94d06e06-0fff-49a1-8932-686f7c219179",
+     "8e96f050-d297-4912-b6b6-95e867db0dc1",
+     "715bd975-70fa-4fe7-81b3-3c1b7d2528ea",
+     "17d2ec4e-d14e-403a-b682-9650db2b5ba8",
+     "60e1b83d-77d4-4f4c-aa04-9b75a0038407",
+     "048a6e08-d3b8-442b-a3ae-bf5e1b5d4f48",
+     "73045a5a-fd5a-4dd3-b678-7e6299409b18",
+     "206de077-3c52-4f74-a33c-24d3c2dc6151",
+     "30e245d5-277f-4e4b-a26b-5c4d754bc82b",
+     "b5fc3a5c-96f8-4aed-96da-0f5a8de9915b",
+     "86109521-0fc5-4b90-af17-8a10bc79f05b",
+     "9ccc9ff6-435e-4884-8123-ff5bf59e641a",
+     "1dea95dc-b6c8-4f1e-a1ba-f8f8aab9e579",
+     "cc43f56a-463f-445b-aebf-b596a90416e0",
+     "8be47b12-7474-4756-b697-bf495e09a8ab",
+     "4d441734-e9b8-4a1f-8593-d52219e08f50",
+     "ed962962-c264-4507-850c-ae1d66d2efc8",
+     "8d6d9aa0-7baa-4fdb-9028-ffc5fdaa2224",
+     "0ea77ddb-4f08-4914-b02e-e3c4590ea957",
+     "8af3249a-f10b-4f4f-bb34-1d7cae27d586",
+     "5ed08729-2cb9-432b-9977-6806feb67a8d",
+     "5a2ad958-38c9-47cd-aac7-c0ca28a6564b",
+     "164e2bc5-6404-4347-89b5-b416d7112eca",
+     "6791e825-68f2-402e-9681-6d17ce153a39",
+     "84ce9232-66b1-4246-864a-d2ff34837d94"
+    ],
+    "format": {
+     "page_cover": "https://images.unsplash.com/photo-1474310393803-fffb52bf17cf?ixlib=rb-1.2.1\u0026q=85\u0026fm=jpg\u0026crop=entropy\u0026cs=srgb\u0026ixid=eyJhcHBfaWQiOjYzOTIxfQ",
+     "page_cover_position": 0.4541,
+     "page_icon": "🔽"
+    },
+    "id": "5d4e290c-a460-4d8f-b809-af806a6c1749",
+    "parent_id": "cef6c604-4c2d-4b75-ac51-911ecf54723d",
+    "parent_table": "block",
+    "properties": {
+     "title": [
+      [
+       "Embeds"
+      ]
+     ]
+    },
+    "type": "page"
+   },
+   "5ed08729-2cb9-432b-9977-6806feb67a8d": {
+    "alive": true,
+    "file_ids": [
+     "39406a80-5b45-4c07-abb7-d43a7d7ead27"
+    ],
+    "format": {
+     "drive_properties": {
+      "file_id": "1UdB1mhd6B7rH0Wtc-ifUM64HdeeRBBLZz4-GtEPDwzw",
+      "icon": "https://drive-thirdparty.googleusercontent.com/64/type/application/vnd.google-apps.spreadsheet",
+      "modified_time": 1682536895675,
+      "thumbnail": "https://s3.us-west-2.amazonaws.com/secure.notion-static.com/39406a80-5b45-4c07-abb7-d43a7d7ead27/1UdB1mhd6B7rH0Wtc-ifUM64HdeeRBBLZz4-GtEPDwzw.png",
+      "title": "Copy of Sheet2Site Basic Template",
+      "trashed": false,
+      "url": "https://docs.google.com/spreadsheets/d/1UdB1mhd6B7rH0Wtc-ifUM64HdeeRBBLZz4-GtEPDwzw/edit?usp=drivesdk",
+      "user_name": "Travis Fischer"
+     },
+     "drive_status": {
+      "authed": false,
+      "last_fetched": 1787036014507
+     }
+    },
+    "id": "5ed08729-2cb9-432b-9977-6806feb67a8d",
+    "parent_id": "5d4e290c-a460-4d8f-b809-af806a6c1749",
+    "parent_table": "block",
+    "properties": {
+     "source": [
+      [
+       "https://docs.google.com/spreadsheets/d/1UdB1mhd6B7rH0Wtc-ifUM64HdeeRBBLZz4-GtEPDwzw/edit?usp=drivesdk"
+      ]
+     ]
+    },
+    "type": "drive"
+   },
+   "602bdf3c-163a-4ddd-bda8-f21e751d9cd8": {
+    "alive": true,
+    "id": "602bdf3c-163a-4ddd-bda8-f21e751d9cd8",
+    "parent_id": "5d4e290c-a460-4d8f-b809-af806a6c1749",
+    "parent_table": "block",
+    "properties": {
+     "title": [
+      [
+       "Twitter"
+      ]
+     ]
+    },
+    "type": "sub_header"
+   },
+   "60e1b83d-77d4-4f4c-aa04-9b75a0038407": {
+    "alive": true,
+    "copied_from": "ea222369-fe0e-4d53-a4b9-3aff0545c0aa",
+    "file_ids": [
+     "1288fa7f-5aca-4b01-9f83-be0db99f5a86"
+    ],
+    "format": {},
+    "id": "60e1b83d-77d4-4f4c-aa04-9b75a0038407",
+    "parent_id": "5d4e290c-a460-4d8f-b809-af806a6c1749",
+    "parent_table": "block",
+    "properties": {
+     "title": [
+      [
+       "Figma"
+      ]
+     ]
+    },
+    "type": "sub_header"
+   },
+   "61171f66-a121-41c2-bd25-9e639bd15da6": {
+    "alive": true,
+    "id": "61171f66-a121-41c2-bd25-9e639bd15da6",
+    "parent_id": "5d4e290c-a460-4d8f-b809-af806a6c1749",
+    "parent_table": "block",
+    "properties": {
+     "title": [
+      [
+       "Spotify Playlist"
+      ]
+     ]
+    },
+    "type": "sub_header"
+   },
+   "6791e825-68f2-402e-9681-6d17ce153a39": {
+    "alive": true,
+    "id": "6791e825-68f2-402e-9681-6d17ce153a39",
+    "parent_id": "5d4e290c-a460-4d8f-b809-af806a6c1749",
+    "parent_table": "block",
+    "type": "text"
+   },
+   "715bd975-70fa-4fe7-81b3-3c1b7d2528ea": {
+    "alive": true,
+    "copied_from": "476bba21-777a-4ce6-b28f-568aafa33210",
+    "format": {
+     "block_full_width": false,
+     "block_height": 303,
+     "block_page_width": true,
+     "block_preserve_scale": false,
+     "display_source": "https://www.google.com/maps/embed/v1/place?key=AIzaSyD9HrlRuI1Ani0-MTZ7pvzxwxi4pgW0BCY\u0026q=Manhattan"
+    },
+    "id": "715bd975-70fa-4fe7-81b3-3c1b7d2528ea",
+    "parent_id": "5d4e290c-a460-4d8f-b809-af806a6c1749",
+    "parent_table": "block",
+    "properties": {
+     "source": [
+      [
+       "https://www.google.com/maps/place/Manhattan"
+      ]
+     ]
+    },
+    "type": "maps"
+   },
+   "73045a5a-fd5a-4dd3-b678-7e6299409b18": {
+    "alive": true,
+    "id": "73045a5a-fd5a-4dd3-b678-7e6299409b18",
+    "parent_id": "5d4e290c-a460-4d8f-b809-af806a6c1749",
+    "parent_table": "block",
+    "type": "text"
+   },
+   "84ce9232-66b1-4246-864a-d2ff34837d94": {
+    "alive": true,
+    "format": {
+     "transclusion_reference_pointer": {
+      "id": "154ee1b6-887d-4408-b198-e88337a9aefe",
+      "table": "block"
+     }
+    },
+    "id": "84ce9232-66b1-4246-864a-d2ff34837d94",
+    "parent_id": "5d4e290c-a460-4d8f-b809-af806a6c1749",
+    "parent_table": "block",
+    "type": "transclusion_reference"
+   },
+   "86109521-0fc5-4b90-af17-8a10bc79f05b": {
+    "alive": true,
+    "id": "86109521-0fc5-4b90-af17-8a10bc79f05b",
+    "parent_id": "5d4e290c-a460-4d8f-b809-af806a6c1749",
+    "parent_table": "block",
+    "properties": {
+     "title": [
+      [
+       "SoundCloud"
+      ]
+     ]
+    },
+    "type": "sub_header"
+   },
+   "8af3249a-f10b-4f4f-bb34-1d7cae27d586": {
+    "alive": true,
+    "id": "8af3249a-f10b-4f4f-bb34-1d7cae27d586",
+    "parent_id": "5d4e290c-a460-4d8f-b809-af806a6c1749",
+    "parent_table": "block",
+    "properties": {
+     "title": [
+      [
+       "Google Drive (Sheet)"
+      ]
+     ]
+    },
+    "type": "sub_header"
+   },
+   "8be47b12-7474-4756-b697-bf495e09a8ab": {
+    "alive": true,
+    "format": {
+     "block_full_width": false,
+     "block_height": 533,
+     "block_page_width": true,
+     "block_preserve_scale": false,
+     "block_width": 800,
+     "display_source": "https://airtable.com/embed/shrGjfoW3XXV4y8C7/tbl3HMM48HG53gr2q"
+    },
+    "id": "8be47b12-7474-4756-b697-bf495e09a8ab",
+    "parent_id": "5d4e290c-a460-4d8f-b809-af806a6c1749",
+    "parent_table": "block",
+    "properties": {
+     "source": [
+      [
+       "https://airtable.com/shrGjfoW3XXV4y8C7/tbl3HMM48HG53gr2q"
+      ]
+     ]
+    },
+    "type": "embed"
+   },
+   "8cd9ffd9-6953-47af-ac2f-d04ade4240ed": {
+    "alive": true,
+    "id": "8cd9ffd9-6953-47af-ac2f-d04ade4240ed",
+    "parent_id": "5d4e290c-a460-4d8f-b809-af806a6c1749",
+    "parent_table": "block",
+    "type": "text"
+   },
+   "8d6d9aa0-7baa-4fdb-9028-ffc5fdaa2224": {
+    "alive": true,
+    "copied_from": "bfb81d08-0d84-42e9-84dd-3e7fee669684",
+    "file_ids": [
+     "00f7e6c4-ae90-40b0-bb73-8a639cb88efb"
+    ],
+    "format": {
+     "drive_properties": {
+      "file_id": "1QqtwutJ9KC5gGitlHymkgVwJvR-l4n9S",
+      "icon": "https://drive-thirdparty.googleusercontent.com/64/type/application/pdf",
+      "modified_time": 1597176769000,
+      "thumbnail": "https://s3.us-west-2.amazonaws.com/secure.notion-static.com/00f7e6c4-ae90-40b0-bb73-8a639cb88efb/1QqtwutJ9KC5gGitlHymkgVwJvR-l4n9S.png",
+      "title": "Aaron_Wang_Design_Resume.pdf",
+      "trashed": false,
+      "url": "https://drive.google.com/file/d/1QqtwutJ9KC5gGitlHymkgVwJvR-l4n9S/view?usp=drivesdk",
+      "user_name": "Aaron Wang"
+     },
+     "drive_status": {
+      "authed": false,
+      "last_fetched": 1787036014651
+     }
+    },
+    "id": "8d6d9aa0-7baa-4fdb-9028-ffc5fdaa2224",
+    "parent_id": "5d4e290c-a460-4d8f-b809-af806a6c1749",
+    "parent_table": "block",
+    "type": "drive"
+   },
+   "8e96f050-d297-4912-b6b6-95e867db0dc1": {
+    "alive": true,
+    "copied_from": "a432c0aa-8044-44a1-a4c8-ad7afc2099df",
+    "format": {},
+    "id": "8e96f050-d297-4912-b6b6-95e867db0dc1",
+    "parent_id": "5d4e290c-a460-4d8f-b809-af806a6c1749",
+    "parent_table": "block",
+    "properties": {
+     "title": [
+      [
+       "Google Maps"
+      ]
+     ]
+    },
+    "type": "sub_header"
+   },
+   "8f0a72cb-0273-485a-97b7-42b0c0057981": {
+    "alive": true,
+    "id": "8f0a72cb-0273-485a-97b7-42b0c0057981",
+    "parent_id": "5d4e290c-a460-4d8f-b809-af806a6c1749",
+    "parent_table": "block",
+    "type": "text"
+   },
+   "94d06e06-0fff-49a1-8932-686f7c219179": {
+    "alive": true,
+    "id": "94d06e06-0fff-49a1-8932-686f7c219179",
+    "parent_id": "5d4e290c-a460-4d8f-b809-af806a6c1749",
+    "parent_table": "block",
+    "type": "text"
+   },
+   "9ccc9ff6-435e-4884-8123-ff5bf59e641a": {
+    "alive": true,
+    "format": {
+     "block_full_width": false,
+     "block_height": 500,
+     "block_page_width": true,
+     "block_preserve_scale": false,
+     "block_width": 500,
+     "display_source": "https://w.soundcloud.com/player/?visual=true\u0026url=https%3A%2F%2Fapi.soundcloud.com%2Ftracks%2F81112645\u0026show_artwork=true"
+    },
+    "id": "9ccc9ff6-435e-4884-8123-ff5bf59e641a",
+    "parent_id": "5d4e290c-a460-4d8f-b809-af806a6c1749",
+    "parent_table": "block",
+    "properties": {
+     "source": [
+      [
+       "https://soundcloud.com/huhwhatandwhere/kaytranada-killa-cats"
+      ]
+     ]
+    },
+    "type": "embed"
+   },
+   "a20eabcb-4805-4e99-9a15-d57fa4c6a029": {
+    "alive": true,
+    "id": "a20eabcb-4805-4e99-9a15-d57fa4c6a029",
+    "parent_id": "5d4e290c-a460-4d8f-b809-af806a6c1749",
+    "parent_table": "block",
+    "properties": {
+     "title": [
+      [
+       "Spotify Preserve Scale"
+      ]
+     ]
+    },
+    "type": "sub_header"
+   },
+   "b5fc3a5c-96f8-4aed-96da-0f5a8de9915b": {
+    "alive": true,
+    "id": "b5fc3a5c-96f8-4aed-96da-0f5a8de9915b",
+    "parent_id": "5d4e290c-a460-4d8f-b809-af806a6c1749",
+    "parent_table": "block",
+    "type": "text"
+   },
+   "c4ac5eab-ea0c-4c0d-b339-ddc51993c266": {
+    "alive": true,
+    "id": "c4ac5eab-ea0c-4c0d-b339-ddc51993c266",
+    "parent_id": "5d4e290c-a460-4d8f-b809-af806a6c1749",
+    "parent_table": "block",
+    "type": "text"
+   },
+   "cc43f56a-463f-445b-aebf-b596a90416e0": {
+    "alive": true,
+    "id": "cc43f56a-463f-445b-aebf-b596a90416e0",
+    "parent_id": "5d4e290c-a460-4d8f-b809-af806a6c1749",
+    "parent_table": "block",
+    "properties": {
+     "title": [
+      [
+       "Airtable"
+      ]
+     ]
+    },
+    "type": "sub_header"
+   },
+   "cffc3210-7cd0-45a4-a9ff-69dc78f0c8ec": {
+    "alive": true,
+    "copied_from": "0f90d9ec-ae7b-4729-b968-d93a7cc1eca2",
+    "format": {
+     "block_full_width": false,
+     "block_height": 232,
+     "block_page_width": false,
+     "block_preserve_scale": false,
+     "block_width": 600,
+     "display_source": "https://open.spotify.com/embed-podcast/episode/0Ok2HlpJ06C8c2Wrhm8Nkv"
+    },
+    "id": "cffc3210-7cd0-45a4-a9ff-69dc78f0c8ec",
+    "parent_id": "5d4e290c-a460-4d8f-b809-af806a6c1749",
+    "parent_table": "block",
+    "properties": {
+     "source": [
+      [
+       "https://open.spotify.com/episode/0Ok2HlpJ06C8c2Wrhm8Nkv"
+      ]
+     ]
+    },
+    "type": "embed"
+   },
+   "d2a908b7-e24e-40b4-a8a1-fd6063c43e60": {
+    "alive": true,
+    "id": "d2a908b7-e24e-40b4-a8a1-fd6063c43e60",
+    "parent_id": "5d4e290c-a460-4d8f-b809-af806a6c1749",
+    "parent_table": "block",
+    "type": "text"
+   },
+   "d60f3438-f1ae-4745-926d-e9a23d65842b": {
+    "alive": true,
+    "id": "d60f3438-f1ae-4745-926d-e9a23d65842b",
+    "parent_id": "5d4e290c-a460-4d8f-b809-af806a6c1749",
+    "parent_table": "block",
+    "type": "text"
+   },
+   "dbd379de-ece9-48c3-b1ef-d3ccacdc60dc": {
+    "alive": true,
+    "id": "dbd379de-ece9-48c3-b1ef-d3ccacdc60dc",
+    "parent_id": "5d4e290c-a460-4d8f-b809-af806a6c1749",
+    "parent_table": "block",
+    "properties": {
+     "title": [
+      [
+       "About half of Notion's supported embed types are generic "
+      ],
+      [
+       "iframes",
+       [
+        [
+         "c"
+        ]
+       ]
+      ],
+      [
+       ". The rest either have edge cases, custom formatting, or use a third-party script to embed content."
+      ]
+     ]
+    },
+    "type": "text"
+   },
+   "ed962962-c264-4507-850c-ae1d66d2efc8": {
+    "alive": true,
+    "id": "ed962962-c264-4507-850c-ae1d66d2efc8",
+    "parent_id": "5d4e290c-a460-4d8f-b809-af806a6c1749",
+    "parent_table": "block",
+    "properties": {
+     "title": [
+      [
+       "Google Drive (Doc)"
+      ]
+     ]
+    },
+    "type": "sub_header"
+   }
+  },
+  "collection": {},
+  "collection_query": {},
+  "collection_view": {},
+  "custom_emojis": {}
+ }
+}

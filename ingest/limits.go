@@ -1,6 +1,8 @@
 package ingest
 
 import (
+	"errors"
+	"fmt"
 	"math"
 	"os"
 	"strconv"
@@ -19,11 +21,40 @@ const (
 	hardMaxMissingBlocks    = 100
 )
 
+// StandardLimits returns the built-in fetch defaults without reading the environment.
+func StandardLimits() DefaultLimits {
+	return DefaultLimits{
+		HardMaxAssets: defaultHardMaxAssets, HardMaxBlocks: defaultHardMaxBlocks,
+		MaxAssets: defaultMaxAssets, MaxBlocks: defaultMaxBlocks,
+		TimeoutMS: defaultTimeoutMS, MaxResponseBytes: defaultMaxResponseBytes,
+	}
+}
+
 // DefaultLimitsFromEnv builds DefaultLimits from NOTION_INGESTOR_* environment
 // variables, falling back to built-in defaults when a variable is unset or not
-// a positive integer.
+// a positive integer. Use DefaultLimitsFromEnvChecked to report bad settings.
 func DefaultLimitsFromEnv() DefaultLimits {
-	return normalizeDefaultLimits(DefaultLimits{
+	limits, _ := DefaultLimitsFromEnvChecked()
+	return limits
+}
+
+// DefaultLimitsFromEnvChecked returns the same limits as DefaultLimitsFromEnv
+// and an error naming any invalid settings, without including their values.
+func DefaultLimitsFromEnvChecked() (DefaultLimits, error) {
+	var invalid []error
+	readInt := func(name string, fallback int) int {
+		raw := os.Getenv(name)
+		if raw == "" {
+			return fallback
+		}
+		parsed, err := strconv.Atoi(raw)
+		if err != nil || parsed <= 0 {
+			invalid = append(invalid, fmt.Errorf("%s must be a positive integer", name))
+			return fallback
+		}
+		return parsed
+	}
+	limits := normalizeDefaultLimits(DefaultLimits{
 		HardMaxAssets:    readInt("NOTION_INGESTOR_HARD_MAX_ASSETS", defaultHardMaxAssets),
 		HardMaxBlocks:    readInt("NOTION_INGESTOR_HARD_MAX_BLOCKS", defaultHardMaxBlocks),
 		MaxAssets:        readInt("NOTION_INGESTOR_MAX_ASSETS", defaultMaxAssets),
@@ -31,20 +62,24 @@ func DefaultLimitsFromEnv() DefaultLimits {
 		TimeoutMS:        readInt("NOTION_INGESTOR_TIMEOUT_MS", defaultTimeoutMS),
 		MaxResponseBytes: readInt("NOTION_INGESTOR_MAX_RESPONSE_BYTES", defaultMaxResponseBytes),
 	})
+	return limits, errors.Join(invalid...)
 }
 
 // RequestLimitsFromMap resolves the effective RequestLimits from a raw request
 // body map and the given defaults. Each override is parsed leniently and
 // clamped to its allowed range; missing or invalid values fall back to the
 // corresponding default.
+//
+// Deprecated: Use RequestLimitsForRequest with a typed FetchRequest.
 func RequestLimitsFromMap(body map[string]any, defaults DefaultLimits) RequestLimits {
 	defaults = normalizeDefaultLimits(defaults)
 	return RequestLimits{
-		MaxAssets:        clamp(body["max_assets"], defaults.MaxAssets, 0, defaults.HardMaxAssets),
-		MaxBlocks:        clamp(body["max_blocks"], defaults.MaxBlocks, 1, defaults.HardMaxBlocks),
-		MaxMissingBlocks: clamp(body["max_missing_blocks"], 0, 0, hardMaxMissingBlocks),
-		TimeoutMS:        clamp(body["timeout_ms"], defaults.TimeoutMS, 1000, 300000),
-		MaxResponseBytes: defaults.MaxResponseBytes,
+		MaxAssets:         clamp(body["max_assets"], defaults.MaxAssets, 0, defaults.HardMaxAssets),
+		MaxBlocks:         clamp(body["max_blocks"], defaults.MaxBlocks, 1, defaults.HardMaxBlocks),
+		MaxCollectionRows: clamp(body["max_collection_rows"], 0, 0, defaults.HardMaxBlocks),
+		MaxMissingBlocks:  clamp(body["max_missing_blocks"], 0, 0, hardMaxMissingBlocks),
+		TimeoutMS:         clamp(body["timeout_ms"], defaults.TimeoutMS, 1000, 300000),
+		MaxResponseBytes:  defaults.MaxResponseBytes,
 	}
 }
 
@@ -59,6 +94,9 @@ func RequestLimitsForRequest(req FetchRequest, defaults DefaultLimits) RequestLi
 	if req.MaxBlocks != 0 {
 		body["max_blocks"] = req.MaxBlocks
 	}
+	if req.MaxCollectionRows > 0 {
+		body["max_collection_rows"] = req.MaxCollectionRows
+	}
 	if req.MaxMissingBlocks != 0 {
 		body["max_missing_blocks"] = req.MaxMissingBlocks
 	}
@@ -69,20 +107,25 @@ func RequestLimitsForRequest(req FetchRequest, defaults DefaultLimits) RequestLi
 }
 
 // FetchRequestFromMap builds a FetchRequest from a raw request body map,
-// reading the page_id, url, max_assets, max_blocks, max_missing_blocks, and
-// timeout_ms fields and parsing numeric values leniently.
+// parsing the page identifier, URL and optional numeric limits leniently.
+//
+// Deprecated: Decode JSON into FetchRequest directly.
 func FetchRequestFromMap(body map[string]any) FetchRequest {
 	return FetchRequest{
-		PageID:           notionrecordmap.StringValue(body["page_id"]),
-		URL:              notionrecordmap.StringValue(body["url"]),
-		MaxAssets:        intValue(body["max_assets"]),
-		MaxBlocks:        intValue(body["max_blocks"]),
-		MaxMissingBlocks: intValue(body["max_missing_blocks"]),
-		TimeoutMS:        intValue(body["timeout_ms"]),
+		PageID:            notionrecordmap.StringValue(body["page_id"]),
+		URL:               notionrecordmap.StringValue(body["url"]),
+		MaxAssets:         intValue(body["max_assets"]),
+		MaxBlocks:         intValue(body["max_blocks"]),
+		MaxCollectionRows: intValue(body["max_collection_rows"]),
+		MaxMissingBlocks:  intValue(body["max_missing_blocks"]),
+		TimeoutMS:         intValue(body["timeout_ms"]),
 	}
 }
 
 func normalizeDefaultLimits(defaults DefaultLimits) DefaultLimits {
+	if defaults == (DefaultLimits{}) {
+		return StandardLimits()
+	}
 	defaults.HardMaxAssets = max(defaults.HardMaxAssets, 0)
 	defaults.HardMaxBlocks = max(defaults.HardMaxBlocks, 1)
 	defaults.MaxAssets = min(max(defaults.MaxAssets, 0), defaults.HardMaxAssets)
@@ -108,18 +151,6 @@ func normalizeRequestLimits(limits RequestLimits) RequestLimits {
 		limits.MaxResponseBytes = defaultMaxResponseBytes
 	}
 	return limits
-}
-
-func readInt(name string, fallback int) int {
-	raw := os.Getenv(name)
-	if raw == "" {
-		return fallback
-	}
-	parsed, err := strconv.Atoi(raw)
-	if err != nil || parsed <= 0 {
-		return fallback
-	}
-	return parsed
 }
 
 func clamp(value any, fallback int, min int, max int) int {
@@ -173,4 +204,11 @@ func parseIntValue(value any) (int, bool) {
 
 type jsonNumber interface {
 	String() string
+}
+
+func (limits RequestLimits) collectionLimit() int {
+	if limits.MaxCollectionRows <= 0 {
+		return min(collectionReducerLimit, limits.MaxBlocks)
+	}
+	return min(limits.MaxCollectionRows, limits.MaxBlocks)
 }

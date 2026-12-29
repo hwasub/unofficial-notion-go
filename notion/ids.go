@@ -85,6 +85,9 @@ func notionPageIDFromLink(raw string) (string, bool) {
 	} else if !strings.HasPrefix(raw, "/") {
 		return "", false
 	}
+	if id, ok := normalizedPageID(parsed.Query().Get("p")); ok {
+		return id, true
+	}
 	return notionPageIDFromPath(parsed.Path)
 }
 
@@ -260,6 +263,9 @@ func stringValue(value any) string {
 // trimmed, lowercased, and without hyphens. Record maps keyed by
 // ingest.NormalizeRecordMap use the same form for UUIDs.
 func NormalizeID(value string) string {
+	if canonicalID(value) {
+		return value
+	}
 	value = strings.ToLower(strings.ReplaceAll(strings.TrimSpace(value), "-", ""))
 	if len(value) != 32 {
 		return strings.TrimSpace(value)
@@ -271,7 +277,10 @@ func NormalizeID(value string) string {
 // UUID consisting solely of lowercase hex digits and hyphens in the expected
 // positions, the form produced by NormalizeID.
 func IsNormalizedID(value string) bool {
-	value = strings.ToLower(strings.TrimSpace(value))
+	return canonicalID(strings.ToLower(strings.TrimSpace(value)))
+}
+
+func canonicalID(value string) bool {
 	if len(value) != 36 {
 		return false
 	}

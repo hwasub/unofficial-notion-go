@@ -1,7 +1,10 @@
 package notion
 
 import (
+	"context"
 	"encoding/json"
+	"encoding/json/jsontext"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"html"
@@ -9,6 +12,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/hwasub/unofficial-notion-go/internal/jsonsize"
@@ -26,6 +30,9 @@ const (
 	DefaultMaxOutputBytes = 16 << 20
 )
 
+// ErrPageNotFound indicates an empty record map or a missing root page.
+var ErrPageNotFound = errors.New("notion: root page not found")
+
 // Limit errors returned by RenderPage when a RenderInput exceeds its bound.
 // Callers can branch with errors.Is.
 var (
@@ -38,12 +45,19 @@ var (
 // one Notion page. Everything the renderer trusts about asset and link
 // destinations comes from here, keeping URL safety decisions with the caller.
 type RenderInput struct {
-	RecordMap json.RawMessage   // normalized Notion record map containing the page and its blocks
-	PageID    string            // ID of the page within RecordMap to render as root
-	PagePaths map[string]string // page ID -> URL path, used to link subpages and mentions
-	PageURLs  map[string]string // page ID -> explicit caller-owned URL; takes precedence over PagePaths
-	AssetURLs map[string]string // asset key -> resolved URL for images, files, and media
-	Warnings  []RenderWarning   // advisories rendered as a banner ahead of the content
+	// LinkChildDatabases links nested full-page databases even without a local
+	// mapping. Snapshots fetched with the same option already mark these links.
+	LinkChildDatabases bool
+	RecordMap          json.RawMessage   // normalized Notion record map containing the page and its blocks
+	PageID             string            // ID of the page within RecordMap to render as root
+	AnchorBlockIDs     []string          // extra block IDs targeted from other pages
+	PagePaths          map[string]string // page ID -> URL path, used to link subpages and mentions
+	PageURLs           map[string]string // page ID -> explicit caller-owned URL; takes precedence over PagePaths
+	AssetURLs          map[string]string // asset key -> resolved URL for images, files, and media
+	Warnings           []RenderWarning   // advisories rendered as a banner ahead of the content
+	// HideTemplateAndTranscriptChildren excludes template contents and meeting
+	// transcripts from the body and outline. Their block labels remain visible.
+	HideTemplateAndTranscriptChildren bool
 	// UnsafeRenderNotionSignedURLs emits direct Notion-hosted signed asset URLs
 	// from the record map/source when AssetURLs has no caller-controlled URL.
 	// This is only for local debugging and must not be enabled in production.
@@ -58,6 +72,12 @@ type RenderInput struct {
 	// rows. nil shows them in UTC, marked as such. Dates written by the page's
 	// authors are shown as entered.
 	Location *time.Location
+	// ShowRowProperties includes visible, nonempty database properties below
+	// the title when the page is a row and its parent collection is loaded.
+	ShowRowProperties bool
+	// Now pins the instant used by now() in formulas, at minute precision.
+	// The zero value uses the current time.
+	Now time.Time
 
 	// MaxRecordMapBytes caps len(RecordMap) before parsing. 0 uses
 	// DefaultMaxRecordMapBytes; a negative value disables the check. A record
@@ -86,17 +106,21 @@ type RenderInput struct {
 //	Blocks/UI:     notion.button, notion.copy, notion.copied,
 //	               notion.copy_code, notion.download_file, notion.embed,
 //	               notion.pdf, notion.person, notion.tab, notion.tabs,
-//	               notion.todo, notion.toggle_details, notion.tweet,
+//	               notion.code, notion.table, notion.toc, notion.todo, notion.toggle_details, notion.tweet,
 //	               notion.untitled
 //	Databases:     notion.checked, notion.database_view,
 //	               notion.database_views, notion.no, notion.no_date,
-//	               notion.no_status, notion.no_value, notion.other,
+//	               notion.database_private, notion.no_rows, notion.other,
+//	               notion.chart_unsupported, notion.view_unsupported,
+//	               notion.linked_page, notion.linked_pages,
+//	               notion.no_status, notion.no_value, notion.no_property,
 //	               notion.result, notion.unchecked, notion.yes
 //	View names:    notion.view, notion.view_board, notion.view_calendar,
 //	               notion.view_gallery, notion.view_list, notion.view_table,
 //	               notion.view_timeline
 //	Calculations:  notion.calc_average, notion.calc_checked, notion.calc_count,
-//	               notion.calc_count_values, notion.calc_earliest,
+//	               notion.calc_count_values, notion.calc_date_range,
+//	               notion.calc_earliest,
 //	               notion.calc_empty, notion.calc_latest, notion.calc_max,
 //	               notion.calc_median, notion.calc_min, notion.calc_not_empty,
 //	               notion.calc_percent_checked, notion.calc_percent_empty,
@@ -107,12 +131,13 @@ type RenderInput struct {
 //	               notion.short_date_layout
 //	Warnings:      notion.render_warning_title, notion.warn_fetch,
 //	               notion.warn_asset_download, notion.warn_assets_truncated,
-//	               notion.warn_blocks_truncated,
+//	               notion.warn_malformed_block, notion.warn_malformed_blocks, notion.warn_blocks_truncated,
 //	               notion.warn_collections_truncated
 //
 // The date keys ask for a time.Time.Format layout, such as "2006-01-02". A
 // layout that leaves out part of the date or time is ignored.
 //
+// The notion.no_property label may include {property} for the field name.
 // New keys may be added in minor releases. Implementations must return the
 // supplied fallback for keys they do not recognize.
 type Localizer func(key, fallback string) string
@@ -125,6 +150,8 @@ func (in RenderInput) t(key, fallback string) string {
 }
 
 type recordMap struct {
+	deniedBlocks     map[string]bool
+	deniedSources    map[string]bool
 	Block            map[string]block                      `json:"block"`
 	Collection       map[string]collection                 `json:"collection"`
 	CollectionView   map[string]collectionView             `json:"collection_view"`
@@ -153,6 +180,7 @@ type recordMap struct {
 // the next block or row once the output passes MaxOutputBytes instead of after
 // the whole page is built.
 type renderState struct {
+	ctx       context.Context
 	blocks    int
 	rows      int
 	out       *strings.Builder
@@ -166,7 +194,7 @@ type renderState struct {
 }
 
 func (s *renderState) withinOutput() bool {
-	if s.overflow {
+	if s.overflow || (s.ctx != nil && s.ctx.Err() != nil) {
 		return false
 	}
 	if s.maxOutput > 0 && s.out != nil && s.out.Len() > s.maxOutput {
@@ -208,11 +236,22 @@ func (rm recordMap) spendWork(n int) bool {
 	if rm.state == nil {
 		return true
 	}
-	if rm.state.overflow {
+	if rm.state.maxOutput > 0 && n > rm.state.maxOutput/4 {
+		rm.state.overflow = true
+		return false
+	}
+	return rm.charge(n)
+}
+
+func (rm recordMap) charge(n int) bool {
+	if rm.state == nil {
+		return true
+	}
+	if !rm.state.withinOutput() {
 		return false
 	}
 	rm.state.work -= n
-	if rm.state.work < 0 || (rm.state.maxOutput > 0 && n > rm.state.maxOutput/4) {
+	if rm.state.work < 0 {
 		rm.state.overflow = true
 		return false
 	}
@@ -243,6 +282,7 @@ func textWork(value any) int {
 			continue
 		}
 		decorations, _ := arr[1].([]any)
+		work += max(0, len(decorations)-maxDecorations)
 		for _, decoration := range decorations[:min(len(decorations), maxDecorations)] {
 			work += len(text)
 			item, _ := decoration.([]any)
@@ -257,24 +297,29 @@ func textWork(value any) int {
 }
 
 // propertiesWork is textWork for all properties of a block.
-func propertiesWork(properties map[string]any) int {
-	work := 0
-	for _, value := range properties {
-		work += textWork(value)
+func propertiesWork(properties map[string]any) (total, title int) {
+	title = textWork(nil)
+	for key, value := range properties {
+		work := textWork(value)
+		if key == "title" {
+			title = work
+		}
+		total += work
 	}
-	return work
+	return total, title
 }
 
 // renderScratch caches work within one RenderPage call. It is dropped with
 // the render, so page data cannot pin memory across renders.
 type renderScratch struct {
+	now            time.Time
+	zones          map[string]*time.Location
 	formulaRegexps map[string]formulaPattern
 	formulaWork    int
 	coverSearch    int // blocks looked at in search of card covers
 	elementIDs     map[string]int
 	linkTargets    map[string]bool // anchors that links on the page point to; false once written
 	dates          *dateLayouts
-	location       *time.Location // zone of created, edited, and current times in formulas
 }
 
 // uniqueElementID returns base, or base with a numeric suffix when the same
@@ -331,9 +376,12 @@ func (rm recordMap) withinOutput() bool {
 
 // queryRowCount is the number of row IDs a view's query lists, counting the
 // ungrouped and every grouped result.
-func queryRowCount(query collectionQuery) int {
+func (rm recordMap) queryRowCount(query collectionQuery) int {
 	rows := len(query.CollectionGroupResults.BlockIDs)
 	for _, results := range query.Results {
+		if !rm.charge(8) {
+			return 0
+		}
 		rows += len(results.BlockIDs)
 	}
 	return rows
@@ -346,8 +394,14 @@ func queryRowCount(query collectionQuery) int {
 func collectionRowRenderBudget(rm recordMap) int {
 	rows := 0
 	for _, byView := range rm.CollectionQuery {
+		if !rm.charge(8) {
+			return 0
+		}
 		for _, query := range byView {
-			rows += queryRowCount(query)
+			if !rm.charge(8 + len(query.Results)) {
+				return 0
+			}
+			rows += rm.queryRowCount(query)
 		}
 	}
 	return 8*rows + 1024
@@ -361,48 +415,208 @@ func blockRenderBudget(blockCount int) int {
 	return 8*blockCount + 1024
 }
 
+// Decode each block independently. The encoded length includes nested format
+// fields and content IDs that can be revisited without producing any output.
+func (b *block) UnmarshalJSONFrom(d *jsontext.Decoder) error {
+	type wire block
+	start := d.InputOffset()
+	if d.PeekKind() != '{' {
+		*b = block{invalid: true}
+		return d.SkipValue()
+	}
+	*b = block{}
+	if err := jsonv2.UnmarshalDecode(d, (*wire)(b)); err != nil {
+		b.invalid = true
+		var name string
+		if field, ok := errors.AsType[*json.UnmarshalTypeError](err); ok {
+			name = field.Field[strings.LastIndexByte(field.Field, '.')+1:]
+		}
+		if name != "format" && name != "properties" && name != "parent_id" {
+			*b = block{invalid: true}
+			return nil
+		}
+	}
+	b.bytes = int(d.InputOffset() - start)
+	b.textBytes, b.titleBytes = propertiesWork(b.Properties)
+	if b.Type == "external_object_instance" {
+		b.objectBytes = metadataWork(b.Format) + textWork(b.Properties["source"]) + textWork(b.Properties["link"])
+	}
+	return nil
+}
+
+func metadataWork(v any) int {
+	size := 8
+	switch value := v.(type) {
+	case string:
+		return size + len(value)
+	case map[string]any:
+		for k, field := range value {
+			size += len(k) + metadataWork(field)
+		}
+	case []any:
+		for _, field := range value {
+			size += metadataWork(field)
+		}
+	}
+	return size
+}
+
+// A reference reads a title, parent and icon, but never the target's body.
+// Database names and icon sources are charged separately at lookup.
+func (rm recordMap) readPage(id string) (block, bool) {
+	b, ok := rm.Block[id]
+	if !ok {
+		return block{}, false
+	}
+	if isDatabaseBlock(b.Type) {
+		return rm.readBlock(id)
+	}
+	if !rm.spendWork(b.titleBytes + len(b.ParentID) + len(b.ID)) {
+		return block{}, false
+	}
+	return b, true
+}
+
+// readBlock charges every visit to a block, including its nested metadata.
+func (rm recordMap) readBlock(id string) (block, bool) {
+	b, ok := rm.Block[id]
+	// The encoded block already includes its text. Reserve at least its
+	// full size, or the cost of copying decorated text when that is larger.
+	if !ok || !rm.spendWork(b.textBytes) || !rm.charge(max(0, b.bytes-b.textBytes)) {
+		return block{}, false
+	}
+	return b, true
+}
+
 type block struct {
-	ID             string         `json:"id"`
-	Type           string         `json:"type"`
-	CollectionID   string         `json:"collection_id"`
-	ViewIDs        []string       `json:"view_ids"`
-	ParentID       string         `json:"parent_id"`
-	Properties     map[string]any `json:"properties"`
-	Content        []string       `json:"content"`
-	Format         map[string]any `json:"format"`
-	CreatedTime    any            `json:"created_time"`
-	LastEditedTime any            `json:"last_edited_time"`
+	Role                    string `json:"role"`
+	LinkOnly                bool   `json:"link_only"`
+	bytes, textBytes        int
+	titleBytes, objectBytes int
+	invalid                 bool
+	ParentTable             string         `json:"parent_table"`
+	ID                      string         `json:"id"`
+	Type                    string         `json:"type"`
+	CollectionID            string         `json:"collection_id"`
+	ViewIDs                 []string       `json:"view_ids"`
+	ParentID                string         `json:"parent_id"`
+	Properties              map[string]any `json:"properties"`
+	Content                 []string       `json:"content"`
+	Format                  map[string]any `json:"format"`
+	CreatedTime             any            `json:"created_time"`
+	LastEditedTime          any            `json:"last_edited_time"`
 }
 
 type collection struct {
-	ID     string                        `json:"id"`
-	Name   any                           `json:"name"`
-	Schema map[string]collectionProperty `json:"schema"`
+	bytes       int
+	Role        string                        `json:"role"`
+	Cover       any                           `json:"cover"`
+	Format      map[string]any                `json:"format"`
+	SchemaOrder []string                      `json:"-"`
+	Icon        any                           `json:"icon"`
+	ID          string                        `json:"id"`
+	Name        any                           `json:"name"`
+	Schema      map[string]collectionProperty `json:"schema"`
 }
 
 type collectionProperty struct {
-	Name         string `json:"name"`
-	Type         string `json:"type"`
-	NumberFormat string `json:"number_format"`
-	ResultType   string `json:"result_type"`
-	Prefix       string `json:"prefix"` // unique_id prefix ("TASK" renders as TASK-12)
-	Formula      map[string]any
-	OptionColors map[string]string
-	OptionValues map[string]bool
+	ShowAs        map[string]any
+	Rollup        rollupSpec
+	CollectionID  string
+	StatusGroups  map[string]string
+	DefaultOption string
+	DateFormat    string
+	TimeFormat    string
+	Name          string `json:"name"`
+	Type          string `json:"type"`
+	NumberFormat  string `json:"number_format"`
+	ResultType    string `json:"result_type"`
+	Prefix        string `json:"prefix"` // unique_id prefix ("TASK" renders as TASK-12)
+	Formula       map[string]any
+	OptionColors  map[string]string
+	OptionValues  map[string]bool
 }
 
-func (p *collectionProperty) UnmarshalJSON(data []byte) error {
-	var raw map[string]any
-	if err := json.Unmarshal(data, &raw); err != nil {
+// Formula arguments can dominate a database schema, even for properties
+// no view uses. Decode them once, on the first evaluation in this render.
+type formulaArguments func() ([]any, error)
+
+func propertyFields(d *jsontext.Decoder, formula bool) (map[string]any, error) {
+	if _, err := d.ReadToken(); err != nil {
+		return nil, err
+	}
+	raw := make(map[string]any)
+	for d.PeekKind() != '}' {
+		key, err := d.ReadToken()
+		if err != nil {
+			return nil, err
+		}
+		name := key.String()
+		var value any
+		switch {
+		case !formula && name == "formula2":
+			err = d.SkipValue()
+		case !formula && name == "formula" && d.PeekKind() == '{':
+			value, err = propertyFields(d, true)
+		case formula && name == "args" && d.PeekKind() == '[':
+			var args json.RawMessage
+			err = jsonv2.UnmarshalDecode(d, &args)
+			value = formulaArguments(sync.OnceValues(func() ([]any, error) {
+				var values []any
+				err := json.Unmarshal(args, &values)
+				return values, err
+			}))
+		default:
+			err = jsonv2.UnmarshalDecode(d, &value)
+		}
+		if err != nil {
+			return nil, err
+		}
+		raw[name] = value
+	}
+	_, err := d.ReadToken()
+	return raw, err
+}
+
+func (p *collectionProperty) UnmarshalJSONFrom(d *jsontext.Decoder) error {
+	if d.PeekKind() != '{' {
+		var empty map[string]any
+		return jsonv2.UnmarshalDecode(d, &empty)
+	}
+	raw, err := propertyFields(d, false)
+	if err != nil {
 		return err
 	}
+	p.ShowAs, _ = raw["show_as"].(map[string]any)
 	p.Name = stringValue(raw["name"])
+	p.DateFormat = stringValue(raw["date_format"])
+	p.TimeFormat = stringValue(raw["time_format"])
 	p.Type = stringValue(raw["type"])
+	switch p.Type {
+	case "rollup":
+		p.Rollup = parseRollup(raw)
+		if p.Rollup.relation == "" {
+			if child, ok := raw["rollup"].(map[string]any); ok {
+				p.Rollup = parseRollup(child)
+			}
+		}
+	case "relation":
+		p.CollectionID = NormalizeID(firstNonBlank(stringValue(raw["collection_id"]), pointerID(raw["collection_pointer"])))
+	case "status":
+		p.StatusGroups = notionrecordmap.StatusGroups(raw)
+		p.DefaultOption = stringValue(raw["defaultOption"])
+	}
 	p.NumberFormat = firstNonBlank(stringValue(raw["number_format"]), stringValue(raw["format"]))
 	p.ResultType = firstNonBlank(stringValue(raw["result_type"]), stringValue(raw["value_type"]))
+	switch p.Rollup.operator {
+	case "earliest_date", "latest_date", "date_range":
+		p.ResultType = "date"
+	}
 	p.Prefix = stringValue(raw["prefix"])
-	if child, ok := raw["unique_id"].(map[string]any); ok {
-		p.Prefix = firstNonBlank(p.Prefix, stringValue(child["prefix"]))
+	for _, kind := range []string{"unique_id", "auto_increment_id"} {
+		if child, ok := raw[kind].(map[string]any); ok {
+			p.Prefix = firstNonBlank(p.Prefix, stringValue(child["prefix"]))
+		}
 	}
 	p.OptionColors = collectionOptionColors(raw["options"])
 	if options, ok := raw["options"].([]any); ok {
@@ -469,11 +683,14 @@ func collectionOptionColorClass(value string) string {
 }
 
 type notionUser struct {
+	Role string `json:"role"`
 	ID   string `json:"id"`
 	Name string `json:"name"`
 }
 
 type collectionView struct {
+	bytes  int
+	Role   string         `json:"role"`
 	ID     string         `json:"id"`
 	Type   string         `json:"type"`
 	Name   any            `json:"name"`
@@ -489,6 +706,8 @@ type collectionViewProperty struct {
 }
 
 type collectionQuery struct {
+	bytes                  int
+	Calculations           map[string]collectionAggregationResult
 	CollectionGroupResults collectionResults      `json:"collection_group_results"`
 	BoardColumns           collectionBoardColumns `json:"board_columns"`
 	Groups                 collectionBoardColumns // groups of a table, list, or gallery, such as table_groups
@@ -506,16 +725,11 @@ type collectionAggregationResult struct {
 }
 
 type collectionBoardColumns struct {
-	Results []collectionBoardColumn `json:"results"`
-}
-
-type collectionBoardColumn struct {
-	Value   map[string]any `json:"value"`
-	Hidden  bool           `json:"hidden"`
-	Visible *bool          `json:"visible"`
+	Results []any `json:"results"`
 }
 
 type automation struct {
+	Role       string               `json:"role"`
 	ID         string               `json:"id"`
 	ActionIDs  []string             `json:"action_ids"`
 	Properties automationProperties `json:"properties"`
@@ -527,6 +741,7 @@ type automationProperties struct {
 }
 
 type automationAction struct {
+	Role   string                 `json:"role"`
 	ID     string                 `json:"id"`
 	Type   string                 `json:"type"`
 	Config automationActionConfig `json:"config"`
@@ -551,7 +766,7 @@ func (q *collectionQuery) UnmarshalJSON(data []byte) error {
 	if err := json.Unmarshal(data, &raw); err != nil {
 		return err
 	}
-	*q = collectionQuery{Results: map[string]collectionResults{}}
+	*q = collectionQuery{bytes: len(data), Results: map[string]collectionResults{}}
 	if value, ok := raw["collection_group_results"]; ok {
 		if err := json.Unmarshal(value, &q.CollectionGroupResults); err != nil {
 			return err
@@ -576,6 +791,18 @@ func (q *collectionQuery) UnmarshalJSON(data []byte) error {
 	// and made unique once, not once for every key.
 	joined := map[string]bool{}
 	for _, key := range slices.Sorted(maps.Keys(raw)) {
+		if strings.HasPrefix(key, "aggregation:") {
+			var reducer struct {
+				Result collectionAggregationResult `json:"aggregationResult"`
+			}
+			if err := json.Unmarshal(raw[key], &reducer); err == nil {
+				if q.Calculations == nil {
+					q.Calculations = map[string]collectionAggregationResult{}
+				}
+				q.Calculations[key] = reducer.Result
+			}
+			continue
+		}
 		if !strings.HasPrefix(key, "results:") {
 			if strings.HasSuffix(key, "_groups") {
 				// Rows render without this list, so an unexpected shape is no error.
@@ -631,35 +858,75 @@ func resolveLimit(configured, def int) int {
 }
 
 // RenderPage renders the page identified by input.PageID from input.RecordMap
-// into a single self-contained, sanitized HTML string. Untrusted text is
-// escaped and only URLs that pass the package's safety checks are emitted. It
+// into a sanitized HTML fragment. It checks generated URLs and escapes
+// author text, including any temporary addresses in that text. It
 // returns an error if the record map cannot be parsed or the root page is not
-// present.
+// present. Malformed child blocks are skipped and counted in the warning banner.
+//
+// Database formulas use the stored expression tree. A formula supplied only
+// as Formula 2.0 text cannot be evaluated. Rollups use at most 1,000 loaded
+// relation targets and stay blank if any target is unavailable, evaluation
+// recurses in a cycle, or the calculation exceeds the render work limits.
 func RenderPage(input RenderInput) (rendered string, err error) {
+	return RenderPageContext(context.Background(), input)
+}
+
+// RenderPageContext renders like RenderPage, checking ctx before and after JSON
+// decoding and throughout traversal. Cancellation returns no partial HTML.
+func RenderPageContext(ctx context.Context, input RenderInput) (rendered string, err error) {
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
 	defer recoverRender(&err)
-	rm, err := parseRecordMap(input.RecordMap, resolveLimit(input.MaxRecordMapBytes, DefaultMaxRecordMapBytes))
+	rm, err := decodeRecordMap(input.RecordMap, input.UnsafeRenderNotionSignedURLs, resolveLimit(input.MaxRecordMapBytes, DefaultMaxRecordMapBytes))
 	if err != nil {
+		return "", err
+	}
+	if err := ctx.Err(); err != nil {
 		return "", err
 	}
 	if limit := resolveLimit(input.MaxBlocks, DefaultMaxBlocks); limit > 0 && len(rm.Block) > limit {
 		return "", fmt.Errorf("%w: %d > %d blocks", ErrTooManyBlocks, len(rm.Block), limit)
 	}
-	rootID := NormalizeID(input.PageID)
-	root, ok := rm.Block[rootID]
-	if !ok {
-		return "", fmt.Errorf("notion root page %q not found", input.PageID)
+	bad, err := rm.prepareBlocks(ctx, NormalizeID(input.PageID))
+	if err != nil {
+		return "", err
+	}
+	if bad > 0 {
+		input.Warnings = append(slices.Clip(input.Warnings), RenderWarning{Kind: RenderWarningMalformedBlocks, Count: bad})
 	}
 
 	var b strings.Builder
 	maxOutput := resolveLimit(input.MaxOutputBytes, DefaultMaxOutputBytes)
 	rm.state = &renderState{
+		ctx:       ctx,
 		blocks:    blockRenderBudget(len(rm.Block)),
-		rows:      collectionRowRenderBudget(rm),
 		out:       &b,
 		maxOutput: maxOutput,
 		work:      workBudget(len(input.RecordMap)),
 	}
-	rm.scratch = &renderScratch{location: input.Location, linkTargets: pageLinkTargets(rm, input)}
+	rm.state.rows = collectionRowRenderBudget(rm)
+	root, ok := rm.readBlock(NormalizeID(input.PageID))
+	if !ok {
+		if err := ctx.Err(); err != nil {
+			return "", err
+		}
+		if rm.state.overflow {
+			return "", ErrOutputTooLarge
+		}
+		return "", fmt.Errorf("%w: %q", ErrPageNotFound, input.PageID)
+	}
+	if strings.TrimSpace(root.Type) == "" {
+		return "", fmt.Errorf("notion root block %q has no type: use ingest.NormalizeRecordMap before rendering raw API records", input.PageID)
+	}
+	rm.scratch = &renderScratch{now: input.formulaTime(), linkTargets: pageLinkTargets(rm, input)}
+	// Avoid repeatedly copying a long page as its HTML grows. Limit the
+	// reservation even when a small view carries a large record map.
+	reserve := min(len(input.RecordMap), 512<<10, len(rm.Block)*1024)
+	if maxOutput > 0 {
+		reserve = min(reserve, maxOutput)
+	}
+	b.Grow(reserve)
 	b.WriteString(`<div class="`)
 	b.WriteString(html.EscapeString(strings.Join(notionBodyClasses(root), " ")))
 	b.WriteString(`">`)
@@ -672,10 +939,28 @@ func RenderPage(input RenderInput) (rendered string, err error) {
 	}
 	renderBlockList(&b, rm, root.Content, input, 0)
 	b.WriteString(`</div>`)
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
 	if rm.state.overflow || (maxOutput > 0 && b.Len() > maxOutput) {
 		return "", fmt.Errorf("%w: more than %d bytes", ErrOutputTooLarge, maxOutput)
 	}
 	return b.String(), nil
+}
+
+func (rm recordMap) prepareBlocks(ctx context.Context, root string) (int, error) {
+	bad := 0
+	for id, b := range rm.Block {
+		if err := ctx.Err(); err != nil {
+			return 0, err
+		}
+
+		if b.invalid && (id != root || b.Type == "") {
+			delete(rm.Block, id)
+			bad++
+		}
+	}
+	return bad, ctx.Err()
 }
 
 // decodedRecordMapSizes is how many times its length a record map may take in
@@ -687,7 +972,14 @@ const decodedRecordMapSizes = 8
 // map takes, because the length says little about it: 32 MiB of "{}," parse to
 // more than a gigabyte.
 func parseRecordMap(raw json.RawMessage, limit int) (recordMap, error) {
+	return decodeRecordMap(raw, false, limit)
+}
+
+func decodeRecordMap(raw json.RawMessage, unsafeURLs bool, limit int) (recordMap, error) {
 	var rm recordMap
+	if len(raw) == 0 {
+		return rm, ErrPageNotFound
+	}
 	if limit > 0 {
 		if len(raw) > limit {
 			return rm, fmt.Errorf("%w: %d > %d bytes", ErrRecordMapTooLarge, len(raw), limit)
@@ -700,8 +992,53 @@ func parseRecordMap(raw json.RawMessage, limit int) (recordMap, error) {
 			return rm, fmt.Errorf("%w: it takes about %d MiB of memory, more than %d times the limit of %d bytes", ErrRecordMapTooLarge, size>>20, decodedRecordMapSizes, limit)
 		}
 	}
-	err := json.Unmarshal(raw, &rm)
+	err := jsonv2.Unmarshal(raw, &rm, json.DefaultOptionsV1(), json.ReportErrorsWithLegacySemantics(false))
+	if err != nil {
+		rm = recordMap{}
+		err = json.Unmarshal(raw, &rm)
+	}
+	if !unsafeURLs {
+		rm.SignedURLs = nil
+	}
+	rm.deniedBlocks = removeDenied(rm.Block, func(b block) string { return b.Role })
+	rm.deniedSources = removeDenied(rm.Collection, func(c collection) string { return c.Role })
+	views := removeDenied(rm.CollectionView, func(v collectionView) string { return v.Role })
+	for id := range views {
+		rm.CollectionView[id] = collectionView{Role: "none", ID: id}
+	}
+	if len(rm.deniedSources)+len(views) > 0 {
+		for id, queries := range rm.CollectionQuery {
+			if rm.deniedSources[NormalizeID(id)] {
+				delete(rm.CollectionQuery, id)
+			} else if len(views) > 0 {
+				deleteAliases(queries, views)
+			}
+		}
+	}
+	removeDenied(rm.NotionUser, func(u notionUser) string { return u.Role })
+	removeDenied(rm.Automation, func(b automation) string { return b.Role })
+	removeDenied(rm.AutomationAction, func(a automationAction) string { return a.Role })
 	return rm, err
+}
+
+func removeDenied[T any](records map[string]T, role func(T) string) map[string]bool {
+	var denied map[string]bool
+	for id, record := range records {
+		if notionrecordmap.DeniedRole(role(record)) {
+			if denied == nil {
+				denied = map[string]bool{}
+			}
+			denied[NormalizeID(id)] = true
+		}
+	}
+	if len(denied) > 0 {
+		deleteAliases(records, denied)
+	}
+	return denied
+}
+
+func deleteAliases[T any](records map[string]T, denied map[string]bool) {
+	maps.DeleteFunc(records, func(id string, _ T) bool { return denied[NormalizeID(id)] })
 }
 
 // recoverRender turns a panic into an error. The record map is not trusted,
@@ -730,6 +1067,7 @@ func renderWarnings(out *strings.Builder, warnings []RenderWarning, input Render
 
 func normalizeRenderWarnings(warnings []RenderWarning) []RenderWarning {
 	order := []string{
+		RenderWarningMalformedBlocks,
 		RenderWarningFetchErrors,
 		RenderWarningAssetDownloadErrors,
 		RenderWarningAssetsTruncated,
@@ -739,7 +1077,7 @@ func normalizeRenderWarnings(warnings []RenderWarning) []RenderWarning {
 	totals := map[string]int{}
 	for _, warning := range warnings {
 		switch warning.Kind {
-		case RenderWarningFetchErrors, RenderWarningAssetDownloadErrors, RenderWarningAssetsTruncated, RenderWarningBlocksTruncated, RenderWarningCollectionsTruncated:
+		case RenderWarningMalformedBlocks, RenderWarningFetchErrors, RenderWarningAssetDownloadErrors, RenderWarningAssetsTruncated, RenderWarningBlocksTruncated, RenderWarningCollectionsTruncated:
 			count := warning.Count
 			if count <= 0 {
 				count = 1
@@ -758,6 +1096,11 @@ func normalizeRenderWarnings(warnings []RenderWarning) []RenderWarning {
 
 func renderWarningText(warning RenderWarning, loc RenderInput) string {
 	switch warning.Kind {
+	case RenderWarningMalformedBlocks:
+		if warning.Count == 1 {
+			return loc.t("notion.warn_malformed_block", "1 malformed block skipped")
+		}
+		return fmt.Sprintf("%d %s", warning.Count, loc.t("notion.warn_malformed_blocks", "malformed blocks skipped"))
 	case RenderWarningFetchErrors:
 		return fmt.Sprintf("%d %s", max(warning.Count, 1), loc.t("notion.warn_fetch", "fetch warnings"))
 	case RenderWarningAssetDownloadErrors:
@@ -800,7 +1143,7 @@ func renderBlockList(out *strings.Builder, rm recordMap, ids []string, input Ren
 	}
 	for i := 0; i < len(ids); {
 		// A list may name blocks that are not there, and name any block again.
-		if !rm.spendWork(8) {
+		if !rm.charge(8 + len(ids[i])) {
 			return
 		}
 		id := NormalizeID(ids[i])
@@ -814,6 +1157,9 @@ func renderBlockList(out *strings.Builder, rm recordMap, ids []string, input Ren
 			start := listStartIndex(blk)
 			group := make([]string, 0, 4)
 			for i < len(ids) {
+				if !rm.charge(8 + len(ids[i])) {
+					return
+				}
 				nextID := NormalizeID(ids[i])
 				next, ok := rm.Block[nextID]
 				if !ok {
@@ -842,12 +1188,22 @@ func renderBlock(out *strings.Builder, rm recordMap, id string, input RenderInpu
 	if !rm.spendRenderBudget() {
 		return
 	}
-	blk, ok := rm.Block[id]
-	if !ok || !rm.spendWork(propertiesWork(blk.Properties)) {
+	blk, ok := rm.readBlock(id)
+	if !ok {
 		return
 	}
 	text := func() string {
-		return richTextWithResolver(blk.Properties["title"], notionMentionResolver(rm, input))
+		resolver := notionMentionResolver(rm, input)
+		switch blk.Type {
+		case "text", "header", "sub_header", "sub_sub_header", "header_4", "to_do", "quote", "callout", "toggle":
+			return bodyRichText(blk.Properties["title"], resolver)
+		}
+		label := richTextWithResolver(blk.Properties["title"], resolver)
+		switch blk.Type {
+		case "button", "file", "pdf", "drive", "external_object_instance", "bookmark", "tweet", "embed", "gist", "figma", "typeform", "replit", "codepen", "excalidraw", "maps", "miro":
+			return withoutLinks(label)
+		}
+		return label
 	}
 	if !isListBlock(blk.Type) {
 		renderLinkTarget(out, rm, blk)
@@ -868,7 +1224,7 @@ func renderBlock(out *strings.Builder, rm recordMap, id string, input RenderInpu
 	case "equation":
 		renderEquation(out, blk)
 	case "table_of_contents":
-		renderTableOfContents(out, rm, input)
+		renderTableOfContents(out, rm, blk, input)
 	case "column_list":
 		renderColumnListBlock(out, rm, blk, input, depth)
 	case "column":
@@ -897,10 +1253,8 @@ func renderBlock(out *strings.Builder, rm recordMap, id string, input RenderInpu
 		out.WriteString(`<hr>`)
 	case "image":
 		renderImageBlock(out, rm, blk, input, text)
-	case "video":
-		renderVideoBlock(out, rm, blk, input, text())
-	case "audio":
-		renderAudioBlock(out, rm, blk, input, text())
+	case "video", "audio":
+		renderPlayer(out, rm, blk, input, text())
 	case "file", "pdf":
 		renderFileBlock(out, rm, blk, input, text())
 	case "bookmark":
@@ -924,12 +1278,16 @@ func renderBlock(out *strings.Builder, rm recordMap, id string, input RenderInpu
 	case "table":
 		renderTable(out, rm, blk, input)
 	case "collection_view", "collection_view_page":
+		if blk.Type == "collection_view_page" && (input.LinkChildDatabases || blk.LinkOnly || notionPageHrefForInput(input, blk.ID) != "") {
+			renderLinkedPageBlock(out, rm, blk, input)
+			return
+		}
 		renderCollectionView(out, rm, blk, richTextWithResolver(blk.titleDecoration(), notionMentionResolver(rm, input)), input)
 	default:
 		renderDefaultBlock(out, rm, blk, input, text())
 	}
 
-	if !blockRendersOwnChildren(blk.Type) {
+	if !blockRendersOwnChildren(blk.Type) && !input.hideChildren(blk.Type) {
 		renderChildren(out, rm, blk, input, depth)
 	}
 }
@@ -944,7 +1302,7 @@ func renderTextBlock(out *strings.Builder, rm recordMap, blk block, input Render
 	}
 	if len(blk.Content) > 0 {
 		out.WriteString(`<div class="notion-block-with-children notion-block-with-children--text">`)
-		out.WriteString(`<p`)
+		out.WriteString(`<p dir="auto"`)
 		out.WriteString(blockClassAttr(blk))
 		out.WriteString(`>`)
 		out.WriteString(text)
@@ -953,7 +1311,7 @@ func renderTextBlock(out *strings.Builder, rm recordMap, blk block, input Render
 		out.WriteString(`</div>`)
 		return true
 	}
-	out.WriteString(`<p`)
+	out.WriteString(`<p dir="auto"`)
 	out.WriteString(blockClassAttr(blk))
 	out.WriteString(`>`)
 	out.WriteString(text)
@@ -969,7 +1327,7 @@ func renderHeadingBlock(out *strings.Builder, rm recordMap, blk block, input Ren
 	if renderToggleHeading(out, rm, blk, input, depth, level, text) {
 		return true
 	}
-	renderHeading(out, rm, level, text, blk, input)
+	renderHeading(out, rm, level, text, blk)
 	return false
 }
 
@@ -1011,8 +1369,12 @@ func renderTodoBlock(out *strings.Builder, rm recordMap, blk block, input Render
 }
 
 func renderQuoteBlock(out *strings.Builder, rm recordMap, blk block, input RenderInput, depth int, text string) {
-	out.WriteString(`<blockquote`)
-	out.WriteString(blockClassAttr(blk))
+	out.WriteString(`<blockquote dir="auto"`)
+	if blk.Format["quote_size"] == "large" {
+		out.WriteString(blockClassAttr(blk, "notion-quote--large"))
+	} else {
+		out.WriteString(blockClassAttr(blk))
+	}
 	out.WriteString(`>`)
 	if len(blk.Content) > 0 {
 		out.WriteString(`<p>`)
@@ -1034,23 +1396,28 @@ func renderCalloutBlock(out *strings.Builder, rm recordMap, blk block, input Ren
 	out.WriteString(`">`)
 	if icon, _ := blk.Format["page_icon"].(string); icon != "" {
 		var iconHTML strings.Builder
-		if renderIconValue(&iconHTML, icon, resolvedAssetURL(input, rm, blk.ID, "icon", icon)) {
+		if renderBlockIcon(&iconHTML, rm, blk, icon, input) {
 			out.WriteString(`<span class="notion-callout__icon">`)
 			out.WriteString(iconHTML.String())
 			out.WriteString(`</span>`)
 		}
 	}
-	out.WriteString(`<div class="notion-callout__content">`)
-	out.WriteString(text)
-	renderChildren(out, rm, blk, input, depth)
+	out.WriteString(`<div class="notion-callout__content" dir="auto">`)
+	if boolValue(blk.Format["toggleable"]) {
+		renderToggleBlock(out, rm, blk, input, depth, text)
+	} else {
+		out.WriteString(text)
+		renderChildren(out, rm, blk, input, depth)
+	}
 	out.WriteString(`</div></div>`)
 }
 
 func renderToggleBlock(out *strings.Builder, rm recordMap, blk block, input RenderInput, depth int, text string) {
 	out.WriteString(`<details`)
 	out.WriteString(blockClassAttr(blk, "notion-toggle"))
-	out.WriteString(`><summary>`)
-	out.WriteString(firstText(text, input.t("notion.toggle_details", "Details")))
+	out.WriteString(">")
+	renderSummaryStart(out, text, input)
+	out.WriteString(text)
 	out.WriteString(`</summary>`)
 	renderChildren(out, rm, blk, input, depth)
 	out.WriteString(`</details>`)
@@ -1102,38 +1469,35 @@ func mediaLabel(blk block) string {
 	return firstNonBlank(plainText(blk.Properties["caption"]), fileLabel(uploadSource(blk)), plainText(blk.Properties["title"]))
 }
 
-func renderVideoBlock(out *strings.Builder, rm recordMap, blk block, input RenderInput, text string) {
-	fileName := fileLabel(uploadSource(blk))
-	if src := mediaAssetURL(input, rm, blk); src != "" {
-		renderMediaFigureStart(out, blk, "video")
-		out.WriteString(`<video controls preload="metadata"`)
-		out.WriteString(attr("src", src))
-		out.WriteString(attr("aria-label", mediaLabel(blk)))
-		out.WriteString(`></video>`)
-		renderCaptionOrLabel(out, rm, blk, input, firstText(text, fileName))
-		out.WriteString(`</figure>`)
-	} else if mediaUnavailable(blk) {
-		renderFilePlaceholder(out, rm, blk, firstText(text, fileName), input)
-	} else {
-		renderEmbeddedOrExternalLinkBlock(out, rm, blk, text, input)
+func renderPlayer(out *strings.Builder, rm recordMap, blk block, input RenderInput, text string) {
+	src := mediaAssetURL(input, rm, blk)
+	external := src == ""
+	if external {
+		src = externalPlayerURL(blk)
 	}
-}
-
-func renderAudioBlock(out *strings.Builder, rm recordMap, blk block, input RenderInput, text string) {
-	fileName := fileLabel(uploadSource(blk))
-	if src := mediaAssetURL(input, rm, blk); src != "" {
-		renderMediaFigureStart(out, blk, "audio")
-		out.WriteString(`<audio controls preload="metadata"`)
-		out.WriteString(attr("src", src))
-		out.WriteString(attr("aria-label", mediaLabel(blk)))
-		out.WriteString(`></audio>`)
-		renderCaptionOrLabel(out, rm, blk, input, firstText(text, fileName))
-		out.WriteString(`</figure>`)
-	} else if mediaUnavailable(blk) {
-		renderFilePlaceholder(out, rm, blk, firstText(text, fileName), input)
-	} else {
-		renderExternalLinkBlock(out, rm, blk, text, input)
+	label := firstText(text, fileLabel(uploadSource(blk)))
+	if src == "" {
+		switch {
+		case mediaUnavailable(blk):
+			renderFilePlaceholder(out, rm, blk, label, input)
+		case blk.Type == "video":
+			renderEmbeddedOrExternalLinkBlock(out, rm, blk, text, input)
+		default:
+			renderExternalLinkBlock(out, rm, blk, text, input)
+		}
+		return
 	}
+	renderMediaFigureStart(out, blk, blk.Type)
+	out.WriteString("<" + blk.Type + ` controls preload="metadata"`)
+	out.WriteString(attr("src", src))
+	out.WriteString(attr("aria-label", mediaLabel(blk)))
+	out.WriteString("></" + blk.Type + ">")
+	if external {
+		renderEmbedFigcaption(out, rm, blk, src, withoutLinks(label), input)
+	} else {
+		renderCaptionOrLabel(out, rm, blk, input, label)
+	}
+	out.WriteString("</figure>")
 }
 
 func renderFileBlock(out *strings.Builder, rm recordMap, blk block, input RenderInput, text string) {
@@ -1147,7 +1511,7 @@ func renderFileBlock(out *strings.Builder, rm recordMap, blk block, input Render
 		}
 	} else if mediaUnavailable(blk) {
 		renderFilePlaceholder(out, rm, blk, firstText(text, fileName), input)
-	} else if src := blockSource(blk); src != "" {
+	} else if src := input.publicLink(blockSource(blk)); src != "" {
 		renderFileLink(out, rm, blk, src, linkLabel, input)
 	}
 }
@@ -1156,7 +1520,7 @@ func renderDefaultBlock(out *strings.Builder, rm recordMap, blk block, input Ren
 	if blockSource(blk) != "" {
 		renderExternalLinkBlock(out, rm, blk, text, input)
 	} else if text != "" {
-		out.WriteString(`<p>`)
+		out.WriteString(`<p dir="auto"` + blockClassAttr(blk) + ">")
 		out.WriteString(text)
 		out.WriteString(`</p>`)
 	}
@@ -1167,7 +1531,7 @@ func renderDefaultBlock(out *strings.Builder, rm recordMap, blk block, input Ren
 func renderTodoLine(out *strings.Builder, rm recordMap, blk block, input RenderInput, text string) {
 	checked := todoChecked(blk)
 	labelID := rm.uniqueElementID("notion-todo-" + elementIDToken(blk.ID))
-	out.WriteString(`<p`)
+	out.WriteString(`<p dir="auto"`)
 	if checked {
 		out.WriteString(blockClassAttr(blk, "notion-todo", "notion-todo--checked"))
 	} else {
@@ -1197,10 +1561,27 @@ func renderTodoLine(out *strings.Builder, rm recordMap, blk block, input RenderI
 func pageLinkTargets(rm recordMap, input RenderInput) map[string]bool {
 	pageID := NormalizeID(input.PageID)
 	targets := map[string]bool{}
+	for _, id := range input.AnchorBlockIDs {
+		if !rm.charge(len(id) + 8) {
+			return nil
+		}
+		if normalized, ok := normalizedPageID(id); ok {
+			targets[headingAnchor(normalized)] = true
+		}
+	}
 	for _, blk := range rm.Block {
+		if !rm.charge(blk.bytes) {
+			return nil
+		}
 		for _, property := range blk.Properties {
+			if !rm.withinOutput() {
+				return nil
+			}
 			parts, _ := property.([]any)
 			for _, rawPart := range parts {
+				if !rm.withinOutput() {
+					return nil
+				}
 				part, _ := rawPart.([]any)
 				link := richTextLinkDecoration(part)
 				if !strings.Contains(link, "#") {
@@ -1268,18 +1649,18 @@ func renderList(out *strings.Builder, rm recordMap, ids []string, input RenderIn
 	}
 	out.WriteString(`>`)
 	for _, id := range ids {
-		blk, ok := rm.Block[id]
+		blk, ok := rm.readBlock(id)
 		if !ok {
 			continue
 		}
 		if !rm.spendRenderBudget() {
 			break
 		}
-		out.WriteString(`<li`)
+		out.WriteString(`<li dir="auto"`)
 		out.WriteString(blockClassAttr(blk))
 		out.WriteString(`>`)
 		renderLinkTarget(out, rm, blk)
-		out.WriteString(richTextWithResolver(blk.Properties["title"], notionMentionResolver(rm, input)))
+		out.WriteString(bodyRichText(blk.Properties["title"], notionMentionResolver(rm, input)))
 		renderChildren(out, rm, blk, input, depth)
 		out.WriteString(`</li>`)
 	}
@@ -1290,6 +1671,10 @@ func renderList(out *strings.Builder, rm recordMap, ids []string, input RenderIn
 
 func listStartIndex(blk block) int {
 	return max(1, intValue(blk.Format["list_start_index"]))
+}
+
+func (input RenderInput) hideChildren(kind string) bool {
+	return input.HideTemplateAndTranscriptChildren && (kind == "factory" || kind == "transcription")
 }
 
 func blockRendersOwnChildren(blockType string) bool {

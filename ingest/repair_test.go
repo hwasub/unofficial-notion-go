@@ -25,9 +25,10 @@ const (
 // Notion it returns the rows that match each requested group, and lists every
 // status option except those the request marks as hidden.
 type fakeDatabase struct {
-	view    map[string]any
-	options []string
-	rows    map[string]string // status option by row ID
+	view       map[string]any
+	options    []string
+	groupReply string
+	rows       map[string]string // status option by row ID
 
 	mu      sync.Mutex
 	queries []map[string]any // reducers of every queryCollection request
@@ -57,9 +58,22 @@ func (d *fakeDatabase) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		d.mu.Lock()
 		d.queries = append(d.queries, reducers)
 		d.mu.Unlock()
+		independent := notionrecordmap.AsMap(reducers["board_columns"])["blockResults"] != nil
+		if independent && d.groupReply == "refused" {
+			http.Error(w, "refused", http.StatusBadRequest)
+			return
+		}
 		results, blocks := map[string]any{}, map[string]any{}
 		for key, reducer := range reducers {
 			results[key] = d.reduce(notionrecordmap.AsMap(reducer), blocks)
+		}
+		if independent && d.groupReply == "complete" {
+			buckets := map[string]any{}
+			for id, option := range d.rows {
+				buckets["status:by_option-"+option] = map[string]any{"blockIds": []string{id}}
+				blocks[id] = pageBlock(id, "Row", nil)[1]
+			}
+			notionrecordmap.AsMap(results["board_columns"])["blockResults"] = buckets
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"result":    map[string]any{"reducerResults": results},
@@ -181,6 +195,13 @@ func TestCollectionQueryNeedsRepairForMissingRows(t *testing.T) {
 		{"no answer", table, nil, true},
 		{"table with its rows", table, map[string]any{"collection_group_results": rows("row-1")}, false},
 		{"table with a missing row", table, map[string]any{"collection_group_results": rows("row-1", "row-2")}, true},
+		{"board with buckets only", board, map[string]any{"results:status:Active": rows("row-1")}, false},
+		{"board with missing bucket rows", board, map[string]any{"results:status:Active": rows("row-2")}, true},
+		{"board with unrelated bucket", board, map[string]any{"results:status:Other": rows("row-1")}, true},
+		{"board with legacy flat rows", board, map[string]any{"blockIds": []any{"row-1"}}, false},
+		{"missing reported bucket", board, map[string]any{"board_columns": map[string]any{"results": []any{statusGroup("Active"), statusGroup("Done")}}, "results:status:Active": rows("row-1")}, true},
+		{"missing list despite flat rows", board, map[string]any{"board_columns": map[string]any{"results": []any{statusGroup("Active")}}, "collection_group_results": rows("row-1"), "results:status:Active": map[string]any{}}, true},
+		{"empty row list", board, map[string]any{"board_columns": map[string]any{"results": []any{statusGroup("Active")}}, "results:status:Active": map[string]any{"blockIds": []any{}}}, false},
 		{"board with its rows", board, map[string]any{"board_columns": map[string]any{}, "results:status:Active": rows("row-1")}, false},
 		{"board with a missing row", board, map[string]any{"board_columns": map[string]any{}, "results:status:Active": rows("row-2")}, true},
 	}
@@ -261,10 +282,10 @@ func TestFetchSnapshotFailsWhenDatabasesHitALimit(t *testing.T) {
 		want     *HTTPError // nil when the page is returned without the failed views
 		queries  int
 	}{
-		{"rate limit", context.Background(), rateLimited, &HTTPError{StatusCode: 429, Code: ErrorCodeRateLimited, Message: "slow down", RetryAfterMS: 30_000}, 1},
+		{"rate limit", context.Background(), rateLimited, &HTTPError{cause: rateLimited, StatusCode: 429, Code: ErrorCodeRateLimited, Message: "slow down", RetryAfterMS: 30_000}, 1},
 		// No view is queried once the time is up.
-		{"timeout", expired, context.DeadlineExceeded, &HTTPError{StatusCode: 504, Code: ErrorCodeFetchTimeout, Message: "Notion page fetch timed out"}, 0},
-		{"cancellation", cancelled, context.Canceled, &HTTPError{StatusCode: 500, Code: ErrorCodeInternal, Message: "context canceled"}, 0},
+		{"timeout", expired, context.DeadlineExceeded, &HTTPError{cause: context.DeadlineExceeded, StatusCode: 504, Code: ErrorCodeFetchTimeout, Message: "Notion page fetch timed out"}, 0},
+		{"cancellation", cancelled, context.Canceled, &HTTPError{cause: context.Canceled, StatusCode: 499, Code: ErrorCodeCanceled, Message: "context canceled"}, 0},
 		{"broken view", context.Background(), &notionapi.HTTPError{StatusCode: http.StatusBadRequest, Message: "bad filter"}, nil, 2},
 	}
 	for _, tc := range tests {
@@ -306,7 +327,7 @@ func TestFetchSnapshotRepairsLinkedDatabases(t *testing.T) {
 	}
 	linked := boxed(map[string]any{"id": databaseBlockID, "type": "collection_view", "view_ids": []any{databaseViewID}})
 	page := recordMap(pageBlock(databasePageID, "Root", []string{databaseBlockID}), [2]any{databaseBlockID, linked})
-	page["collection_view"] = map[string]any{databaseViewID: boxed(databaseView("table", map[string]any{
+	page["collection_view"] = map[string]any{databaseViewID: boxed(databaseView("gallery", map[string]any{
 		"collection_pointer": map[string]any{"table": "collection", "id": databaseID, "spaceId": "space-id"},
 	}))}
 	client := &fakePageClient{getPageRecordMap: page, collectionData: map[string]any{
@@ -326,5 +347,64 @@ func TestFetchSnapshotRepairsLinkedDatabases(t *testing.T) {
 	}
 	if want := []string{firstRow, secondRow}; !reflect.DeepEqual(owners, want) {
 		t.Fatalf("assets belong to %v, want %v", owners, want)
+	}
+}
+
+func TestRepairReplacesStaleGroupRows(t *testing.T) {
+	view := databaseView("board", nil)
+	view["query2"] = map[string]any{"group_by": "status"}
+	rm := databaseChunk()
+	rm["collection_view"] = map[string]any{databaseViewID: boxed(view)}
+	queries := map[string]any{databaseViewID: map[string]any{
+		"board_columns":      map[string]any{"results": []any{statusGroup("Old"), statusGroup("Added")}},
+		"results:status:Old": map[string]any{"blockIds": []any{"old-row"}},
+	}}
+	rm["collection_query"] = map[string]any{databaseID: queries}
+	answer := map[string]any{
+		"board_columns":        map[string]any{"results": []any{statusGroup("Added")}},
+		"results:status:Added": map[string]any{"blockIds": []any{}},
+	}
+	client := &fakePageClient{collectionData: map[string]any{"result": map[string]any{"reducerResults": answer}}}
+	if _, err := repairCollectionQueries(context.Background(), client, rm, limitsPageID, 0, collectionReducerLimit, "", func(string, map[string]any) {}); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(queries[databaseViewID], answer) {
+		t.Fatalf("stale rows after repair: %v", queries[databaseViewID])
+	}
+}
+
+func TestRepairUnlistedGroupsAfterFallback(t *testing.T) {
+	const first = "aaaaaaaa-0000-4000-8000-000000000001"
+	const second = "aaaaaaaa-0000-4000-8000-000000000002"
+	const third = "aaaaaaaa-0000-4000-8000-000000000003"
+	for _, reply := range []string{"refused", "missing bucket", "complete"} {
+		t.Run(reply, func(t *testing.T) {
+			view := databaseView("board", map[string]any{
+				"board_columns_by": map[string]any{"property": "status", "type": "status"},
+				"board_columns":    []any{statusGroup("Active")},
+			})
+			view["space_id"] = "space"
+			db := fakeDatabase{view: view, groupReply: reply, options: []string{"Active", "Next", "Done"}, rows: map[string]string{first: "Active", second: "Next", third: "Done"}}
+			snapshot := db.fetch(t)
+			query := snapshot.Page.RecordMap.CollectionQuery.(map[string]any)[databaseID].(map[string]any)[databaseViewID].(map[string]any)
+			for key, id := range map[string]string{"results:status:Active": first, "results:status:Next": second, "results:status:Done": third} {
+				if got := notionrecordmap.AsMap(query[key])["blockIds"]; !reflect.DeepEqual(got, []any{id}) || snapshot.Page.RecordMap.Block[id] == nil {
+					t.Errorf("%s: got %v, want %s", key, got, id)
+				}
+			}
+			want := []int{1, 1, 1, 3}
+			if reply == "complete" {
+				want = want[:1]
+			}
+			if len(db.queries) != len(want) {
+				t.Fatalf("queries=%d want %d", len(db.queries), len(want))
+			}
+			for i, reducers := range db.queries {
+				groups := notionrecordmap.AsMap(reducers["board_columns"])
+				if (groups["blockResults"] != nil) != (i%2 == 0) || len(notionrecordmap.AsSlice(groups["groupSortPreference"])) != want[i] {
+					t.Errorf("request %d: %v", i+1, reducers)
+				}
+			}
+		})
 	}
 }

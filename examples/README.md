@@ -4,11 +4,16 @@ Runnable programs that show the full library flow end to end: fetch a public
 Notion page, download its assets, and render sanitized HTML.
 
 All three reach out to Notion's internal web API, so they need network access and a
-**public** Notion page URL. They are demonstrations, not production code.
+**public** Notion page URL. Run the commands from the repository root. They are demonstrations, not production code.
+
+The examples set `AllowMissingMentions` so a private inline target can be
+absent while missing page content still stops the fetch. They also set
+`LinkChildDatabases`, since each example maps child pages to their own URLs.
+The starter shows visible database properties on row pages.
 
 ## `cli` — render a page to a file
 
-Renders a page to a self-contained directory (`index.html` + `assets/` +
+Renders a page to a directory (`index.html` + `assets/` +
 `notion.css` + `notion.js`).
 
 ```sh
@@ -21,7 +26,7 @@ Open `out/index.html` in a browser. Flags: `-url` (required), `-out` (default
 `out`), `-css` (stylesheet to copy alongside the HTML; defaults to the embedded
 `notion.StyleCSS()`, pass `none` to skip), `-js` (script to copy alongside the
 HTML; default `examples/notion.js`), `-max-assets`. Page aliases and database
-rows link to their public Notion destinations because a single-file export does
+rows link to their public Notion destinations because a single-page export does
 not fetch each linked page recursively.
 
 ## `server` — render pages over HTTP
@@ -45,7 +50,7 @@ network, for example inside a container.
 
 ## `fullapp` — starter app
 
-Starts a fuller HTTP app intended as a copyable starting point for real users.
+Starts a local reader with a single URL field and a responsive page layout.
 It serves the renderer stylesheet from `notion.StyleCSS()`, embeds its own app
 chrome CSS and the sample interaction JS with `go:embed`, loads KaTeX CSS/JS
 from a pinned CDN URL for equation hydration, and stores downloaded Notion
@@ -58,6 +63,12 @@ go run ./examples/fullapp
 Open <http://localhost:8080/> and paste a public Notion page URL. Flags:
 `-addr`, `-asset-dir` (default: a temporary directory), `-max-assets`, and
 `-max-total-bytes` (asset bytes downloaded per render).
+The app downloads up to four distinct files at a time. It checks the total
+budget before starting each batch. The last file can cross the limit by up to
+the per-file cap of 64 MiB. Both servers reserve 20 seconds of the 120-second
+write timeout for rendering and sending the page. All examples show warnings
+for partial pages, missing database rows and failed downloads.
+
 Linked pages and database rows continue through the app's internal
 `/render?id=<page-id>` route.
 
@@ -67,12 +78,12 @@ Linked pages and database rows continue through the app's internal
   downloaded immediately and re-served from your own storage; never put a signed
   Notion URL in public HTML. The runnable examples download assets and rewrite
   `RenderInput.AssetURLs` to local URLs accordingly.
-- **Asset serving still needs production hardening.** The server demo keeps
-  assets in memory and sends non-media bytes as attachments so HTML/SVG files do
-  not execute on the app origin. The full app stores assets on disk but still
-  uses the same conservative content-type policy. Production deployments should
-  use a dedicated asset origin, explicit content-type policy, CSP, caching, and
-  eviction.
+- **Serving assets.** Both servers detect media from the response bytes. SVG
+  icons use `image/svg+xml` with a sandboxed content security policy that
+  blocks scripts and external resources. HTML and other non-media files are
+  attachments. Use a dedicated asset origin, cache limits and eviction in
+  production. The CLI writes files directly. Keep its output local unless
+  your web server enforces equivalent restrictions.
 - **Persisting snapshots?** Call `notion.ScrubSnapshotForStorage` first to strip
   ephemeral signed URLs before writing a snapshot to durable storage. The
   examples render immediately, so they skip this step.

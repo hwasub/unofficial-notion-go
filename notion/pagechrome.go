@@ -10,6 +10,9 @@ import (
 
 func renderPageCover(out *strings.Builder, rm recordMap, root block, input RenderInput) {
 	cover, _ := root.Format["page_cover"].(string)
+	if cover == "" && isDatabaseBlock(root.Type) {
+		cover, _ = rm.Collection[blockCollectionID(rm, root)].Cover.(string)
+	}
 	cover = strings.TrimSpace(cover)
 	src := resolvedAssetURL(input, rm, root.ID, "cover", cover)
 	if src == "" {
@@ -57,9 +60,14 @@ func mediaAlignment(blk block) string {
 	}
 }
 
+func manualMediaWidth(blk block) (float64, bool) {
+	width, ok := numberValue(blk.Format["block_width"])
+	return width, ok && width > 0 && width <= 2000 && !boolValue(blk.Format["block_page_width"]) && !boolValue(blk.Format["block_full_width"])
+}
+
 func mediaStyle(blk block) string {
 	styles := make([]string, 0, 2)
-	if width, ok := numberValue(blk.Format["block_width"]); ok && width > 0 && width <= 2000 {
+	if width, ok := manualMediaWidth(blk); ok {
 		styles = append(styles, fmt.Sprintf("--notion-media-width:%.0fpx", width))
 	}
 	if ratio, ok := numberValue(blk.Format["block_aspect_ratio"]); ok && ratio > 0.05 && ratio <= 10 {
@@ -82,13 +90,21 @@ func coverStyle(root block) string {
 	return fmt.Sprintf("--notion-cover-position-y:%.2f%%", (1-position)*100)
 }
 
-func renderPageIconHero(out *strings.Builder, rm recordMap, root block, input RenderInput) {
+func pageIcon(rm recordMap, root block) string {
 	icon, _ := root.Format["page_icon"].(string)
+	if icon == "" && isDatabaseBlock(root.Type) {
+		icon, _ = rm.Collection[blockCollectionID(rm, root)].Icon.(string)
+	}
+	return icon
+}
+
+func renderPageIconHero(out *strings.Builder, rm recordMap, root block, input RenderInput) {
+	icon := pageIcon(rm, root)
 	if icon == "" {
 		return
 	}
 	var iconHTML strings.Builder
-	if !renderIconValue(&iconHTML, icon, resolvedAssetURL(input, rm, root.ID, "icon", icon)) {
+	if !renderBlockIcon(&iconHTML, rm, root, icon, input) {
 		return
 	}
 	out.WriteString(`<div class="notion-page-icon-hero" aria-hidden="true">`)
@@ -100,7 +116,7 @@ func renderPageIconHero(out *strings.Builder, rm recordMap, root block, input Re
 // its collection; a title on its block is a leftover.
 func pageTitleValue(rm recordMap, page block) any {
 	if isDatabaseBlock(page.Type) {
-		if name := rm.Collection[blockCollectionID(rm, page)].Name; plainText(name) != "" {
+		if name := rm.Collection[blockCollectionID(rm, page)].Name; rm.spendWork(textWork(name)) && plainText(name) != "" {
 			return name
 		}
 	}
@@ -117,6 +133,7 @@ func (b block) titleDecoration() []any {
 // notionHeadingLevel). An untitled page emits nothing, preserving the bare body,
 // and so does an inline database whose author hid its name.
 func renderPageTitle(out *strings.Builder, rm recordMap, root block, input RenderInput) {
+	defer renderRowProperties(out, rm, root, input)
 	if root.Type == "collection_view" && hidesCollectionName(root.Format) {
 		return
 	}
@@ -130,12 +147,12 @@ func renderPageTitle(out *strings.Builder, rm recordMap, root block, input Rende
 }
 
 func renderPageIcon(out *strings.Builder, rm recordMap, blk block, input RenderInput) {
-	icon, _ := blk.Format["page_icon"].(string)
+	icon := pageIcon(rm, blk)
 	if icon == "" {
 		return
 	}
 	var iconHTML strings.Builder
-	if !renderIconValue(&iconHTML, icon, resolvedAssetURL(input, rm, blk.ID, "icon", icon)) {
+	if !renderBlockIcon(&iconHTML, rm, blk, icon, input) {
 		return
 	}
 	out.WriteString(`<span class="notion-page-icon" aria-hidden="true">`)
@@ -143,8 +160,22 @@ func renderPageIcon(out *strings.Builder, rm recordMap, blk block, input RenderI
 	out.WriteString(`</span>`)
 }
 
+func renderBlockIcon(out *strings.Builder, rm recordMap, blk block, icon string, input RenderInput) bool {
+	if !rm.spendWork(len(icon)) {
+		return false
+	}
+	asset := resolvedAssetURL(input, rm, blk.ID, "icon", icon)
+	if path, ok := strings.CutPrefix(icon, "notion://custom_emoji/"); ok && asset == "" {
+		_, id, _ := strings.Cut(path, "/")
+		emoji := customEmojiHTML(id, "", rm, input)
+		out.WriteString(emoji)
+		return emoji != ""
+	}
+	return renderIconValue(out, icon, asset)
+}
+
 func renderIconValue(out *strings.Builder, icon string, localAsset string) bool {
-	if src := safeURL(localAsset); src != "" {
+	if src := safeMappedURL(localAsset); src != "" {
 		out.WriteString(`<img`)
 		out.WriteString(attr("src", src))
 		out.WriteString(` alt="">`)

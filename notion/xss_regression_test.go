@@ -183,7 +183,7 @@ func TestXSSImageAndMediaSourceDropsUnsafeSchemes(t *testing.T) {
 				strings.Contains(html, `href="vbscript:`) {
 				t.Fatalf("unsafe scheme leaked into an href attribute: %s", html)
 			}
-			assertContains(t, html, "<p>sentinel body</p>")
+			assertContains(t, html, `<p dir="auto">sentinel body</p>`)
 		})
 	}
 }
@@ -494,7 +494,7 @@ func TestXSSLocalizerOutputIsEscaped(t *testing.T) {
 				"content": []string{toggleID},
 			},
 			// Empty title forces the localized "Details" fallback into the
-			// <summary>, exercising firstText's escaping of the fallback.
+			// summary's accessible name.
 			toggleID: map[string]any{
 				"id":   toggleID,
 				"type": "toggle",
@@ -502,7 +502,7 @@ func TestXSSLocalizerOutputIsEscaped(t *testing.T) {
 		})
 
 		html := renderXSSPage(t, RenderInput{RecordMap: recordMap, PageID: xssRootID, T: loc})
-		assertContains(t, html, `<summary>`+escapedLocalized+`</summary>`)
+		assertContains(t, html, `<summary dir="auto" aria-label="`+escapedLocalized+`"></summary>`)
 		if strings.Contains(html, maliciousLocalized) {
 			t.Fatalf("Localizer fallback output was embedded without escaping: %s", html)
 		}
@@ -559,7 +559,7 @@ func TestXSSBenignPageRendersExpectedSafeHTML(t *testing.T) {
 	assertContains(t, html, `<div class="notion-body">`)
 	assertContains(t, html, "Hello")
 	assertContains(t, html, "<strong>bold</strong>")
-	assertContains(t, html, "<li>First item</li>")
+	assertContains(t, html, `<li dir="auto">First item</li>`)
 	assertContains(t, html, `<a href="https://example.com/docs" rel="noopener noreferrer">docs</a>`)
 	assertNoDangerousSchemes(t, html)
 	if strings.Contains(html, "<script>") {

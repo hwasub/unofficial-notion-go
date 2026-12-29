@@ -1,7 +1,11 @@
 package notionapi
 
 import (
+	"context"
+	"errors"
 	"fmt"
+	"io"
+	"net"
 	"strconv"
 	"strings"
 	"time"
@@ -9,6 +13,8 @@ import (
 
 // Local error codes for limits enforced by this client.
 const (
+	// ErrorCodeInvalidPageID marks an input without a valid Notion page ID.
+	ErrorCodeInvalidPageID = "invalid_page_id"
 	// ErrorCodeMaxResponseBytesExceeded marks a response over the size limit, or
 	// a page over its request or data budget.
 	ErrorCodeMaxResponseBytesExceeded = "max_response_bytes_exceeded"
@@ -35,7 +41,7 @@ type HTTPError struct {
 	StatusCode   int    // HTTP status code from upstream, or a synthetic status for local guards
 	Code         string // optional machine-readable code for local client failures
 	Message      string // parsed upstream error message, or a fallback
-	RetryAfterMS int    // suggested retry delay in milliseconds, from Retry-After (0 if none)
+	RetryAfterMS int    // suggested retry delay in milliseconds, from Retry-After or clientData.retryAfter (0 if none)
 }
 
 // Error implements the error interface, formatting the status code and message.
@@ -90,4 +96,14 @@ func httpTimeParse(value string) (time.Time, error) {
 		return parsed, nil
 	}
 	return time.Parse(time.ANSIC, value)
+}
+
+// IsTransportError reports a network failure or truncated response body,
+// excluding cancellation and deadline errors.
+func IsTransportError(err error) bool {
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return false
+	}
+	var network net.Error
+	return errors.As(err, &network) || errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, io.EOF)
 }

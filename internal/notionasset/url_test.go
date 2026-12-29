@@ -92,3 +92,62 @@ func TestDownloadURLRefusesDotSegments(t *testing.T) {
 		t.Errorf("DownloadURL(%q) is empty", plain)
 	}
 }
+
+func TestPublicEmojiBucketIsDirectlyDownloadable(t *testing.T) {
+	const file = "https://s3-us-west-2.amazonaws.com/public.notion-static.com/emoji/image.png"
+	if Source(file) != file || DownloadURL(file) != file || SigningSource(file) != "" {
+		t.Error("public emoji needs a direct download URL")
+	}
+	for _, raw := range []string{
+		"https://s3-us-west-2.amazonaws.com/public.notion-static.com.extra/image.png",
+		"https://s3-us-west-2.amazonaws.com/public.notion-static.com/%2e%2e/other/image.png",
+		"https://example.com/public.notion-static.com/image.png",
+	} {
+		if DownloadURL(raw) != "" {
+			t.Error("allowed a foreign bucket")
+		}
+	}
+}
+
+func TestNeedsProxyChecksSignatureLifetime(t *testing.T) {
+	now := time.Unix(2000000000, 0)
+	for _, raw := range []string{referenceLegacySource + "?X-Amz-Signature=temporary", "https://file.notion.com/f/f/s/a/image?signature=fake&expirationTimestamp=2000000030000", referenceImageCDN + "?tok=bad", "https://file.notion.com/f/f/s/a/image?signature=fake"} {
+		if !NeedsProxy(raw, now) {
+			t.Error("reused an unverifiable or nearly expired URL")
+		}
+	}
+}
+
+func TestStorageMatchesV012(t *testing.T) {
+	for _, tc := range []struct{ raw, want string }{
+		{"https://file.notion.so/f/f/s/id/1)_Intro.pdf?signature=x", "attachment:id:1)_Intro.pdf"},
+		{"https://file.notion.so/f/f/s/id/보고서.pdf?token=x", "attachment:id:보고서.pdf"},
+		{"https://file.notion.so/f/f/s/id/my file.pdf?sig=S", "attachment:id:my file.pdf"},
+		{"https://file.notion.so/f/f/s/id/a|b.pdf?exp=90", "attachment:id:a|b.pdf"},
+		{"https://file.notion.so/f/f/s/id/x?sig=%zz", "https://file.notion.so/f/f/s/id/x?sig=%zz"},
+		{"https://file.notion.so/f/f/s/id/x?signature=S;other=1", "https://file.notion.so/f/f/s/id/x?signature=S;other=1"},
+		{"https://file.notion.so/f/f/s/id/x?signature=x https://file.notion.so/f/f/s/id/a.pdf?token=y", "attachment:id:x"},
+		{"Read https://file.notion.so/f/f/s/id/x?sig=S here", "Read https://file.notion.so/f/f/s/id/x?sig=S here"},
+		{"https://file.notion.so/opaque?tok=S", ""},
+		{"https://s3.us-west-2.amazonaws.com/secure.notion-static.com/x?X-Amz-Signature=S", "https://s3.us-west-2.amazonaws.com/secure.notion-static.com/x"},
+		{"https://img.notionusercontent.com/s3/prod-files-secure%2Fs%2Fid%2Fa.png/size/w=10?tok=S", "attachment:id:a.png"},
+		{"https://s3.us-west-2.amazonaws.com/public.notion-static.com/x?sig=S", "https://s3.us-west-2.amazonaws.com/public.notion-static.com/x?sig=S"},
+		{"https://www.notion.so/signed/https%3A%2F%2Ffile.notion.so%2Ff%2Ff%2Fs%2Fid%2Fx?token=S", "https://www.notion.so/signed/https%3A%2F%2Ffile.notion.so%2Ff%2Ff%2Fs%2Fid%2Fx?token=S"},
+		{"https://www.notion.so/image/https%3A%2F%2Ffile.notion.so%2Ff%2Ff%2Fs%2Fid%2Fx%3Fsig%3DS", "attachment:id:x"},
+		{"https://www.notion.so/image/https%3A%2F%2Fs3.us-west-2.amazonaws.com%2Fpublic.notion-static.com%2Fx?token=S", ""},
+		{"https://www.notion.so/image/https%3A%2F%2Ffile.notion.so%2Fx%3Fsig%3D%25zz?token=S", "https://file.notion.so/x?sig=%zz"},
+		{"https://www.notion.so/image/https://www.notion.so/image/https://www.notion.so/image/https://www.notion.so/image/https://www.notion.so/image/https://www.notion.so/image/https://example.com/x", ""},
+	} {
+		if got := ForStorage(tc.raw); got != tc.want {
+			t.Errorf("ForStorage(%q) = %q, want %q", tc.raw, got, tc.want)
+		}
+	}
+}
+
+func TestStripURLQueries(t *testing.T) {
+	const message = "GET \"https://a.example/p%3Fx?q=1#fragment\" and HTTP://b.example/path#token failed\nhttps://c.example/foo ?x=keep"
+	const want = "GET \"https://a.example/p%3Fx\" and HTTP://b.example/path failed\nhttps://c.example/foo ?x=keep"
+	if got := StripURLQueries(message); got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}

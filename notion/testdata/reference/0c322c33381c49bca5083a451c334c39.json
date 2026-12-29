@@ -1,0 +1,460 @@
+{
+ "page_id": "0c322c33-381c-49bc-a508-3a451c334c39",
+ "record_map": {
+  "block": {
+   "0262ba68-ebff-4d82-b38c-72125f2b2d5a": {
+    "alive": true,
+    "id": "0262ba68-ebff-4d82-b38c-72125f2b2d5a",
+    "parent_id": "3cdbf037-ae0f-4eda-a07e-cf756d9fb47c",
+    "parent_table": "block",
+    "properties": {
+     "language": [
+      [
+       "JavaScript"
+      ]
+     ],
+     "title": [
+      [
+       "const { NotionAPI } = require('./build')\n\nasync function main() {\n  const api = new NotionAPI()\n\n  // const output = await api.getPage('067dd719-a912-471e-a9a3-ac10710e7fdf')\n\n  const collectionId = '2d8aec23-8281-4a94-9090-caaf823dd21a'\n  const collectionViewId = 'ab639a5a-853e-45e1-9ef7-133b486c0acf'\n  const output = await api.getCollectionData(collectionId, collectionViewId)\n\n  console.log(JSON.stringify(output, null, 2))\n}\n\nmain()"
+      ]
+     ]
+    },
+    "type": "code"
+   },
+   "0c322c33-381c-49bc-a508-3a451c334c39": {
+    "alive": true,
+    "content": [
+     "cb36d9a9-c612-4e20-a11c-56dc6c65bc7b",
+     "8ecce86d-084c-4364-856c-884536a58bae",
+     "886d742a-c1f7-43dd-b033-e0b837c005c9",
+     "c7ba1666-4f6e-47b0-bd63-afff8ee9e9e6",
+     "dbfaece0-3005-43fb-b310-ee94811d2217",
+     "3750b21d-bb98-4785-a3ac-46c919c2fcf8",
+     "5bfd37eb-96ba-40e2-a8a2-0805e745dbb5",
+     "17dbdb02-ff2d-4789-adba-e8d54e899d7d",
+     "58d5b789-bf70-462d-a5f4-395a411e1018",
+     "ce622b67-4b5c-4242-aa06-7855943059b4",
+     "ca054824-1e95-48c4-8df5-4d6725083b1b",
+     "a1dbb3d4-d751-437d-96ce-2d412e14e954",
+     "47b9e132-67d4-4666-a939-bcd89b5d1e06",
+     "8de7ad5f-9e23-4fd2-842a-9d59a4ba34c7",
+     "d803df0a-614b-4373-95e7-e9385d31f6cc",
+     "75cc18a6-2c29-428b-948e-85c1d667b775",
+     "e9ef4357-17f3-434f-810a-ba3f7b6376a0",
+     "fca7ee6b-2766-45af-b3cc-4faee8d91f85",
+     "38db2735-94ec-41f6-8825-b84efaf16852",
+     "b93432f6-1498-4e91-acff-f3f0cd056c24",
+     "6597b4af-28cb-4ac5-bae2-25c2f0a4b43f",
+     "ba34c210-fe04-46f4-95e7-2018ac0d7994",
+     "b47f5fe3-c65f-495f-bbec-d5c56b741fd3",
+     "e5c3dfff-732f-40a2-a9d9-f43d39b8c386",
+     "e530473d-8ec9-4359-b577-8be6ad557bb3"
+    ],
+    "format": {
+     "page_cover": "/images/page-cover/gradients_11.jpg",
+     "page_cover_position": 0.6,
+     "page_icon": "👩🏼‍💻"
+    },
+    "id": "0c322c33-381c-49bc-a508-3a451c334c39",
+    "parent_id": "e375c183-5037-435e-b169-e88d14a9ffa2",
+    "parent_table": "block",
+    "properties": {
+     "title": [
+      [
+       "Code Blocks"
+      ]
+     ]
+    },
+    "type": "page"
+   },
+   "17dbdb02-ff2d-4789-adba-e8d54e899d7d": {
+    "alive": true,
+    "content": [
+     "3f9d2716-89f3-4c16-9de0-7c6af58f9961",
+     "3cdbf037-ae0f-4eda-a07e-cf756d9fb47c"
+    ],
+    "id": "17dbdb02-ff2d-4789-adba-e8d54e899d7d",
+    "parent_id": "0c322c33-381c-49bc-a508-3a451c334c39",
+    "parent_table": "block",
+    "type": "column_list"
+   },
+   "3750b21d-bb98-4785-a3ac-46c919c2fcf8": {
+    "alive": true,
+    "id": "3750b21d-bb98-4785-a3ac-46c919c2fcf8",
+    "parent_id": "0c322c33-381c-49bc-a508-3a451c334c39",
+    "parent_table": "block",
+    "type": "text"
+   },
+   "38db2735-94ec-41f6-8825-b84efaf16852": {
+    "alive": true,
+    "id": "38db2735-94ec-41f6-8825-b84efaf16852",
+    "parent_id": "0c322c33-381c-49bc-a508-3a451c334c39",
+    "parent_table": "block",
+    "properties": {
+     "title": [
+      [
+       "Seen in the Wild"
+      ]
+     ]
+    },
+    "type": "header"
+   },
+   "3cdbf037-ae0f-4eda-a07e-cf756d9fb47c": {
+    "alive": true,
+    "content": [
+     "0262ba68-ebff-4d82-b38c-72125f2b2d5a"
+    ],
+    "format": {
+     "column_ratio": 0.5
+    },
+    "id": "3cdbf037-ae0f-4eda-a07e-cf756d9fb47c",
+    "parent_id": "17dbdb02-ff2d-4789-adba-e8d54e899d7d",
+    "parent_table": "block",
+    "type": "column"
+   },
+   "3f9d2716-89f3-4c16-9de0-7c6af58f9961": {
+    "alive": true,
+    "content": [
+     "d9b043ad-a0f7-4a9f-819f-7623a6695893",
+     "63e29482-720a-4593-a3a8-8ba8d8a6d0ff"
+    ],
+    "format": {
+     "column_ratio": 0.5
+    },
+    "id": "3f9d2716-89f3-4c16-9de0-7c6af58f9961",
+    "parent_id": "17dbdb02-ff2d-4789-adba-e8d54e899d7d",
+    "parent_table": "block",
+    "type": "column"
+   },
+   "47b9e132-67d4-4666-a939-bcd89b5d1e06": {
+    "alive": true,
+    "id": "47b9e132-67d4-4666-a939-bcd89b5d1e06",
+    "parent_id": "0c322c33-381c-49bc-a508-3a451c334c39",
+    "parent_table": "block",
+    "properties": {
+     "title": [
+      [
+       "Python"
+      ]
+     ]
+    },
+    "type": "sub_header"
+   },
+   "58d5b789-bf70-462d-a5f4-395a411e1018": {
+    "alive": true,
+    "id": "58d5b789-bf70-462d-a5f4-395a411e1018",
+    "parent_id": "0c322c33-381c-49bc-a508-3a451c334c39",
+    "parent_table": "block",
+    "type": "text"
+   },
+   "5bfd37eb-96ba-40e2-a8a2-0805e745dbb5": {
+    "alive": true,
+    "id": "5bfd37eb-96ba-40e2-a8a2-0805e745dbb5",
+    "parent_id": "0c322c33-381c-49bc-a508-3a451c334c39",
+    "parent_table": "block",
+    "properties": {
+     "title": [
+      [
+       "JSON \u0026 JavaScript"
+      ]
+     ]
+    },
+    "type": "sub_header"
+   },
+   "63e29482-720a-4593-a3a8-8ba8d8a6d0ff": {
+    "alive": true,
+    "id": "63e29482-720a-4593-a3a8-8ba8d8a6d0ff",
+    "parent_id": "3f9d2716-89f3-4c16-9de0-7c6af58f9961",
+    "parent_table": "block",
+    "type": "text"
+   },
+   "6597b4af-28cb-4ac5-bae2-25c2f0a4b43f": {
+    "alive": true,
+    "copied_from": "8e809cb6-81fd-425f-af92-e6ede5661129",
+    "format": {},
+    "id": "6597b4af-28cb-4ac5-bae2-25c2f0a4b43f",
+    "parent_id": "0c322c33-381c-49bc-a508-3a451c334c39",
+    "parent_table": "block",
+    "properties": {
+     "language": [
+      [
+       "JavaScript"
+      ]
+     ],
+     "title": [
+      [
+       "Participating",
+       [
+        [
+         "b"
+        ]
+       ]
+      ],
+      [
+       "\n216 investors\n94% invest in pre-seed + seed\n96% US-based investor\n19% angels\n81% venture capitalists\n6 investments made via tool"
+      ]
+     ]
+    },
+    "type": "code"
+   },
+   "75cc18a6-2c29-428b-948e-85c1d667b775": {
+    "alive": true,
+    "id": "75cc18a6-2c29-428b-948e-85c1d667b775",
+    "parent_id": "0c322c33-381c-49bc-a508-3a451c334c39",
+    "parent_table": "block",
+    "properties": {
+     "title": [
+      [
+       "Markdown"
+      ]
+     ]
+    },
+    "type": "sub_header"
+   },
+   "886d742a-c1f7-43dd-b033-e0b837c005c9": {
+    "alive": true,
+    "id": "886d742a-c1f7-43dd-b033-e0b837c005c9",
+    "parent_id": "0c322c33-381c-49bc-a508-3a451c334c39",
+    "parent_table": "block",
+    "properties": {
+     "title": [
+      [
+       "Common Languages"
+      ]
+     ]
+    },
+    "type": "header"
+   },
+   "8de7ad5f-9e23-4fd2-842a-9d59a4ba34c7": {
+    "alive": true,
+    "id": "8de7ad5f-9e23-4fd2-842a-9d59a4ba34c7",
+    "parent_id": "0c322c33-381c-49bc-a508-3a451c334c39",
+    "parent_table": "block",
+    "properties": {
+     "language": [
+      [
+       "Python"
+      ]
+     ],
+     "title": [
+      [
+       "# Program to display the Fibonacci sequence up to n-th term\n\nnterms = int(input(\"How many terms? \"))\n\n# first two terms\nn1, n2 = 0, 1\ncount = 0\n\n# check if the number of terms is valid\nif nterms \u003c= 0:\n   print(\"Please enter a positive integer\")\nelif nterms == 1:\n   print(\"Fibonacci sequence upto\",nterms,\":\")\n   print(n1)\nelse:\n   print(\"Fibonacci sequence:\")\n   while count \u003c nterms:\n       print(n1)\n       nth = n1 + n2\n       # update values\n       n1 = n2\n       n2 = nth\n       count += 1"
+      ]
+     ]
+    },
+    "type": "code"
+   },
+   "8ecce86d-084c-4364-856c-884536a58bae": {
+    "alive": true,
+    "id": "8ecce86d-084c-4364-856c-884536a58bae",
+    "parent_id": "0c322c33-381c-49bc-a508-3a451c334c39",
+    "parent_table": "block",
+    "type": "text"
+   },
+   "a1dbb3d4-d751-437d-96ce-2d412e14e954": {
+    "alive": true,
+    "id": "a1dbb3d4-d751-437d-96ce-2d412e14e954",
+    "parent_id": "0c322c33-381c-49bc-a508-3a451c334c39",
+    "parent_table": "block",
+    "type": "text"
+   },
+   "b47f5fe3-c65f-495f-bbec-d5c56b741fd3": {
+    "alive": true,
+    "id": "b47f5fe3-c65f-495f-bbec-d5c56b741fd3",
+    "parent_id": "0c322c33-381c-49bc-a508-3a451c334c39",
+    "parent_table": "block",
+    "properties": {
+     "title": [
+      [
+       "HTML-ish"
+      ]
+     ]
+    },
+    "type": "sub_header"
+   },
+   "b93432f6-1498-4e91-acff-f3f0cd056c24": {
+    "alive": true,
+    "copied_from": "b05b30a8-649b-4fdd-87a3-996014417c29",
+    "format": {},
+    "id": "b93432f6-1498-4e91-acff-f3f0cd056c24",
+    "parent_id": "0c322c33-381c-49bc-a508-3a451c334c39",
+    "parent_table": "block",
+    "properties": {
+     "title": [
+      [
+       "Invalid JavaScript"
+      ]
+     ]
+    },
+    "type": "sub_header"
+   },
+   "ba34c210-fe04-46f4-95e7-2018ac0d7994": {
+    "alive": true,
+    "id": "ba34c210-fe04-46f4-95e7-2018ac0d7994",
+    "parent_id": "0c322c33-381c-49bc-a508-3a451c334c39",
+    "parent_table": "block",
+    "type": "text"
+   },
+   "c7ba1666-4f6e-47b0-bd63-afff8ee9e9e6": {
+    "alive": true,
+    "id": "c7ba1666-4f6e-47b0-bd63-afff8ee9e9e6",
+    "parent_id": "0c322c33-381c-49bc-a508-3a451c334c39",
+    "parent_table": "block",
+    "properties": {
+     "title": [
+      [
+       "TypeScript"
+      ]
+     ]
+    },
+    "type": "sub_header"
+   },
+   "ca054824-1e95-48c4-8df5-4d6725083b1b": {
+    "alive": true,
+    "id": "ca054824-1e95-48c4-8df5-4d6725083b1b",
+    "parent_id": "0c322c33-381c-49bc-a508-3a451c334c39",
+    "parent_table": "block",
+    "properties": {
+     "language": [
+      [
+       "Bash"
+      ]
+     ],
+     "title": [
+      [
+       "#!/bin/bash\nfor (( counter=10; counter\u003e0; counter-- ))\ndo\necho -n \"$counter \"\ndone\nprintf \"\\n\""
+      ]
+     ]
+    },
+    "type": "code"
+   },
+   "cb36d9a9-c612-4e20-a11c-56dc6c65bc7b": {
+    "alive": true,
+    "format": {
+     "block_color": "gray"
+    },
+    "id": "cb36d9a9-c612-4e20-a11c-56dc6c65bc7b",
+    "parent_id": "0c322c33-381c-49bc-a508-3a451c334c39",
+    "parent_table": "block",
+    "type": "table_of_contents"
+   },
+   "ce622b67-4b5c-4242-aa06-7855943059b4": {
+    "alive": true,
+    "id": "ce622b67-4b5c-4242-aa06-7855943059b4",
+    "parent_id": "0c322c33-381c-49bc-a508-3a451c334c39",
+    "parent_table": "block",
+    "properties": {
+     "title": [
+      [
+       "Bash"
+      ]
+     ]
+    },
+    "type": "sub_header"
+   },
+   "d803df0a-614b-4373-95e7-e9385d31f6cc": {
+    "alive": true,
+    "id": "d803df0a-614b-4373-95e7-e9385d31f6cc",
+    "parent_id": "0c322c33-381c-49bc-a508-3a451c334c39",
+    "parent_table": "block",
+    "type": "text"
+   },
+   "d9b043ad-a0f7-4a9f-819f-7623a6695893": {
+    "alive": true,
+    "id": "d9b043ad-a0f7-4a9f-819f-7623a6695893",
+    "parent_id": "3f9d2716-89f3-4c16-9de0-7c6af58f9961",
+    "parent_table": "block",
+    "properties": {
+     "language": [
+      [
+       "JSON"
+      ]
+     ],
+     "title": [
+      [
+       "{\n  \"page_icon\": \"🔥\",\n  \"page_cover\": \"https://images.unsplash.com/photo-1532386236358-a33d8a9434e3?ixlib=rb-1.2.1\u0026q=85\u0026fm=jpg\u0026crop=entropy\u0026cs=srgb\",\n  \"page_cover_position\": 0.5\n}"
+      ]
+     ]
+    },
+    "type": "code"
+   },
+   "dbfaece0-3005-43fb-b310-ee94811d2217": {
+    "alive": true,
+    "id": "dbfaece0-3005-43fb-b310-ee94811d2217",
+    "parent_id": "0c322c33-381c-49bc-a508-3a451c334c39",
+    "parent_table": "block",
+    "properties": {
+     "language": [
+      [
+       "TypeScript"
+      ]
+     ],
+     "title": [
+      [
+       "/**\n * Base properties shared by all block types.\n */\nexport interface BaseBlock {\n  id: ID\n  version: number\n  created_time: number\n  last_edited_time: number\n  parent_id: ID\n  parent_table: string\n  alive: boolean\n  created_by_table: string\n  created_by_id: ID\n  last_edited_by_table: string\n  last_edited_by_id: ID\n  space_id?: ID\n  properties?: any\n  content?: ID[]\n  type: BlockType\n}"
+      ]
+     ]
+    },
+    "type": "code"
+   },
+   "e530473d-8ec9-4359-b577-8be6ad557bb3": {
+    "alive": true,
+    "id": "e530473d-8ec9-4359-b577-8be6ad557bb3",
+    "parent_id": "0c322c33-381c-49bc-a508-3a451c334c39",
+    "parent_table": "block",
+    "type": "text"
+   },
+   "e5c3dfff-732f-40a2-a9d9-f43d39b8c386": {
+    "alive": true,
+    "copied_from": "6619d652-48bd-4136-8b9f-7dbaef767b3b",
+    "format": {},
+    "id": "e5c3dfff-732f-40a2-a9d9-f43d39b8c386",
+    "parent_id": "0c322c33-381c-49bc-a508-3a451c334c39",
+    "parent_table": "block",
+    "properties": {
+     "language": [
+      [
+       "HTML"
+      ]
+     ],
+     "title": [
+      [
+       "🦄 Team Abstract\n\t\t☕ Tightrope Coffee\n\t\t\t\t✨ Mobile App\n\t\t\t\t✨ Landing Page\n\t\t\t\t✨ Kiosk UI"
+      ]
+     ]
+    },
+    "type": "code"
+   },
+   "e9ef4357-17f3-434f-810a-ba3f7b6376a0": {
+    "alive": true,
+    "id": "e9ef4357-17f3-434f-810a-ba3f7b6376a0",
+    "parent_id": "0c322c33-381c-49bc-a508-3a451c334c39",
+    "parent_table": "block",
+    "properties": {
+     "language": [
+      [
+       "Markdown"
+      ]
+     ],
+     "title": [
+      [
+       "All examples use this public [notion workspace](https://www.notion.so/Notion-Tests-067dd719a912471ea9a3ac10710e7fdf) which **aims to cover 100% of Notion's public functionality**.\n\n## Docs\n\n| Package                                   | NPM                                                                                                   | Docs                            | Description                                       |\n| ----------------------------------------- | ----------------------------------------------------------------------------------------------------- | ------------------------------- | ------------------------------------------------- |\n| [notion-client](./packages/notion-client) | [![NPM](https://img.shields.io/npm/v/notion-client.svg)](https://www.npmjs.com/package/notion-client) | [docs](./docs/notion-client.md) | TypeScript client for the unofficial Notion API.  |\n| [notion-types](./packages/notion-types)   | [![NPM](https://img.shields.io/npm/v/notion-types.svg)](https://www.npmjs.com/package/notion-types)   | [docs](./docs/notion-types.md)  | TypeScript types for core Notion data structures. |\n| [notion-utils](./packages/notion-utils)   | [![NPM](https://img.shields.io/npm/v/notion-utils.svg)](https://www.npmjs.com/package/notion-utils)   | [docs](./docs/notion-utils.md)  | Useful utilities for working with Notion data.    |\n\n## Related\n\n- [notion test suite](https://www.notion.so/saasifysh/Notion-Tests-067dd719a912471ea9a3ac10710e7fdf) - Comprehensive suite of public Notion pages to test individual features.\n- [react-notion](https://github.com/splitbee/react-notion) - React renderer for Notion data.\n\n## License\n\nMIT © [Travis Fischer](https://transitivebullsh.it)"
+      ]
+     ]
+    },
+    "type": "code"
+   },
+   "fca7ee6b-2766-45af-b3cc-4faee8d91f85": {
+    "alive": true,
+    "id": "fca7ee6b-2766-45af-b3cc-4faee8d91f85",
+    "parent_id": "0c322c33-381c-49bc-a508-3a451c334c39",
+    "parent_table": "block",
+    "type": "text"
+   }
+  },
+  "collection": {},
+  "collection_query": {},
+  "collection_view": {},
+  "custom_emojis": {}
+ }
+}

@@ -1,88 +1,138 @@
-/* Fullapp application chrome (top bar, home form). The Notion renderer
-   stylesheet is served separately from notion.StyleCSS(). */
+/* Application chrome. The page itself uses notion.StyleCSS(). */
+:root {
+  color-scheme: light dark;
+  --paper: light-dark(#fbf9f4, #14130f);
+  --surface: light-dark(#fff, #211f1a);
+  --ink: light-dark(#292622, #f6f1e5);
+  --muted: light-dark(#665f55, #c1b8a8);
+  --line: light-dark(#ded9cf, #444138);
+  --action: light-dark(#2949b8, #abbcff);
+  --button-text: light-dark(white, #131f54);
+  --notion-scroll-margin: 88px;
+}
+
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font: 16px/1.5 system-ui, sans-serif;
+}
 
 .fullapp-topbar {
   position: sticky;
   top: 0;
   z-index: 20;
-  display: grid;
-  grid-template-columns: max-content minmax(0, 1fr);
-  gap: var(--space-4);
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
   align-items: center;
-  padding: var(--space-3) max(var(--space-4), calc((100vw - 1120px) / 2));
-  border-bottom: 1px solid var(--border-subtle);
-  background: color-mix(in srgb, var(--bg-elev-1) 92%, transparent);
+  padding: 12px max(20px, calc((100% - 1060px) / 2));
+  border-bottom: 1px solid var(--line);
+  background: color-mix(in srgb, var(--paper) 94%, transparent);
   backdrop-filter: blur(10px);
 }
 
 .fullapp-brand {
-  color: var(--fg);
-  font-size: 14px;
+  display: inline-flex;
+  gap: 10px;
+  align-items: center;
+  min-height: 44px;
+  color: var(--ink);
   font-weight: 700;
+  letter-spacing: -0.03em;
   text-decoration: none;
+}
+
+.fullapp-brand svg {
+  color: var(--action);
 }
 
 .fullapp-topbar__form,
 .fullapp-form__row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
-  gap: var(--space-2);
+  gap: 10px;
+}
+
+.fullapp-topbar__form {
+  flex: 0 1 480px;
 }
 
 .fullapp-topbar input,
 .fullapp-form input {
   min-width: 0;
-  height: 40px;
-  padding: 0 var(--space-3);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  background: var(--bg-elev-2);
-  color: var(--fg);
+  padding: 0 14px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--surface);
+  color: var(--ink);
   font: inherit;
 }
 
 .fullapp-topbar button,
 .fullapp-form button {
-  height: 40px;
-  padding: 0 var(--space-4);
-  border: 1px solid var(--accent);
-  border-radius: var(--radius-md);
-  background: var(--accent);
-  color: white;
+  padding: 0 20px;
+  border: 0;
+  border-radius: 9px;
+  background: var(--action);
+  color: var(--button-text);
   font: inherit;
-  font-weight: 700;
+  font-weight: 650;
   cursor: pointer;
 }
 
+.fullapp-topbar :is(input, button) {
+  height: 44px;
+  box-sizing: border-box;
+}
+
+.fullapp-form :is(input, button) {
+  height: 50px;
+}
+
+.fullapp-topbar button:hover,
+.fullapp-form button:hover {
+  background: color-mix(in srgb, var(--action) 88%, var(--ink));
+}
+
+:is(.fullapp-topbar, .fullapp-form) :focus-visible {
+  outline: 3px solid var(--action);
+  outline-offset: 3px;
+}
+
 .fullapp-home {
-  display: grid;
-  gap: var(--space-5);
-  width: min(720px, calc(100% - 40px));
-  margin: clamp(56px, 16vh, 160px) auto;
+  width: min(600px, calc(100% - 40px));
+  margin: clamp(64px, 14vh, 150px) auto;
 }
 
 .fullapp-home h1 {
+  margin: 20px 0 10px;
+  font: 600 clamp(34px, 6vw, 54px)/1.1 Georgia, serif;
+  letter-spacing: -0.04em;
+  text-wrap: balance;
+}
+
+.fullapp-home p {
   margin: 0;
-  color: var(--fg);
-  font-size: 34px;
-  line-height: 1.15;
+  color: var(--muted);
+  text-wrap: pretty;
 }
 
 .fullapp-form {
   display: grid;
-  gap: var(--space-2);
+  gap: 8px;
+  margin-top: 32px;
 }
 
 .fullapp-form label {
-  color: var(--fg-muted);
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 650;
 }
 
-.fullapp-message {
-  margin: 0;
-  color: var(--danger);
-  font-weight: 650;
+.fullapp-home .fullapp-message {
+  margin-top: 24px;
+  color: light-dark(#a32c21, #ffb4ac);
 }
 
 .fullapp-visually-hidden {
@@ -90,18 +140,56 @@
   width: 1px;
   height: 1px;
   overflow: hidden;
-  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
   white-space: nowrap;
 }
 
-@media (max-width: 640px) {
-  .fullapp-topbar,
-  .fullapp-topbar__form,
+.notion-body {
+  width: min(720px, calc(100% - 40px));
+  margin: 36px auto 96px;
+}
+
+.notion-body--full-width {
+  width: min(1200px, calc(100% - 40px));
+}
+
+@media (max-width: 720px) {
+  .fullapp-topbar {
+    position: static;
+    gap: 6px;
+  }
+
+  .fullapp-topbar__form {
+    flex-basis: 100%;
+  }
+
   .fullapp-form__row {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .fullapp-topbar button {
+    padding-inline: 12px;
+  }
+
+  .notion-body {
+    margin-top: 20px;
+    --notion-scroll-margin: 1rem;
+    --notion-title-size: 34px;
+  }
+}
+
+@media print {
+  :root {
+    color-scheme: light;
+    --paper: white;
   }
 
   .fullapp-topbar {
-    position: static;
+    display: none;
+  }
+
+  .notion-body {
+    width: 100%;
+    margin: 0;
   }
 }

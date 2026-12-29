@@ -185,8 +185,8 @@ func TestComputedPlainTextVisitsNestedValuesOnce(t *testing.T) {
 	within(t, 5*time.Second, func() { computedPlainText(value) })
 }
 
-func TestCleanEquationTextIsLinear(t *testing.T) {
-	within(t, 5*time.Second, func() { cleanEquationText(strings.Repeat(")(", 1<<20) + `\`) })
+func TestEquationTextIsLinear(t *testing.T) {
+	within(t, 5*time.Second, func() { equationText(strings.Repeat(")(", 1<<20) + `\`) })
 }
 
 func formulaCall(name string, args ...any) map[string]any {

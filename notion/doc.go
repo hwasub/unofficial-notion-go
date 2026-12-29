@@ -1,7 +1,8 @@
 // Package notion is a safe static HTML renderer for public Notion page
 // snapshots.
 //
-// The renderer turns a Notion record map into sanitized, self-contained HTML.
+// The renderer turns a Notion record map into an HTML fragment.
+// Use RenderPageContext for cancellation. Media and embeds may use external URLs.
 // RenderPage is the entry point and takes a RenderInput describing the page, its
 // asset URLs, link paths, and render warnings; the emitted HTML escapes
 // untrusted text and only references URLs that pass the package's safety checks.

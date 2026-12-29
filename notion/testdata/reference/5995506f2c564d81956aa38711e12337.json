@@ -1,0 +1,215 @@
+{
+ "page_id": "5995506f-2c56-4d81-956a-a38711e12337",
+ "record_map": {
+  "block": {
+   "28392445-4266-4d82-b901-14ed13f1a998": {
+    "alive": true,
+    "id": "28392445-4266-4d82-b901-14ed13f1a998",
+    "parent_id": "cc652fca-a483-4309-8aae-eef41796f5cc",
+    "parent_table": "block",
+    "properties": {
+     "title": [
+      [
+       "This is the content inside."
+      ]
+     ]
+    },
+    "type": "text"
+   },
+   "344195d7-d369-438c-b209-eddc15245c8f": {
+    "alive": true,
+    "id": "344195d7-d369-438c-b209-eddc15245c8f",
+    "parent_id": "3a08b97d-ddfd-406b-9f80-99a6d363c7b6",
+    "parent_table": "block",
+    "properties": {
+     "title": [
+      [
+       "Content inside."
+      ]
+     ]
+    },
+    "type": "text"
+   },
+   "37323fac-7e00-4423-821b-4b633ba3a958": {
+    "alive": true,
+    "format": {
+     "block_color": "gray_background"
+    },
+    "id": "37323fac-7e00-4423-821b-4b633ba3a958",
+    "parent_id": "feea8a88-8f16-47e7-a2d8-036aa28a2d1b",
+    "parent_table": "block",
+    "properties": {
+     "title": [
+      [
+       "content inside of the toggle"
+      ]
+     ]
+    },
+    "type": "text"
+   },
+   "3a08b97d-ddfd-406b-9f80-99a6d363c7b6": {
+    "alive": true,
+    "content": [
+     "344195d7-d369-438c-b209-eddc15245c8f"
+    ],
+    "format": {
+     "toggleable": true
+    },
+    "id": "3a08b97d-ddfd-406b-9f80-99a6d363c7b6",
+    "parent_id": "5995506f-2c56-4d81-956a-a38711e12337",
+    "parent_table": "block",
+    "properties": {
+     "title": [
+      [
+       "Header 3",
+       [
+        [
+         "_"
+        ]
+       ]
+      ]
+     ]
+    },
+    "type": "sub_sub_header"
+   },
+   "508e8c71-138f-4719-8fde-485c773e7377": {
+    "alive": true,
+    "content": [
+     "965c55ff-9565-4336-95fa-d458c36f6641"
+    ],
+    "id": "508e8c71-138f-4719-8fde-485c773e7377",
+    "parent_id": "5995506f-2c56-4d81-956a-a38711e12337",
+    "parent_table": "block",
+    "properties": {
+     "title": [
+      [
+       "Normal Toggle"
+      ]
+     ]
+    },
+    "type": "toggle"
+   },
+   "5995506f-2c56-4d81-956a-a38711e12337": {
+    "alive": true,
+    "content": [
+     "feea8a88-8f16-47e7-a2d8-036aa28a2d1b",
+     "cc652fca-a483-4309-8aae-eef41796f5cc",
+     "3a08b97d-ddfd-406b-9f80-99a6d363c7b6",
+     "7e4c2f4f-95b4-413e-ae72-78616afcf74c",
+     "508e8c71-138f-4719-8fde-485c773e7377",
+     "76718f81-b5bf-4875-9441-3978bef0ceed"
+    ],
+    "format": {
+     "page_icon": "▶️"
+    },
+    "id": "5995506f-2c56-4d81-956a-a38711e12337",
+    "parent_id": "e375c183-5037-435e-b169-e88d14a9ffa2",
+    "parent_table": "block",
+    "properties": {
+     "title": [
+      [
+       "Toggles"
+      ]
+     ]
+    },
+    "type": "page"
+   },
+   "76718f81-b5bf-4875-9441-3978bef0ceed": {
+    "alive": true,
+    "id": "76718f81-b5bf-4875-9441-3978bef0ceed",
+    "parent_id": "5995506f-2c56-4d81-956a-a38711e12337",
+    "parent_table": "block",
+    "type": "text"
+   },
+   "7e4c2f4f-95b4-413e-ae72-78616afcf74c": {
+    "alive": true,
+    "id": "7e4c2f4f-95b4-413e-ae72-78616afcf74c",
+    "parent_id": "5995506f-2c56-4d81-956a-a38711e12337",
+    "parent_table": "block",
+    "type": "text"
+   },
+   "965c55ff-9565-4336-95fa-d458c36f6641": {
+    "alive": true,
+    "id": "965c55ff-9565-4336-95fa-d458c36f6641",
+    "parent_id": "508e8c71-138f-4719-8fde-485c773e7377",
+    "parent_table": "block",
+    "properties": {
+     "title": [
+      [
+       "Content inside here."
+      ]
+     ]
+    },
+    "type": "text"
+   },
+   "cc652fca-a483-4309-8aae-eef41796f5cc": {
+    "alive": true,
+    "content": [
+     "28392445-4266-4d82-b901-14ed13f1a998"
+    ],
+    "format": {
+     "toggleable": true
+    },
+    "id": "cc652fca-a483-4309-8aae-eef41796f5cc",
+    "parent_id": "5995506f-2c56-4d81-956a-a38711e12337",
+    "parent_table": "block",
+    "properties": {
+     "title": [
+      [
+       "Header",
+       [
+        [
+         "b"
+        ],
+        [
+         "h",
+         "yellow"
+        ]
+       ]
+      ],
+      [
+       " 2"
+      ]
+     ]
+    },
+    "type": "sub_header"
+   },
+   "feea8a88-8f16-47e7-a2d8-036aa28a2d1b": {
+    "alive": true,
+    "content": [
+     "37323fac-7e00-4423-821b-4b633ba3a958"
+    ],
+    "format": {
+     "toggleable": true
+    },
+    "id": "feea8a88-8f16-47e7-a2d8-036aa28a2d1b",
+    "parent_id": "5995506f-2c56-4d81-956a-a38711e12337",
+    "parent_table": "block",
+    "properties": {
+     "title": [
+      [
+       "This is a "
+      ],
+      [
+       "toggle",
+       [
+        [
+         "a",
+         "https://transitivebullsh.it"
+        ]
+       ]
+      ],
+      [
+       " Header 1"
+      ]
+     ]
+    },
+    "type": "header"
+   }
+  },
+  "collection": {},
+  "collection_query": {},
+  "collection_view": {},
+  "custom_emojis": {}
+ }
+}

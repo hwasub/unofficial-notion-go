@@ -58,7 +58,7 @@ func TestRenderPageShowsBlockTimesInCallerLocation(t *testing.T) {
 				assertContains(t, html, `<td>`+want+`</td>`)
 			}
 			// The author wrote this one down, so it is not converted.
-			assertContains(t, html, `<time datetime="2026-06-01">Jun 1, 2026 4:00 PM</time>`)
+			assertContains(t, html, `<time datetime="2026-06-01T16:00">Jun 1, 2026 4:00 PM</time>`)
 			if tc.location != nil {
 				assertNotContains(t, html, "UTC")
 			}
