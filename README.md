@@ -59,9 +59,10 @@ func main() {
 ```
 
 This prints a fragment with the page title, content and capture warnings.
-By default the renderer keeps temporary Notion file URLs out of link
-destinations and media sources. It preserves author text, including
-captions and alt text. Use the starter for images and navigation.
+With the default client, `RenderURL` skips file signing. It keeps temporary
+Notion file URLs out of link destinations and media sources and preserves
+author text, including captions and alt text. Use the starter for images
+and navigation.
 
 ## Common tasks
 

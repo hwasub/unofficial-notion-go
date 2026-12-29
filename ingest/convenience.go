@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"github.com/hwasub/unofficial-notion-go/notion"
+	"github.com/hwasub/unofficial-notion-go/notionapi"
 )
 
 // Fetch applies the request's overrides to StandardLimits and fetches a page.
@@ -14,10 +15,18 @@ func Fetch(ctx context.Context, request FetchRequest, opts FetchOptions) (*Snaps
 	return FetchSnapshot(ctx, request, RequestLimitsForRequest(request, StandardLimits()), opts)
 }
 
+type renderClient struct{ *notionapi.Client }
+
+func (renderClient) AddSignedURLs(context.Context, map[string]any, []string) error { return nil }
+
 // RenderURL fetches a public page with standard limits and returns its HTML
-// fragment, including warnings. It does not download assets or publish signed
-// URLs. For local media or custom page links, use Fetch and RenderSnapshot.
+// fragment, including warnings. Its default client skips asset signing.
+// A caller-supplied client still receives AddSignedURLs. For local media or
+// custom page links, use Fetch and RenderSnapshot.
 func RenderURL(ctx context.Context, url string, opts FetchOptions) (string, error) {
+	if opts.Client == nil {
+		opts.Client = renderClient{notionapi.New(notionapi.WithMaxResponseBytes(defaultMaxResponseBytes))}
+	}
 	fetched, err := Fetch(ctx, FetchRequest{URL: url}, opts)
 	if err != nil {
 		return "", err
