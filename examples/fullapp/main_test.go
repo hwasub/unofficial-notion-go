@@ -173,8 +173,27 @@ func TestPagesCarrySecurityHeaders(t *testing.T) {
 	if got := recorder.Header().Get("X-Content-Type-Options"); got != "nosniff" {
 		t.Errorf("X-Content-Type-Options = %q", got)
 	}
-	if body := recorder.Body.String(); strings.Count(body, `integrity="sha384-`) != 2 {
-		t.Errorf("KaTeX files lack an integrity hash: %s", body)
+}
+
+func TestDocumentLoadsOnlyRequiredAssets(t *testing.T) {
+	for _, body := range []string{homeDocument("", ""), homeDocument("Invalid link", "bad")} {
+		if !strings.Contains(body, "/static/fullapp.css") || strings.Contains(body, "/static/notion.") || strings.Contains(body, "cdn.jsdelivr.net") {
+			t.Error("the form should load only fullapp.css")
+		}
+	}
+	plain := document("Page", "", "<p>Text</p>", true)
+	if !strings.Contains(plain, "/static/notion.css") || !strings.Contains(plain, "/static/notion.js") || strings.Contains(plain, "cdn.jsdelivr.net") {
+		t.Error("a text page should load the reader without KaTeX")
+	}
+	for _, equation := range []string{`<div class="notion-equation" role="math"></div>`, `<span class="notion-equation notion-equation--inline" role="math"></span>`} {
+		body := document("Page", "", equation, true)
+		if strings.Count(body, `integrity="sha384-`) != 2 || !strings.Contains(body, katexCSSIntegrity) || !strings.Contains(body, katexJSIntegrity) {
+			t.Errorf("KaTeX files lack an integrity hash: %s", body)
+		}
+		katex := strings.Index(body, katexJSURL)
+		if !strings.Contains(body, katexCSSURL) || katex < 0 || katex >= strings.Index(body, "/static/notion.js") {
+			t.Error("KaTeX must load before the reader script")
+		}
 	}
 }
 
@@ -254,7 +273,7 @@ func TestPartialCollectionWarning(t *testing.T) {
 		},
 	}
 	html, err := (&app{}).renderSnapshot(t.Context(), s)
-	if err != nil || !strings.Contains(html, "asset download warnings") || !strings.Contains(html, "Collection data is incomplete") {
+	if err != nil || !strings.Contains(html, "<li>1 asset download warning</li>") || !strings.Contains(html, "Collection data is incomplete") {
 		t.Fatalf("rendered warning = %s, %v", html, err)
 	}
 }

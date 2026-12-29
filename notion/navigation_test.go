@@ -59,3 +59,40 @@ func TestRequestedAnchorAndMissingRelations(t *testing.T) {
 	assertContains(t, got, "3 linked pages")
 	assertNotContains(t, got, ">Page<")
 }
+
+func TestDirectSubpageLinksSkipDeniedAliasesAndSuggestedMentions(t *testing.T) {
+	const (
+		root   = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
+		denied = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"
+		child  = "cccccccc-cccc-cccc-cccc-cccccccccccc"
+	)
+	raw := marshalRecordMap(t, map[string]any{
+		root:    map[string]any{"id": root, "type": "page", "content": []string{"alias", "text"}},
+		"alias": map[string]any{"id": "alias", "type": "alias", "format": map[string]any{"alias_pointer": map[string]any{"id": strings.ReplaceAll(denied, "-", "")}}},
+		denied:  map[string]any{"id": denied, "role": "none"},
+		"text": map[string]any{"id": "text", "type": "text", "properties": map[string]any{
+			"title": [][]any{{"‣", [][]any{{"p", child}, {"si", "draft"}}}},
+		}},
+		child: map[string]any{"id": child, "type": "page", "parent_id": root},
+	})
+	if links, err := DirectSubpageLinks(raw, root); err != nil || len(links) != 0 {
+		t.Errorf("expected no direct links, got %v, %v", links, err)
+	}
+}
+
+func TestDirectSubpageLinksFollowSyncedContentOnce(t *testing.T) {
+	const child = "cccccccc-cccc-cccc-cccc-cccccccccccc"
+	ref := func(id string) map[string]any {
+		return map[string]any{"id": id, "type": "transclusion_reference", "format": map[string]any{"transclusion_reference_pointer": map[string]any{"id": "source"}}}
+	}
+	raw := marshalRecordMap(t, map[string]any{
+		"root":  map[string]any{"id": "root", "type": "page", "content": []string{"first", "second"}},
+		"first": ref("first"), "second": ref("second"),
+		"source": map[string]any{"id": "source", "type": "transclusion_container", "content": []string{"first", child}},
+		child:    map[string]any{"id": child, "type": "page", "properties": map[string]any{"title": [][]string{{"Synced child"}}}},
+	})
+	links, err := DirectSubpageLinks(raw, "root")
+	if err != nil || len(links) != 1 || links[0] != (SubpageLink{child, "Synced child"}) {
+		t.Errorf("expected the synced child once, got %v, %v", links, err)
+	}
+}

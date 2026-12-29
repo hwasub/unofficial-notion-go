@@ -435,7 +435,7 @@ func homeDocument(message, currentURL string) string {
 	return document("Notion reader", currentURL, out.String(), false)
 }
 
-func document(title, currentURL, body string, showForm bool) string {
+func document(title, currentURL, body string, readerPage bool) string {
 	escapedTitle := html.EscapeString(firstNonEmpty(title, "Rendered Notion page"))
 	var out strings.Builder
 	out.WriteString(`<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">`)
@@ -443,22 +443,28 @@ func document(title, currentURL, body string, showForm bool) string {
 	out.WriteString(`<title>`)
 	out.WriteString(escapedTitle)
 	out.WriteString(`</title>`)
-	out.WriteString(`<link rel="stylesheet" href="/static/notion.css">`)
+	if readerPage {
+		out.WriteString(`<link rel="stylesheet" href="/static/notion.css">`)
+	}
 	out.WriteString(`<link rel="stylesheet" href="/static/fullapp.css">`)
-	out.WriteString(`<link rel="stylesheet" href="`)
-	out.WriteString(katexCSSURL)
-	out.WriteString(`" integrity="`)
-	out.WriteString(katexCSSIntegrity)
-	out.WriteString(`" crossorigin="anonymous">`)
-	out.WriteString(`<script defer src="`)
-	out.WriteString(katexJSURL)
-	out.WriteString(`" integrity="`)
-	out.WriteString(katexJSIntegrity)
-	out.WriteString(`" crossorigin="anonymous"></script>`)
-	out.WriteString(`<script defer src="/static/notion.js"></script>`)
+	if readerPage && strings.Contains(body, `class="notion-equation`) {
+		out.WriteString(`<link rel="stylesheet" href="`)
+		out.WriteString(katexCSSURL)
+		out.WriteString(`" integrity="`)
+		out.WriteString(katexCSSIntegrity)
+		out.WriteString(`" crossorigin="anonymous">`)
+		out.WriteString(`<script defer src="`)
+		out.WriteString(katexJSURL)
+		out.WriteString(`" integrity="`)
+		out.WriteString(katexJSIntegrity)
+		out.WriteString(`" crossorigin="anonymous"></script>`)
+	}
+	if readerPage {
+		out.WriteString(`<script defer src="/static/notion.js"></script>`)
+	}
 	out.WriteString(`</head><body><header class="fullapp-topbar">`)
 	out.WriteString(`<a class="fullapp-brand" href="/"><svg width="28" height="28" viewBox="0 0 28 28" fill="none" aria-hidden="true"><rect width="28" height="28" rx="7" fill="currentColor"/><path d="M7 8h5l2 2 2-2h5v12h-5l-2 2-2-2H7zM14 10v12" stroke="var(--paper)" stroke-width="1.6" stroke-linejoin="round"/></svg>Notion reader</a>`)
-	if showForm {
+	if readerPage {
 		out.WriteString(`<form class="fullapp-topbar__form" action="/render" method="get">`)
 		out.WriteString(`<label class="fullapp-visually-hidden" for="topbar-url">Public Notion URL</label>`)
 		out.WriteString(`<input id="topbar-url" name="url" type="url" autocomplete="url" value="`)

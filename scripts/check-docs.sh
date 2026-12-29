@@ -1,6 +1,13 @@
 #!/bin/sh
 # Run from the module root. Compile examples without contacting Notion.
 set -eu
+latest=$(awk '/^### v[0-9]/ {print $2; exit}' CHANGELOG.md)
+pin=$(awk -F@ '/^go get github[.]com\/hwasub\/unofficial-notion-go@/ {print $2}' README.md)
+if [ -z "$latest" ] || [ "$pin" != "$latest" ]; then
+    echo "README.md install version '$pin' must match the latest CHANGELOG.md release '$latest'" >&2
+    exit 1
+fi
+
 dir=$(mktemp -d)
 trap 'rm -rf "$dir"' EXIT
 awk -v dir="$dir" '

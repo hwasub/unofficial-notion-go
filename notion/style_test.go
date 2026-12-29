@@ -47,6 +47,8 @@ func TestStyleLayout(t *testing.T) {
 		"stacked columns":     `(?s)@media \(max-width: 640px\).*?\.notion-column-list\s*\{[^}]*flex-direction: column;`,
 		"narrow lists":        `(?s)@media \(max-width: 640px\).*?\.notion-collection-list__item\s*\{[^}]*grid-template-columns: 1fr;`,
 		"border box":          `\.notion-body \*[^{}]*\{[^}]*box-sizing: border-box;`,
+		"title direction":     `\.notion-body h1\.notion-page-title\s*\{[^}]*unicode-bidi: plaintext;`,
+		"list gutter":         `\.notion-body li\[dir="auto"\]\s*\{[^}]*margin-inline-start: var\(--space-6\);`,
 		"marker":              `\.notion-toggle-heading > summary\s*\{[^}]*list-style-position: inside;`,
 		"contained database":  `\.notion-collection \.notion-table-wrap\s*\{[^}]*width: var\(--notion-table-width, 100%\);`,
 		"inline code":         `\.notion-body :not\(pre\) > code\s*\{[^}]*background:`,

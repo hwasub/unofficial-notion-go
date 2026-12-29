@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/hwasub/unofficial-notion-go/notion"
+	"github.com/hwasub/unofficial-notion-go/notionapi"
 )
 
 const exampleID = "1ad6e61c-f824-80c9-a6c4-d251043457d3"
@@ -95,5 +96,26 @@ func TestRenderURLForwardsCancellation(t *testing.T) {
 	html, err := RenderURL(ctx, exampleID, FetchOptions{Client: client})
 	if html != "" || !errors.Is(err, context.Canceled) {
 		t.Errorf("canceled render returned %d bytes and %v", len(html), err)
+	}
+}
+
+func TestRenderClientSkipsAssetSigning(t *testing.T) {
+	api := newFakeNotion(t)
+	api.page(map[string]any{
+		exampleID: boxedBlock(exampleID, "page", map[string]any{"format": map[string]any{"page_icon": "attachment:icon:star.png"}}),
+	}, nil)
+	client := notionapi.New(notionapi.WithAPIBaseURL(api.server.URL))
+	for _, tc := range []struct {
+		client   PageClient
+		requests int64
+	}{
+		{renderClient{client}, 1},
+		{client, 2},
+	} {
+		api.requests.Store(0)
+		_, err := RenderURL(t.Context(), exampleID, FetchOptions{Client: tc.client})
+		if err != nil || api.requests.Load() != tc.requests {
+			t.Errorf("%T made %d requests, want %d, error %v", tc.client, api.requests.Load(), tc.requests, err)
+		}
 	}
 }

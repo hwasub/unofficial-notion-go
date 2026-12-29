@@ -1095,6 +1095,12 @@ func normalizeRenderWarnings(warnings []RenderWarning) []RenderWarning {
 }
 
 func renderWarningText(warning RenderWarning, loc RenderInput) string {
+	counted := func(key, singular, plural string) string {
+		if warning.Count <= 1 {
+			return "1 " + loc.t(key, singular)
+		}
+		return fmt.Sprintf("%d %s", warning.Count, loc.t(key, plural))
+	}
 	switch warning.Kind {
 	case RenderWarningMalformedBlocks:
 		if warning.Count == 1 {
@@ -1102,9 +1108,9 @@ func renderWarningText(warning RenderWarning, loc RenderInput) string {
 		}
 		return fmt.Sprintf("%d %s", warning.Count, loc.t("notion.warn_malformed_blocks", "malformed blocks skipped"))
 	case RenderWarningFetchErrors:
-		return fmt.Sprintf("%d %s", max(warning.Count, 1), loc.t("notion.warn_fetch", "fetch warnings"))
+		return counted("notion.warn_fetch", "fetch warning", "fetch warnings")
 	case RenderWarningAssetDownloadErrors:
-		return fmt.Sprintf("%d %s", max(warning.Count, 1), loc.t("notion.warn_asset_download", "asset download warnings"))
+		return counted("notion.warn_asset_download", "asset download warning", "asset download warnings")
 	case RenderWarningAssetsTruncated:
 		return loc.t("notion.warn_assets_truncated", "Asset limit reached; some media may be unavailable.")
 	case RenderWarningBlocksTruncated:

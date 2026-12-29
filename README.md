@@ -18,7 +18,7 @@ Use Go 1.27 or later. Pin the release in your Go module and review the
 [changelog](CHANGELOG.md) before upgrading.
 
 ```sh
-go get github.com/hwasub/unofficial-notion-go@v0.2.13
+go get github.com/hwasub/unofficial-notion-go@v0.2.15
 ```
 
 To try the reader without writing code, run this command from the repository
@@ -59,9 +59,10 @@ func main() {
 ```
 
 This prints a fragment with the page title, content and capture warnings.
-By default the renderer keeps temporary Notion file URLs out of link
-destinations and media sources. It preserves author text, including
-captions and alt text. Use the starter for images and navigation.
+With the default client, `RenderURL` skips file signing. It keeps temporary
+Notion file URLs out of link destinations and media sources and preserves
+author text, including captions and alt text. Use the starter for images
+and navigation.
 
 ## Common tasks
 
