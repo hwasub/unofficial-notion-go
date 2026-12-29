@@ -157,10 +157,7 @@
 
   var collectionLightboxIndex = -1;
   var collectionLightboxTrigger = null;
-
-  function collectionLightboxButtons() {
-    return Array.from(document.querySelectorAll("[data-collection-lightbox]"));
-  }
+  var collectionLightboxItems = [];
 
   function collectionLightboxLabels() {
     var source = document.querySelector("[data-collection-lightbox-labels]");
@@ -216,8 +213,12 @@
   }
 
   function openCollectionLightbox(trigger) {
-    var buttons = collectionLightboxButtons();
-    collectionLightboxIndex = Math.max(0, buttons.indexOf(trigger));
+    collectionLightboxItems = Array.from(document.querySelectorAll("[data-collection-lightbox]")).filter(function (item) {
+      return item === trigger || (item.checkVisibility
+        ? item.checkVisibility({ visibilityProperty: true })
+        : item.getClientRects().length > 0);
+    });
+    collectionLightboxIndex = collectionLightboxItems.indexOf(trigger);
     collectionLightboxTrigger = trigger;
     renderCollectionLightbox();
     var closeButton = document.querySelector(".collection-lightbox:not([hidden]) [data-lightbox-action='close']");
@@ -225,8 +226,7 @@
   }
 
   function renderCollectionLightbox() {
-    var buttons = collectionLightboxButtons();
-    var trigger = buttons[collectionLightboxIndex];
+    var trigger = collectionLightboxItems[collectionLightboxIndex];
     if (!trigger) return;
 
     var source = trigger.getAttribute("data-full-src") || trigger.getAttribute("href");
@@ -268,14 +268,14 @@
       collectionLightboxTrigger.focus();
     }
     collectionLightboxTrigger = null;
+    collectionLightboxItems = [];
     collectionLightboxIndex = -1;
   }
 
   function stepCollectionLightbox(delta) {
-    var buttons = collectionLightboxButtons();
-    if (buttons.length === 0 || collectionLightboxIndex < 0) return;
-    collectionLightboxIndex = (collectionLightboxIndex + delta + buttons.length) % buttons.length;
-    collectionLightboxTrigger = buttons[collectionLightboxIndex];
+    var count = collectionLightboxItems.length;
+    if (!count || collectionLightboxIndex < 0) return;
+    collectionLightboxIndex = (collectionLightboxIndex + delta + count) % count;
     renderCollectionLightbox();
   }
 
