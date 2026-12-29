@@ -33,7 +33,6 @@ func Estimate(data []byte) (size int64, ok bool) {
 		items    [MaxDepth + 1]int32 // values so far in each open array or object
 		isObject [MaxDepth + 1]bool
 		depth    int
-		inString bool
 		inToken  bool // within a number, true, false or null
 	)
 	value := func() {
@@ -43,26 +42,23 @@ func Estimate(data []byte) (size int64, ok bool) {
 	}
 	for i := 0; i < len(data); i++ {
 		ch := data[i]
-		if inString {
-			switch ch {
-			case '\\':
-				i++
-				size++
-			case '"':
-				inString = false
-			default:
-				size++
-			}
-			continue
-		}
 		switch ch {
 		case '"':
 			inToken = false
 			size += decodedTextHeader
-			inString = true
 			if !isObject[depth] {
 				value()
 			}
+			// Skip a run of text without dispatching each byte through
+			// the structural scanner. An escape counts as one byte.
+			start := i + 1
+			for i++; i < len(data) && data[i] != '"'; i++ {
+				if data[i] == '\\' && i+1 < len(data) {
+					i++
+					size--
+				}
+			}
+			size += int64(i - start)
 		case '{', '[':
 			inToken = false
 			if !isObject[depth] {

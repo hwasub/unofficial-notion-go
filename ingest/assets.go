@@ -14,9 +14,10 @@ import (
 )
 
 type blockAsset struct {
-	BlockID   string
-	Source    string
-	SignedURL string
+	CollectionID string
+	BlockID      string
+	Source       string
+	SignedURL    string
 }
 
 // Bounds on what a page may name as assets. A page reaches neither unless it
@@ -29,8 +30,8 @@ const (
 
 // CollectAssets discovers the Notion-hosted assets referenced by a page,
 // returning one AssetSnapshot per asset in a stable order: page content first
-// (following collection-query result order for collection views), then any
-// remaining blocks by ID, then custom emojis. Only Notion-hosted sources are
+// (following collection-query result order for collection views), then icons
+// of linked pages and custom emojis. Only Notion-hosted sources are
 // included; assets without a usable source or signed URL are skipped. It
 // returns the first 10,000 assets of a page that names more.
 func CollectAssets(recordMap NormalizedRecordMap, pageID string) []AssetSnapshot {
@@ -42,53 +43,14 @@ func CollectAssets(recordMap NormalizedRecordMap, pageID string) []AssetSnapshot
 // which is larger than len(assets) when the page names more than are returned.
 func collectAssets(recordMap NormalizedRecordMap, pageID string) (assets []AssetSnapshot, total int) {
 	blocks := recordMap.Block
-	seen := map[string]struct{}{}
-	orderedBlocks := []map[string]any{}
-	addBlock := func(block map[string]any) {
-		if block == nil {
-			return
-		}
-		id := notionrecordmap.StringValue(block["id"])
-		if id == "" {
-			return
-		}
-		if _, ok := seen[id]; ok {
-			return
-		}
-		seen[id] = struct{}{}
-		orderedBlocks = append(orderedBlocks, block)
-	}
-	contentIDs := PageContentIDs(recordMap, pageID)
-	for _, id := range contentIDs {
-		addBlock(blocks[id])
-	}
-	collectionOrder := collectionQueryBlockIDs(recordMap, contentIDs)
-	collectionOrderSet := map[string]struct{}{}
-	for _, id := range collectionOrder {
-		collectionOrderSet[id] = struct{}{}
-	}
-	collectionOrderEmitted := false
-	keys := make([]string, 0, len(blocks))
-	for key := range blocks {
-		keys = append(keys, key)
-	}
-	sort.Strings(keys)
-	for _, key := range keys {
-		if _, ok := collectionOrderSet[key]; ok {
-			if !collectionOrderEmitted {
-				for _, id := range collectionOrder {
-					addBlock(blocks[id])
-				}
-				collectionOrderEmitted = true
-			}
-			continue
-		}
-		addBlock(blocks[key])
-	}
-
+	raw := map[string]any{"block": asTable(blocks), "collection_view": asTable(recordMap.CollectionView), "collection_query": recordMap.CollectionQuery, "collection": asTable(recordMap.Collection)}
+	scoped, ids := notionrecordmap.PageAssets(raw, pageID)
+	visible := notionrecordmap.AsMap(scoped["block"])
 	assets = []AssetSnapshot{}
-	for _, block := range orderedBlocks {
-		found, more := blockAssets(recordMap, block, maxCollectedAssets-len(assets))
+	now := time.Now()
+	for _, id := range ids {
+		block := notionrecordmap.GetBlockValue(visible[id])
+		found, more := blockAssets(recordMap, scoped, block, maxCollectedAssets-len(assets))
 		total += more
 		for _, asset := range found {
 			if asset.Source == "" && asset.SignedURL == "" {
@@ -98,37 +60,32 @@ func collectAssets(recordMap NormalizedRecordMap, pageID string) (assets []Asset
 			if len(assets) >= maxCollectedAssets {
 				continue
 			}
+			download := notionrecordmap.FirstNonEmpty(asset.SignedURL, asset.Source)
+			source := notionasset.Source(asset.Source)
+			if notionasset.NeedsProxy(download, now) {
+				download = notionImageProxyURL(block, source, asset.CollectionID)
+			}
 			assets = append(assets, AssetSnapshot{
 				BlockID:   asset.BlockID,
 				PageID:    notionid.NormalizeBlockID(pageID),
 				Type:      notionrecordmap.StringValue(block["type"]),
-				Source:    asset.Source,
-				SignedURL: notionrecordmap.FirstNonEmpty(asset.SignedURL, asset.Source),
+				Source:    source,
+				SignedURL: download,
 				Filename:  filenameFromURL(notionrecordmap.FirstNonEmpty(asset.SignedURL, asset.Source)),
 			})
 		}
 	}
-	emojis, more := customEmojiAssets(recordMap, pageID, maxCollectedAssets-len(assets))
+	emojis, more := customEmojiAssets(recordMap, pageID, maxCollectedAssets-len(assets), notionrecordmap.EmojiReferences(scoped), now)
 	assets = append(assets, emojis...)
 	total += len(emojis) + more
-	now := time.Now()
-	for i := range assets {
-		assets[i].Source = notionasset.Source(assets[i].Source)
-		if assets[i].SignedURL == "" || strings.HasPrefix(assets[i].SignedURL, "attachment:") || notionasset.Expired(assets[i].SignedURL, now) {
-			blockID := strings.SplitN(assets[i].BlockID, ":", 2)[0]
-			if assets[i].Type == "custom_emoji" {
-				blockID = assets[i].PageID
-			}
-			assets[i].SignedURL = notionImageProxyURL(blocks[blockID], assets[i].Source)
-		}
-	}
 	return assets, total
 }
 
 // CollectionQueryBlockIDs returns the normalized block IDs of collection
 // records referenced by the collection-view blocks on a page, in the order the
-// queries report them. It is used to order collection rows consistently when
-// collecting assets.
+// queries report them.
+//
+// Deprecated: Use CollectAssets for ordered files from visible database rows.
 func CollectionQueryBlockIDs(recordMap NormalizedRecordMap, pageID string) []string {
 	return collectionQueryBlockIDs(recordMap, PageContentIDs(recordMap, pageID))
 }
@@ -141,20 +98,15 @@ func collectionQueryBlockIDs(recordMap NormalizedRecordMap, contentIDs []string)
 		if blockType != "collection_view" && blockType != "collection_view_page" {
 			continue
 		}
-		collectionID := blockCollectionID(recordMap, block)
-		if collectionID == "" {
-			continue
-		}
+		fallback := blockCollectionID(recordMap, block)
 		byCollection := notionrecordmap.AsMap(recordMap.CollectionQuery)
-		viewQueries := notionrecordmap.AsMap(byCollection[collectionID])
-		if viewQueries == nil {
-			continue
-		}
 		for _, rawViewID := range notionrecordmap.AsSlice(block["view_ids"]) {
 			viewID := notionid.NormalizeBlockID(rawViewID)
 			if viewID == "" {
 				continue
 			}
+			collectionID := notionrecordmap.ViewCollectionID(recordMap.CollectionView[viewID], fallback)
+			viewQueries := notionrecordmap.AsMap(byCollection[notionrecordmap.RecordKey(byCollection, collectionID)])
 			query := notionrecordmap.AsMap(viewQueries[viewID])
 			if query == nil {
 				continue
@@ -187,78 +139,40 @@ func collectionQueryResultBlockIDs(query map[string]any) []string {
 
 // blockAssets returns the assets of block. It builds at most room of the files
 // that the properties name and returns the number of the others as more.
-func blockAssets(recordMap NormalizedRecordMap, block map[string]any, room int) (assets []blockAsset, more int) {
-	propertyAssets, more := propertyFileAssets(recordMap, block, room)
-	return blockAssetsWith(recordMap, block, propertyAssets), more
-}
-
-func blockAssetsWith(recordMap NormalizedRecordMap, block map[string]any, propertyAssets []blockAsset) []blockAsset {
-	blockType := notionrecordmap.StringValue(block["type"])
-	switch blockType {
-	case "page":
-		assets := append([]blockAsset{}, propertyAssets...)
-		format := notionrecordmap.AsMap(block["format"])
-		if cover := notionHostedAssetSourceValue(format["page_cover"]); cover != "" {
-			assets = append(assets, blockAsset{
-				BlockID:   notionrecordmap.StringValue(block["id"]),
-				Source:    cover,
-				SignedURL: notionasset.DownloadURL(signedURLForBlock(recordMap, block)),
-			})
-		}
-		if icon := notionHostedAssetSourceValue(format["page_icon"]); icon != "" {
-			assets = append(assets, blockAsset{
-				BlockID:   notionrecordmap.StringValue(block["id"]) + ":icon",
-				Source:    icon,
-				SignedURL: notionrecordmap.FirstNonEmpty(notionasset.DownloadURL(signedURLForBlockRole(recordMap, block, "icon")), notionImageProxyURL(block, icon)),
-			})
-		}
-		return assets
-	case "callout":
-		return append(roleVisualAssets(recordMap, block, []roleVisualAsset{{FormatKey: "page_icon", Role: "icon"}}), propertyAssets...)
-	case "bookmark", "embed", "external_object_instance":
-		return append(roleVisualAssets(recordMap, block, []roleVisualAsset{
-			{FormatKey: "bookmark_icon", Role: "icon"},
-			{FormatKey: "bookmark_cover", Role: "cover"},
-		}), propertyAssets...)
-	}
-	switch blockType {
-	case "image", "file", "pdf", "video", "audio":
-	default:
-		return propertyAssets
-	}
-	properties := notionrecordmap.AsMap(block["properties"])
-	source := notionHostedAssetSourceValue(notionrecordmap.FirstPropertyText(properties["source"]))
-	signedURL := notionHostedAssetSourceValue(signedURLForBlock(recordMap, block))
-	if source == "" && signedURL == "" {
-		return propertyAssets
-	}
-	return append([]blockAsset{{BlockID: notionrecordmap.StringValue(block["id"]), Source: source, SignedURL: signedURL}}, propertyAssets...)
-}
-
-type roleVisualAsset struct {
-	FormatKey string
-	Role      string
-}
-
-func roleVisualAssets(recordMap NormalizedRecordMap, block map[string]any, roles []roleVisualAsset) []blockAsset {
-	format := notionrecordmap.AsMap(block["format"])
-	assets := []blockAsset{}
-	for _, role := range roles {
-		source := notionHostedAssetSourceValue(format[role.FormatKey])
+func blockAssets(rm NormalizedRecordMap, scoped, block map[string]any, room int) ([]blockAsset, int) {
+	properties, more := propertyFileAssets(rm, block, room)
+	id := notionrecordmap.StringValue(block["id"])
+	var visuals []blockAsset
+	for _, visual := range notionrecordmap.Visuals(scoped, block) {
+		source := notionHostedAssetSourceValue(visual.Source)
 		if source == "" {
 			continue
 		}
-		assets = append(assets, blockAsset{
-			BlockID: notionrecordmap.StringValue(block["id"]) + ":" + role.Role,
-			Source:  source,
-			SignedURL: notionrecordmap.FirstNonEmpty(
-				notionHostedAssetSourceValue(signedURLForBlockRole(recordMap, block, role.Role)),
-				notionHostedAssetSourceValue(signedURLForSource(recordMap, source)),
-				notionImageProxyURL(block, source),
-			),
-		})
+		key := id + ":" + visual.Role
+		signed := signedURLForBlockRole(rm, block, visual.Role)
+		if visual.Role == "cover" && isPageVisual(block) {
+			key = id
+			signed = notionrecordmap.FirstNonEmpty(signed, signedURLForBlock(rm, block))
+		}
+		signed = notionrecordmap.FirstNonEmpty(signed, signedURLForSource(rm, source))
+		visuals = append(visuals, blockAsset{CollectionID: visual.CollectionID, BlockID: key, Source: source, SignedURL: signed})
 	}
-	return assets
+	if isPageVisual(block) {
+		return append(properties, visuals...), more
+	}
+	switch block["type"] {
+	case "image", "file", "pdf", "video", "audio":
+		source := notionHostedAssetSourceValue(notionrecordmap.FirstPropertyText(notionrecordmap.AsMap(block["properties"])["source"]))
+		signed := notionrecordmap.FirstNonEmpty(signedURLForBlock(rm, block), signedURLForSource(rm, source))
+		if source != "" || signed != "" {
+			visuals = append(visuals, blockAsset{BlockID: id, Source: source, SignedURL: signed})
+		}
+	}
+	return append(visuals, properties...), more
+}
+
+func isPageVisual(block map[string]any) bool {
+	return block["type"] == "page" || block["type"] == "collection_view_page" || block["type"] == "collection_view"
 }
 
 func signedURLForBlock(recordMap NormalizedRecordMap, block map[string]any) string {
@@ -320,7 +234,7 @@ func richTextAssetSources(value any) []string {
 	candidates := []string{}
 	for _, rawPart := range notionrecordmap.AsSlice(value) {
 		part := notionrecordmap.AsSlice(rawPart)
-		if len(part) == 0 {
+		if len(part) == 0 || notionrecordmap.Suggested(part) {
 			continue
 		}
 		if text, ok := part[0].(string); ok {
@@ -367,10 +281,10 @@ func richTextAssetSources(value any) []string {
 	return out
 }
 
-func customEmojiAssets(recordMap NormalizedRecordMap, pageID string, room int) (assets []AssetSnapshot, more int) {
+func customEmojiAssets(recordMap NormalizedRecordMap, pageID string, room int, refs map[string]string, now time.Time) (assets []AssetSnapshot, more int) {
 	assets = []AssetSnapshot{}
-	keys := make([]string, 0, len(recordMap.CustomEmojis))
-	for id := range recordMap.CustomEmojis {
+	keys := make([]string, 0, len(refs))
+	for id := range refs {
 		keys = append(keys, id)
 	}
 	sort.Strings(keys)
@@ -384,6 +298,10 @@ func customEmojiAssets(recordMap NormalizedRecordMap, pageID string, room int) (
 			continue
 		}
 		signedURL := notionrecordmap.FirstNonEmpty(notionHostedAssetSourceValue(signedURLForSource(recordMap, source)), source)
+		source = notionasset.Source(source)
+		if notionasset.NeedsProxy(signedURL, now) {
+			signedURL = notionImageProxyURL(recordMap.Block[notionid.NormalizeBlockID(pageID)], source, "")
+		}
 		assets = append(assets, AssetSnapshot{
 			BlockID:   "custom_emoji:" + id,
 			PageID:    notionid.NormalizeBlockID(pageID),
@@ -417,17 +335,20 @@ func notionHostedAssetSourceValue(value any) string {
 	return notionasset.DownloadURL(raw)
 }
 
-func notionImageProxyURL(block map[string]any, source string) string {
+func notionImageProxyURL(block map[string]any, source, collectionID string) string {
 	source = notionasset.Source(source)
 	if source == "" {
 		return ""
 	}
-	id := notionid.NormalizeBlockID(block["id"])
+	table, id := "block", notionid.NormalizeBlockID(block["id"])
+	if collectionID != "" {
+		table, id = "collection", notionid.NormalizeBlockID(collectionID)
+	}
 	if id == "" {
 		return ""
 	}
 	encodedSource := strings.ReplaceAll(url.QueryEscape(source), "+", "%20")
-	out := notionasset.Origin + "/image/" + encodedSource + "?table=block&id=" + url.QueryEscape(id)
+	out := notionasset.Origin + "/image/" + encodedSource + "?table=" + table + "&id=" + url.QueryEscape(id)
 	if spaceID := notionrecordmap.IDValue(block["space_id"]); spaceID != "" {
 		out += "&spaceId=" + url.QueryEscape(spaceID)
 	}
@@ -436,6 +357,13 @@ func notionImageProxyURL(block map[string]any, source string) string {
 }
 
 func filenameFromURL(value string) string {
+	return proxyFilename(value, 0)
+}
+
+func proxyFilename(value string, depth int) string {
+	if depth > notionasset.MaxProxyDepth {
+		return ""
+	}
 	if value == "" {
 		return ""
 	}
@@ -450,7 +378,7 @@ func filenameFromURL(value string) string {
 	if notionasset.IsHost(parsed.Hostname()) && strings.HasPrefix(parsed.EscapedPath(), "/image/") {
 		target := decodeURLComponent(strings.TrimPrefix(parsed.EscapedPath(), "/image/"))
 		if target != "" && target != value {
-			return filenameFromURL(target)
+			return proxyFilename(target, depth+1)
 		}
 	}
 	return decodeURLComponent(path.Base(parsed.EscapedPath()))
@@ -462,4 +390,12 @@ func decodeURLComponent(value string) string {
 		return value
 	}
 	return decoded
+}
+
+func asTable(records map[string]map[string]any) map[string]any {
+	table := make(map[string]any, len(records))
+	for key, record := range records {
+		table[key] = record
+	}
+	return table
 }

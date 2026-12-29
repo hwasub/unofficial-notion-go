@@ -1,0 +1,295 @@
+{
+ "page_id": "8bcd6580-1a5d-450f-b721-8d8890a38c29",
+ "record_map": {
+  "block": {
+   "0a0d0b52-2b5c-4336-a318-0a822574cb21": {
+    "alive": true,
+    "id": "0a0d0b52-2b5c-4336-a318-0a822574cb21",
+    "parent_id": "2dba7be0-554a-4272-aaaa-c38aa9d43f4d",
+    "parent_table": "block",
+    "properties": {
+     "title": [
+      [
+       "Heading 3"
+      ]
+     ]
+    },
+    "type": "sub_sub_header"
+   },
+   "16a8c428-fe36-485e-bab3-923d74bb4924": {
+    "alive": true,
+    "id": "16a8c428-fe36-485e-bab3-923d74bb4924",
+    "parent_id": "2dba7be0-554a-4272-aaaa-c38aa9d43f4d",
+    "parent_table": "block",
+    "properties": {
+     "title": [
+      [
+       "Item 1"
+      ]
+     ]
+    },
+    "type": "bulleted_list"
+   },
+   "1b3cb556-b0ae-4a49-9e27-8563f23f990c": {
+    "alive": true,
+    "id": "1b3cb556-b0ae-4a49-9e27-8563f23f990c",
+    "parent_id": "2dba7be0-554a-4272-aaaa-c38aa9d43f4d",
+    "parent_table": "block",
+    "type": "text"
+   },
+   "1ecc72c6-205b-4787-b906-3d348dccf11c": {
+    "alive": true,
+    "copied_from": "2dba7be0-554a-4272-aaaa-c38aa9d43f4d",
+    "format": {
+     "transclusion_reference_pointer": {
+      "id": "2dba7be0-554a-4272-aaaa-c38aa9d43f4d",
+      "table": "block"
+     }
+    },
+    "id": "1ecc72c6-205b-4787-b906-3d348dccf11c",
+    "parent_id": "8bcd6580-1a5d-450f-b721-8d8890a38c29",
+    "parent_table": "block",
+    "type": "transclusion_reference"
+   },
+   "1ee86ce0-c7e4-42d3-a4c1-7888b8b4f23e": {
+    "alive": true,
+    "id": "1ee86ce0-c7e4-42d3-a4c1-7888b8b4f23e",
+    "parent_id": "8bcd6580-1a5d-450f-b721-8d8890a38c29",
+    "parent_table": "block",
+    "type": "text"
+   },
+   "2524851b-1a36-4b6e-bfef-11f3ce0270bf": {
+    "alive": true,
+    "id": "2524851b-1a36-4b6e-bfef-11f3ce0270bf",
+    "parent_id": "8bcd6580-1a5d-450f-b721-8d8890a38c29",
+    "parent_table": "block",
+    "type": "text"
+   },
+   "270d5bc5-09bf-419b-acfe-8d63368d1457": {
+    "alive": true,
+    "id": "270d5bc5-09bf-419b-acfe-8d63368d1457",
+    "parent_id": "9b8ace5e-30e0-47e3-b1db-856a56a2472d",
+    "parent_table": "block",
+    "properties": {
+     "title": [
+      [
+       "This is the first sync block"
+      ]
+     ]
+    },
+    "type": "sub_header"
+   },
+   "2dba7be0-554a-4272-aaaa-c38aa9d43f4d": {
+    "alive": true,
+    "content": [
+     "456ffbb2-df9f-48e5-93ca-cef8d5d3f0f0",
+     "854661ea-10f3-4946-9701-77c0f0fab2d2",
+     "0a0d0b52-2b5c-4336-a318-0a822574cb21",
+     "16a8c428-fe36-485e-bab3-923d74bb4924",
+     "e07cc984-1597-4ddf-8d2f-1f353c05fb63",
+     "f54fe514-ce41-4844-9e85-24e4ecfc84cc",
+     "1b3cb556-b0ae-4a49-9e27-8563f23f990c"
+    ],
+    "id": "2dba7be0-554a-4272-aaaa-c38aa9d43f4d",
+    "parent_id": "8bcd6580-1a5d-450f-b721-8d8890a38c29",
+    "parent_table": "block",
+    "type": "transclusion_container"
+   },
+   "456ffbb2-df9f-48e5-93ca-cef8d5d3f0f0": {
+    "alive": true,
+    "id": "456ffbb2-df9f-48e5-93ca-cef8d5d3f0f0",
+    "parent_id": "2dba7be0-554a-4272-aaaa-c38aa9d43f4d",
+    "parent_table": "block",
+    "properties": {
+     "title": [
+      [
+       "This is the second sync block"
+      ]
+     ]
+    },
+    "type": "sub_header"
+   },
+   "53c5d9e0-16a2-4a6c-9826-fe562a7e15bc": {
+    "alive": true,
+    "id": "53c5d9e0-16a2-4a6c-9826-fe562a7e15bc",
+    "parent_id": "8bcd6580-1a5d-450f-b721-8d8890a38c29",
+    "parent_table": "block",
+    "type": "text"
+   },
+   "6ffd0bd1-34c0-4bc6-8daf-d6ebbd43ba46": {
+    "alive": true,
+    "id": "6ffd0bd1-34c0-4bc6-8daf-d6ebbd43ba46",
+    "parent_id": "9b8ace5e-30e0-47e3-b1db-856a56a2472d",
+    "parent_table": "block",
+    "properties": {
+     "title": [
+      [
+       "With some random content"
+      ]
+     ]
+    },
+    "type": "text"
+   },
+   "79b74e42-6dbd-4888-a380-8467c75e50f4": {
+    "alive": true,
+    "format": {
+     "block_full_width": false,
+     "block_page_width": false,
+     "block_width": 288,
+     "display_source": "https://images.unsplash.com/photo-1596180744691-d19a1b90b53c?ixlib=rb-1.2.1\u0026q=85\u0026fm=jpg\u0026crop=entropy\u0026cs=srgb"
+    },
+    "id": "79b74e42-6dbd-4888-a380-8467c75e50f4",
+    "parent_id": "9b8ace5e-30e0-47e3-b1db-856a56a2472d",
+    "parent_table": "block",
+    "properties": {
+     "source": [
+      [
+       "https://images.unsplash.com/photo-1596180744691-d19a1b90b53c?ixlib=rb-1.2.1\u0026q=85\u0026fm=jpg\u0026crop=entropy\u0026cs=srgb"
+      ]
+     ]
+    },
+    "type": "image"
+   },
+   "854661ea-10f3-4946-9701-77c0f0fab2d2": {
+    "alive": true,
+    "format": {
+     "block_color": "orange_background",
+     "page_icon": "📣"
+    },
+    "id": "854661ea-10f3-4946-9701-77c0f0fab2d2",
+    "parent_id": "2dba7be0-554a-4272-aaaa-c38aa9d43f4d",
+    "parent_table": "block",
+    "properties": {
+     "title": [
+      [
+       "Testing a callout"
+      ]
+     ]
+    },
+    "type": "callout"
+   },
+   "8bcd6580-1a5d-450f-b721-8d8890a38c29": {
+    "alive": true,
+    "content": [
+     "9b8ace5e-30e0-47e3-b1db-856a56a2472d",
+     "2524851b-1a36-4b6e-bfef-11f3ce0270bf",
+     "9e928de7-0fb8-4acd-8579-b7447bf9330c",
+     "b911f767-85a0-47a7-8b47-51a878c2cd18",
+     "1ee86ce0-c7e4-42d3-a4c1-7888b8b4f23e",
+     "2dba7be0-554a-4272-aaaa-c38aa9d43f4d",
+     "e2501459-82ef-4d13-af07-83a35f1e3bee",
+     "95775512-5662-4df3-9fdd-d387b90b0d00",
+     "1ecc72c6-205b-4787-b906-3d348dccf11c",
+     "53c5d9e0-16a2-4a6c-9826-fe562a7e15bc"
+    ],
+    "format": {
+     "page_icon": "🚰"
+    },
+    "id": "8bcd6580-1a5d-450f-b721-8d8890a38c29",
+    "parent_id": "cef6c604-4c2d-4b75-ac51-911ecf54723d",
+    "parent_table": "block",
+    "properties": {
+     "title": [
+      [
+       "Sync Blocks"
+      ]
+     ]
+    },
+    "type": "page"
+   },
+   "95775512-5662-4df3-9fdd-d387b90b0d00": {
+    "alive": true,
+    "id": "95775512-5662-4df3-9fdd-d387b90b0d00",
+    "parent_id": "8bcd6580-1a5d-450f-b721-8d8890a38c29",
+    "parent_table": "block",
+    "properties": {
+     "title": [
+      [
+       "Just a copy 👇"
+      ]
+     ]
+    },
+    "type": "text"
+   },
+   "9b8ace5e-30e0-47e3-b1db-856a56a2472d": {
+    "alive": true,
+    "content": [
+     "270d5bc5-09bf-419b-acfe-8d63368d1457",
+     "79b74e42-6dbd-4888-a380-8467c75e50f4",
+     "6ffd0bd1-34c0-4bc6-8daf-d6ebbd43ba46"
+    ],
+    "id": "9b8ace5e-30e0-47e3-b1db-856a56a2472d",
+    "parent_id": "8bcd6580-1a5d-450f-b721-8d8890a38c29",
+    "parent_table": "block",
+    "type": "transclusion_container"
+   },
+   "9e928de7-0fb8-4acd-8579-b7447bf9330c": {
+    "alive": true,
+    "id": "9e928de7-0fb8-4acd-8579-b7447bf9330c",
+    "parent_id": "8bcd6580-1a5d-450f-b721-8d8890a38c29",
+    "parent_table": "block",
+    "properties": {
+     "title": [
+      [
+       "Just a copy 👇"
+      ]
+     ]
+    },
+    "type": "text"
+   },
+   "b911f767-85a0-47a7-8b47-51a878c2cd18": {
+    "alive": true,
+    "copied_from": "9b8ace5e-30e0-47e3-b1db-856a56a2472d",
+    "format": {
+     "transclusion_reference_pointer": {
+      "id": "9b8ace5e-30e0-47e3-b1db-856a56a2472d",
+      "table": "block"
+     }
+    },
+    "id": "b911f767-85a0-47a7-8b47-51a878c2cd18",
+    "parent_id": "8bcd6580-1a5d-450f-b721-8d8890a38c29",
+    "parent_table": "block",
+    "type": "transclusion_reference"
+   },
+   "e07cc984-1597-4ddf-8d2f-1f353c05fb63": {
+    "alive": true,
+    "id": "e07cc984-1597-4ddf-8d2f-1f353c05fb63",
+    "parent_id": "2dba7be0-554a-4272-aaaa-c38aa9d43f4d",
+    "parent_table": "block",
+    "properties": {
+     "title": [
+      [
+       "Item 2"
+      ]
+     ]
+    },
+    "type": "bulleted_list"
+   },
+   "e2501459-82ef-4d13-af07-83a35f1e3bee": {
+    "alive": true,
+    "id": "e2501459-82ef-4d13-af07-83a35f1e3bee",
+    "parent_id": "8bcd6580-1a5d-450f-b721-8d8890a38c29",
+    "parent_table": "block",
+    "type": "text"
+   },
+   "f54fe514-ce41-4844-9e85-24e4ecfc84cc": {
+    "alive": true,
+    "id": "f54fe514-ce41-4844-9e85-24e4ecfc84cc",
+    "parent_id": "2dba7be0-554a-4272-aaaa-c38aa9d43f4d",
+    "parent_table": "block",
+    "properties": {
+     "title": [
+      [
+       "Item 3"
+      ]
+     ]
+    },
+    "type": "bulleted_list"
+   }
+  },
+  "collection": {},
+  "collection_query": {},
+  "collection_view": {},
+  "custom_emojis": {}
+ }
+}

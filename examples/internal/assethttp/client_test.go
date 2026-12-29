@@ -27,3 +27,11 @@ func TestDefaultClientRejectsUnsafeSchemesAndRedirectTargets(t *testing.T) {
 		}
 	}
 }
+
+func TestBlockedSpecialRanges(t *testing.T) {
+	for _, ip := range []string{"::127.0.0.1", "fec0::1", "2001::1", "192.88.99.1"} {
+		if !blocked(netip.MustParseAddr(ip)) {
+			t.Errorf("accepted %s", ip)
+		}
+	}
+}

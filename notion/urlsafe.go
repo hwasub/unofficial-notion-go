@@ -3,7 +3,9 @@ package notion
 import (
 	"net/url"
 	"path"
+	"regexp"
 	"strings"
+	"unicode"
 
 	"github.com/hwasub/unofficial-notion-go/internal/notionasset"
 )
@@ -38,10 +40,10 @@ func assetSourceURL(input RenderInput, blockID string, source string) string {
 }
 
 func resolvedAssetURL(input RenderInput, rm recordMap, blockID string, role string, source string) string {
-	if local := safeURL(assetURL(input, blockID, role)); local != "" {
+	if local := input.mappedAssetURL(assetURL(input, blockID, role)); local != "" {
 		return local
 	}
-	if local := safeURL(assetAliasURL(input, source)); local != "" {
+	if local := input.mappedAssetURL(assetAliasURL(input, source)); local != "" {
 		return local
 	}
 	keys := assetBlockKeys(blockID, role)
@@ -50,7 +52,7 @@ func resolvedAssetURL(input RenderInput, rm recordMap, blockID string, role stri
 }
 
 func resolvedAssetSourceURL(input RenderInput, rm recordMap, blockID string, source string) string {
-	if local := safeURL(assetSourceURL(input, blockID, source)); local != "" {
+	if local := input.mappedAssetURL(assetSourceURL(input, blockID, source)); local != "" {
 		return local
 	}
 	keys := assetBlockKeys(blockID, "")
@@ -60,7 +62,7 @@ func resolvedAssetSourceURL(input RenderInput, rm recordMap, blockID string, sou
 
 func resolvedAssetAliasURL(input RenderInput, rm recordMap, keys ...string) string {
 	for _, key := range keys {
-		if local := safeURL(assetAliasURL(input, key)); local != "" {
+		if local := input.mappedAssetURL(assetAliasURL(input, key)); local != "" {
 			return local
 		}
 	}
@@ -75,8 +77,10 @@ func assetAliasURL(input RenderInput, key string) string {
 	if value := input.AssetURLs[key]; strings.TrimSpace(value) != "" {
 		return value
 	}
-	if value := input.AssetURLs[notionasset.Source(key)]; value != "" {
-		return value
+	if source := notionasset.Source(key); source != "" {
+		if value := input.AssetURLs[source]; value != "" {
+			return value
+		}
 	}
 	// Notion stores its own icons and covers as paths.
 	if path, ok := strings.CutPrefix(key, notionasset.Origin); ok {
@@ -129,6 +133,9 @@ func unsafeNotionAssetURL(input RenderInput, rm recordMap, keys ...string) strin
 	}
 	aliases := assetLookupAliases(keys...)
 	for _, key := range aliases {
+		if !rm.spendWork(len(rm.SignedURLs[key])) {
+			return ""
+		}
 		if src := safeNotionHostedURL(rm.SignedURLs[key]); src != "" {
 			return src
 		}
@@ -162,6 +169,23 @@ func assetLookupAliases(keys ...string) []string {
 	return out
 }
 
+var exportedAsset = regexp.MustCompile(`^assets/[a-zA-Z0-9_-][a-zA-Z0-9._-]*$`)
+
+func safeMappedURL(raw string) string {
+	if exportedAsset.MatchString(raw) {
+		return raw
+	}
+	return safeURL(raw)
+}
+
+func (input RenderInput) mappedAssetURL(raw string) string {
+	src := safeMappedURL(raw)
+	if !input.UnsafeRenderNotionSignedURLs && signedAsset(src) {
+		return ""
+	}
+	return src
+}
+
 func safeNotionHostedURL(raw string) string {
 	src := safeURL(raw)
 	if src == "" || !isNotionHostedURL(src) {
@@ -188,11 +212,7 @@ func isNotionHostedURL(raw string) bool {
 		return false
 	}
 	host := strings.ToLower(parsed.Hostname())
-	return notionasset.IsAsset(raw) || notionasset.IsHost(host) || host == "notion.so" || host == "www.notion.so" || host == "notion.site" ||
-		strings.HasSuffix(host, ".notion.so") || strings.HasSuffix(host, ".notion.site") ||
-		host == "secure.notion-static.com" || host == "prod-files-secure.s3.us-west-2.amazonaws.com" ||
-		host == "s3-us-west-2.amazonaws.com" ||
-		host == "s3.us-west-2.amazonaws.com" || host == "file.notion.so"
+	return isNotionAssetURL(raw) || notionasset.IsHost(host) || host == "notion.site" || strings.HasSuffix(host, ".notion.site")
 }
 
 func isNotionAssetURL(raw string) bool {
@@ -200,7 +220,25 @@ func isNotionAssetURL(raw string) bool {
 		return true
 	}
 	u, err := url.Parse(raw)
-	return err == nil && (u.Hostname() == "s3.us-west-2.amazonaws.com" || u.Hostname() == "s3-us-west-2.amazonaws.com")
+	if err != nil {
+		return false
+	}
+	host := strings.TrimSuffix(strings.ToLower(u.Hostname()), ".")
+	switch host {
+	case "file.notion.so", "file.notion.com", "img.notionusercontent.com", "secure.notion-static.com", "public.notion-static.com", "prod-files-secure.s3.us-west-2.amazonaws.com":
+		return true
+	case "s3.us-west-2.amazonaws.com", "s3-us-west-2.amazonaws.com":
+		bucket, key, ok := strings.Cut(strings.TrimLeft(u.Path, "/"), "/")
+		if !ok || key == "" || bucket == "secure.notion-static.com" || bucket == "prod-files-secure" || bucket == "public.notion-static.com" {
+			return true
+		}
+		for k := range u.Query() {
+			if strings.EqualFold(k, "X-Amz-Signature") {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func pathSegments(value string) []string {
@@ -226,6 +264,25 @@ func linkHostLabel(raw string) string {
 	}
 	host := strings.TrimPrefix(strings.ToLower(parsed.Hostname()), "www.")
 	return host
+}
+
+func externalPlayerURL(blk block) string {
+	src := safeExternalImageURL(blockSource(blk))
+	parsed, err := url.Parse(src)
+	if err != nil || parsed.User != nil {
+		return ""
+	}
+	switch strings.ToLower(path.Ext(parsed.Path)) {
+	case ".mp4", ".m4v", ".webm", ".mov", ".ogv":
+		if blk.Type == "video" {
+			return src
+		}
+	case ".mp3", ".m4a", ".wav", ".ogg", ".oga", ".flac", ".aac", ".opus":
+		if blk.Type == "audio" {
+			return src
+		}
+	}
+	return ""
 }
 
 func isLocalPDFURL(raw string) bool {
@@ -254,11 +311,41 @@ func pdfFilename(raw string) string {
 	return name
 }
 
+var (
+	emailAddress = regexp.MustCompile(`^[a-zA-Z0-9_+&.-]+@[\p{L}\p{M}0-9.-]+$`)
+	phoneNumber  = regexp.MustCompile(`^\+?[(). 0-9-]*[0-9][(). 0-9-]*$`)
+)
+
+func validMailSubject(raw string) bool {
+	if strings.ContainsAny(raw, "&#;") {
+		return false
+	}
+	subject, err := url.PathUnescape(raw)
+	return err == nil && !strings.Contains(subject, "%") && strings.IndexFunc(subject, unicode.IsControl) < 0
+}
+
 func safeRichTextLinkURL(raw string) string {
-	if raw = strings.TrimSpace(raw); isNotionAssetURL(raw) {
+	if strings.IndexFunc(raw, unicode.IsControl) >= 0 {
 		return ""
 	}
-	return safeAuthorURL(raw)
+	scheme, value, _ := strings.Cut(strings.TrimSpace(raw), ":")
+	switch strings.ToLower(scheme) {
+	case "mailto":
+		address, subject, hasSubject := strings.Cut(value, "?subject=")
+		if !emailAddress.MatchString(address) {
+			return ""
+		}
+		if hasSubject && !validMailSubject(subject) {
+			return ""
+		}
+		return "mailto:" + value
+	case "tel":
+		if !phoneNumber.MatchString(value) {
+			return ""
+		}
+		return "tel:" + value
+	}
+	return safeButtonURL(raw)
 }
 
 // safeAuthorURL returns an address that a page's author wrote. A path is
@@ -311,4 +398,18 @@ func safeURL(raw string) string {
 
 func isURLControlChar(r rune) bool {
 	return r < 0x20 || r == 0x7f
+}
+
+func (input RenderInput) publicLink(value string) string {
+	if input.UnsafeRenderNotionSignedURLs {
+		return safeAuthorURL(value)
+	}
+	return safeButtonURL(value)
+}
+
+func signedAsset(value string) bool {
+	if !strings.Contains(value, "?") {
+		return strings.Contains(value, "%") && notionasset.Signed(value)
+	}
+	return notionasset.Signed(value) || isNotionAssetURL(value) && strings.Contains(strings.ToLower(value), "x-amz-signature")
 }

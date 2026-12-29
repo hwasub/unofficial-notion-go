@@ -27,7 +27,7 @@ func TestCollectAssetsResolvesSignedImageURLs(t *testing.T) {
 			},
 		},
 		"signed_urls": map[string]any{
-			imageID: "https://file.notion.so/file.jpg?signature=test",
+			imageID: "https://file.notion.so/file.jpg?expirationTimestamp=4102444800000&signature=test",
 		},
 	})
 	got := CollectAssets(recordMap, pageID)
@@ -36,7 +36,7 @@ func TestCollectAssetsResolvesSignedImageURLs(t *testing.T) {
 		PageID:    pageID,
 		Type:      "image",
 		Source:    "attachment:file.jpg",
-		SignedURL: "https://file.notion.so/file.jpg?signature=test",
+		SignedURL: "https://file.notion.so/file.jpg?expirationTimestamp=4102444800000&signature=test",
 		Filename:  "file.jpg",
 	}}
 	if !reflect.DeepEqual(got, want) {
@@ -61,7 +61,7 @@ func TestCollectAssetsIncludesRoleVisualAssets(t *testing.T) {
 			},
 		},
 		"signed_urls": map[string]any{
-			calloutID + ":icon": "https://file.notion.so/workspace/callout.png?signature=test",
+			calloutID + ":icon": "https://file.notion.so/workspace/callout.png?expirationTimestamp=4102444800000&signature=test",
 		},
 	})
 	got := CollectAssets(recordMap, pageID)
@@ -70,7 +70,7 @@ func TestCollectAssetsIncludesRoleVisualAssets(t *testing.T) {
 		PageID:    pageID,
 		Type:      "callout",
 		Source:    icon,
-		SignedURL: "https://file.notion.so/workspace/callout.png?signature=test",
+		SignedURL: "https://file.notion.so/workspace/callout.png?expirationTimestamp=4102444800000&signature=test",
 		Filename:  "callout.png",
 	}}
 	if !reflect.DeepEqual(got, want) {
@@ -119,6 +119,7 @@ func TestCollectAssetsUsesCollectionQueryOrderBeforeSortedFallback(t *testing.T)
 func TestFilenameFromURL(t *testing.T) {
 	const image = "/image/https%3A%2F%2Fprod-files-secure.s3.us-west-2.amazonaws.com%2Fa%2Fb%2Fphoto.png?table=block"
 	for value, want := range map[string]string{
+		"https://app.notion.com/image/https%3A%2F%2Ffile.notion.so%2Fa.png%3Fsignature%3DS": "a.png",
 		"https://app.notion.com" + image: "photo.png",
 		"https://www.notion.so" + image:  "photo.png",
 		"https://app.notion.com/image/attachment%3Aaaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa%3Aphoto.png?id=1": "photo.png",
@@ -127,5 +128,17 @@ func TestFilenameFromURL(t *testing.T) {
 		if got := filenameFromURL(value); got != want {
 			t.Errorf("filenameFromURL(%q) = %q, want %q", value, got, want)
 		}
+	}
+}
+
+func TestSignedURLPrefersExactSourceKey(t *testing.T) {
+	const source = "11111111111141118111111111111111"
+	const exact = "https://file.notion.so/image.png?signature=exact"
+	rm := NormalizedRecordMap{SignedURLs: map[string]string{
+		source:                                 exact,
+		"11111111-1111-4111-8111-111111111111": "https://file.notion.so/image.png?signature=fallback",
+	}}
+	if got := signedURLForSource(rm, source); got != exact {
+		t.Fatalf("signature for %q = %q, want %q", source, got, exact)
 	}
 }

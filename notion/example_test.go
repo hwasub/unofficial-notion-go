@@ -2,7 +2,6 @@ package notion_test
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"strings"
 
@@ -74,35 +73,33 @@ func Example() {
 	// Hello, Notion
 }
 
-// ExampleRenderPage shows how to turn a fetched Snapshot's record map into
-// sanitized, self-contained HTML with notion.RenderPage. The record map carried
-// in a Snapshot serializes directly into RenderInput.RecordMap.
+// ExampleRenderPage renders a fetched page with its capture warnings.
 func ExampleRenderPage() {
-	ctx := context.Background()
-	request := ingest.FetchRequest{PageID: "1ad6e61cf82480c9a6c4d251043457d3"}
-	limits := ingest.RequestLimits{MaxAssets: 100, MaxBlocks: 1000, TimeoutMS: 5000}
-
-	snapshot, err := ingest.FetchSnapshot(ctx, request, limits, ingest.FetchOptions{
-		Client: fakePageClient{},
-	})
+	fetched, err := ingest.Fetch(context.Background(), ingest.FetchRequest{
+		PageID:    "1ad6e61cf82480c9a6c4d251043457d3",
+		MaxAssets: 100,
+	}, ingest.FetchOptions{Client: fakePageClient{}})
 	if err != nil {
 		panic(err)
 	}
-
-	recordMap, err := json.Marshal(snapshot.Page.RecordMap)
+	snapshot, err := fetched.RenderSnapshot()
 	if err != nil {
 		panic(err)
 	}
-
-	htmlOut, err := notion.RenderPage(notion.RenderInput{
-		RecordMap: recordMap,
-		PageID:    snapshot.RootPageID,
-	})
+	htmlOut, err := notion.RenderPage(notion.InputForSnapshot(snapshot))
 	if err != nil {
 		panic(err)
 	}
-
 	fmt.Println(strings.Contains(htmlOut, "A paragraph of text."))
-	// Output:
-	// true
+	// Output: true
+}
+
+func ExampleAssetSnapshot_Keys() {
+	a := notion.AssetSnapshot{BlockID: "row:icon", Source: "https://example.org/icon.svg?mode=light"}
+	urls := map[string]string{}
+	for _, key := range a.Keys() {
+		urls[key] = "/assets/local-icon.svg"
+	}
+	fmt.Println(urls["row:icon"], urls["https://example.org/icon.svg"])
+	// Output: /assets/local-icon.svg /assets/local-icon.svg
 }

@@ -9,6 +9,9 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/hwasub/unofficial-notion-go/internal/notionasset"
+	"github.com/hwasub/unofficial-notion-go/internal/notionrecordmap"
 )
 
 func visibleCollectionProperties(view collectionView, coll collection) []string {
@@ -21,48 +24,37 @@ func visibleCollectionProperties(view collectionView, coll collection) []string 
 }
 
 func visibleCollectionPropertySpecs(view collectionView, coll collection) []collectionViewProperty {
-	raw, ok := view.Format[view.Type+"_properties"].([]any)
-	out := make([]collectionViewProperty, 0)
-	if ok {
-		for _, item := range raw {
-			data, ok := item.(map[string]any)
-			if !ok {
-				continue
-			}
-			if visible, ok := data["visible"].(bool); ok && !visible {
-				continue
-			}
-			property, _ := data["property"].(string)
-			if _, ok := coll.Schema[property]; property != "" && ok {
-				out = append(out, collectionViewProperty{
-					Property: property,
-					Width:    collectionViewPropertyWidth(data["width"], coll.Schema[property]),
-					Wrap:     collectionViewPropertyWrap(data["wrap"]),
-				})
-			}
+	raw, all := notionrecordmap.ViewProperties(view.Type, view.Format)
+	out := make([]collectionViewProperty, 0, len(raw))
+	for _, data := range raw {
+		property, _ := data["property"].(string)
+		if _, ok := coll.Schema[property]; property != "" && ok {
+			out = append(out, collectionViewProperty{
+				Property: property,
+				Width:    collectionViewPropertyWidth(data["width"], coll.Schema[property]),
+				Wrap:     collectionViewPropertyWrap(data["wrap"]),
+			})
 		}
 	}
-	if len(out) == 0 && len(raw) > 0 {
-		// The author hid every property, so only the page name is left to show.
-		out = append(out, collectionViewProperty{Property: "title", Width: collectionViewPropertyWidth(nil, coll.Schema["title"])})
-	}
 	if len(out) == 0 {
-		// No view-configured columns: fall back to the title plus up to five
-		// other schema properties. Iterate the schema in a stable sorted order
-		// so the column set and ordering are deterministic across renders
-		// (Go map iteration order is randomized).
 		out = append(out, collectionViewProperty{Property: "title", Width: collectionViewPropertyWidth(nil, coll.Schema["title"])})
+		if !all {
+			return out
+		}
 		others := make([]string, 0, len(coll.Schema))
 		for property := range coll.Schema {
 			if property != "title" {
 				others = append(others, property)
 			}
 		}
-		sort.Strings(others)
-		for _, property := range others {
-			if len(out) >= 6 {
-				break
+		sort.Slice(others, func(i, j int) bool {
+			left, right := coll.Schema[others[i]].Name, coll.Schema[others[j]].Name
+			if left == right {
+				return others[i] < others[j]
 			}
+			return left < right
+		})
+		for _, property := range others {
 			out = append(out, collectionViewProperty{Property: property, Width: collectionViewPropertyWidth(nil, coll.Schema[property])})
 		}
 	}
@@ -105,23 +97,35 @@ func dedupeCollectionViewProperties(specs []collectionViewProperty) []collection
 	return out
 }
 
-func collectionPropertyHTML(rm recordMap, row block, coll collection, property string, input RenderInput) string {
+// Created and edited times are scalar. Lists cannot supply a timestamp,
+// so let the cell, calendar and formula reader use the block's own time.
+func (row block) propertyValue(property string, schema collectionProperty) any {
 	value := row.Properties[property]
+	if schema.Type == "created_time" || schema.Type == "last_edited_time" {
+		if _, list := computedListItems(value); list {
+			return nil
+		}
+	}
+	return value
+}
+
+func collectionPropertyHTML(rm recordMap, row block, coll collection, property string, input RenderInput) string {
+	schema := coll.Schema[property]
+	value := row.propertyValue(property, schema)
 	// A row is shown in every view and group it belongs to, and one cell may
 	// hold text of any length.
 	if !rm.spendWork(textWork(value)) {
 		return ""
 	}
-	schema := collectionProperty{}
-	if current, ok := coll.Schema[property]; ok {
-		schema = current
+	if !rm.charge(len(property) + len(schema.Name) + len(schema.Prefix) + len(schema.NumberFormat) + len(schema.DateFormat) + len(schema.TimeFormat)) {
+		return ""
 	}
-	if collectionPropertyValueEmpty(value) {
+	if (schema.Type == "created_time" || schema.Type == "last_edited_time") && collectionPropertyValueEmpty(value) {
 		switch schema.Type {
 		case "created_time":
-			return renderBlockTimestamp(row.CreatedTime, rm, input)
+			return renderBlockTimestamp(row.CreatedTime, rm, input, schema)
 		case "last_edited_time":
-			return renderBlockTimestamp(row.LastEditedTime, rm, input)
+			return renderBlockTimestamp(row.LastEditedTime, rm, input, schema)
 		}
 	}
 	switch schema.Type {
@@ -130,30 +134,40 @@ func collectionPropertyHTML(rm recordMap, row block, coll collection, property s
 		icon := pageIconHTML(rm, row, input)
 		if pageID, ok := normalizedPageID(row.ID); ok {
 			if href := notionPageHrefForInput(input, pageID); href != "" {
-				return `<a class="notion-collection-title"` + attr("href", href) + `>` + icon + firstText(title, input.t("notion.untitled", "Untitled")) + `</a>`
+				return `<a class="notion-collection-title"` + attr("href", href) + `>` + icon + withoutLinks(firstText(title, input.t("notion.untitled", "Untitled"))) + `</a>`
 			}
 		}
-		return icon + title
+		return icon + firstText(title, input.t("notion.untitled", "Untitled"))
 	case "select", "multi_select", "status":
 		return renderCollectionPills(collectionPlainValues(value), schema)
 	case "checkbox":
 		return renderCollectionCheckbox(plainText(value), input)
 	case "number":
-		return renderCollectionNumber(plainText(value), schema.NumberFormat)
+		return renderCollectionNumber(plainText(value), schema)
 	case "date", "created_time", "last_edited_time":
-		return renderCollectionDate(value, rm, input)
+		return renderPropertyDate(value, rm, input, schema)
 	case "person", "created_by", "last_edited_by":
 		return renderCollectionPeople(value, rm, input)
 	case "relation":
 		return renderCollectionRelation(value, rm, input)
 	case "formula":
-		if collectionPropertyValueEmpty(value) && len(schema.Formula) > 0 {
-			if formulaValue, ok := evalCollectionFormula(schema.Formula, row, coll, rm.scratch); ok {
-				return renderCollectionFormulaResult(formulaValue, schema, rm, input)
+		if collectionPropertyValueEmpty(value) {
+			if len(schema.Formula) > 0 {
+				if formulaValue, ok := newFormulaContext(row, coll, rm, input).computed(property, schema, false); ok {
+					return renderCollectionFormulaResult(formulaValue, schema, rm, input)
+				}
 			}
+			return ""
 		}
 		return renderCollectionComputedProperty(value, schema, rm, input)
 	case "rollup":
+		if collectionPropertyValueEmpty(value) && schema.Rollup.relation != "" {
+			result, ok := newFormulaContext(row, coll, rm, input).rollup(schema.Rollup)
+			if !ok {
+				return ""
+			}
+			return result.render(schema, rm, input)
+		}
 		return renderCollectionComputedProperty(value, schema, rm, input)
 	case "file", "files":
 		return renderCollectionFiles(value, rm, input)
@@ -163,8 +177,8 @@ func collectionPropertyHTML(rm recordMap, row block, coll collection, property s
 		return renderEmailLink(plainText(value))
 	case "phone_number":
 		return renderPhoneLink(plainText(value))
-	case "unique_id":
-		return renderCollectionUniqueID(plainText(value), schema)
+	case "unique_id", "auto_increment_id":
+		return renderCollectionUniqueID(rawPropertyText(value), schema)
 	default:
 		return richTextWithResolver(value, notionMentionResolver(rm, input))
 	}
@@ -185,17 +199,15 @@ func renderCollectionUniqueID(text string, schema collectionProperty) string {
 }
 
 func collectionPropertyValueEmpty(value any) bool {
-	if value == nil {
-		return true
-	}
-	return strings.TrimSpace(plainText(value)) == ""
+	stored, _, _ := storedComputedValue(value)
+	return stored == nil
 }
 
 // renderBlockTimestamp renders a block's created or edited time in the
 // caller's time zone. Without one it stays in UTC and says so.
-func renderBlockTimestamp(value any, rm recordMap, input RenderInput) string {
+func renderBlockTimestamp(value any, rm recordMap, input RenderInput, schema collectionProperty) string {
 	text := blockTimestampValue(value, input.Location)
-	label, datetime := collectionDateTextLabel(text, rm.dateLayouts(input))
+	label, datetime := collectionDateTextLabel(text, propertyDateLayouts(rm.dateLayouts(input), schema, nil))
 	if _, err := time.Parse(time.RFC3339, text); err == nil && input.Location == nil {
 		label += " UTC"
 	}
@@ -289,7 +301,10 @@ func firstContentImageURL(rm recordMap, page block, input RenderInput) string {
 		}
 		seen[current.ID] = true
 		if current.Type == "image" {
-			source := plainText(current.Properties["source"])
+			if !rm.charge(current.bytes) {
+				return ""
+			}
+			source := rawPropertyText(current.Properties["source"])
 			if src := firstNonBlank(resolvedAssetSourceURL(input, rm, current.ID, source), safeExternalImageURL(source)); src != "" {
 				return src
 			}
@@ -379,34 +394,22 @@ func collectionPillColorClass(label string, schemas ...collectionProperty) strin
 	return ""
 }
 
+func propertyText(value any, kind string) string {
+	switch kind {
+	case "unique_id", "auto_increment_id":
+		return rawPropertyText(value)
+	}
+	return plainText(value)
+}
+
 func collectionPlainValues(value any) []string {
 	return collectionPlainValuesFromText(plainText(value))
 }
 
-// maxCollectionCellValues is the number of values of one cell that are shown:
-// options, files, people, or the items of a rollup. Each takes some hundred
-// bytes of markup, which a cell of "a,a,a,…" would turn into gigabytes before
-// the output limit is looked at.
-const maxCollectionCellValues = 1000
+const maxCollectionCellValues = notionrecordmap.MaxCellValues
 
 func collectionPlainValuesFromText(text string) []string {
-	if text == "" {
-		return nil
-	}
-	var out []string
-	for part := range strings.SplitSeq(text, ",") {
-		part = strings.TrimSpace(part)
-		if part != "" {
-			if len(out) == maxCollectionCellValues {
-				break
-			}
-			out = append(out, part)
-		}
-	}
-	if len(out) == 0 && strings.TrimSpace(text) != "" {
-		out = append(out, strings.TrimSpace(text))
-	}
-	return out
+	return notionrecordmap.SplitValues(text)
 }
 
 func renderCollectionCheckbox(value string, input RenderInput) string {
@@ -428,8 +431,12 @@ func checkedAttr(checked bool) string {
 
 func renderCollectionURL(value string) string {
 	value = strings.TrimSpace(value)
-	if href := safeAuthorURL(value); href != "" {
-		label := collectionURLLabel(value)
+	href := safeAuthorURL(value)
+	label := collectionURLLabel(value)
+	if isNotionAssetURL(value) || signedAsset(href) {
+		return html.EscapeString(label)
+	}
+	if href != "" {
 		return `<a class="notion-property-url"` + attr("href", href) + ` rel="noopener noreferrer"` +
 			attr("title", value) + attr("aria-label", value) + `>` + html.EscapeString(label) + `</a>`
 	}
@@ -466,7 +473,7 @@ func renderEmailLink(value string) string {
 	if value == "" {
 		return ""
 	}
-	if strings.Contains(value, "@") && !strings.ContainsAny(value, " \t\r\n\"'<>") {
+	if strings.Contains(value, "@") && !strings.ContainsAny(value, " \t\r\n\"'<>") && !signedAsset(safeAuthorURL(value)) {
 		return `<a href="mailto:` + html.EscapeString(value) + `">` + html.EscapeString(value) + `</a>`
 	}
 	return html.EscapeString(value)
@@ -489,7 +496,7 @@ func renderPhoneLink(value string) string {
 	return `<a href="tel:` + html.EscapeString(number.String()) + `">` + html.EscapeString(value) + `</a>`
 }
 
-func renderCollectionNumber(value string, format string) string {
+func renderCollectionNumber(value string, schema collectionProperty) string {
 	value = strings.TrimSpace(value)
 	if value == "" {
 		return ""
@@ -498,7 +505,46 @@ func renderCollectionNumber(value string, format string) string {
 	if err != nil || math.IsNaN(parsed) || math.IsInf(parsed, 0) {
 		return html.EscapeString(value)
 	}
-	return `<span class="notion-property-number">` + html.EscapeString(formatCollectionNumber(parsed, format)) + `</span>`
+	return collectionNumberHTML(parsed, schema)
+}
+
+// Suppress floating-point tails only when 15 significant digits save
+// at least four characters. Losing even the entire ".25" on a large
+// amount would save only three. Never round the value used in arithmetic.
+func displayComputedNumber(value float64) float64 {
+	if math.Trunc(value) == value {
+		return value
+	}
+	rounded, err := strconv.ParseFloat(strconv.FormatFloat(value, 'g', 15, 64), 64)
+	if err == nil && rounded != value && len(formatFloat(rounded))+4 <= len(formatFloat(value)) {
+		return rounded
+	}
+	return value
+}
+
+func collectionNumberHTML(value float64, schema collectionProperty) string {
+	if schema.Type == "formula" || schema.Type == "rollup" {
+		value = displayComputedNumber(value)
+	}
+	label := formatCollectionNumber(value, schema.NumberFormat)
+	text := `<span class="notion-property-number">` + html.EscapeString(label) + `</span>`
+	display := schema.ShowAs
+	kind, _ := display["type"].(string)
+	maxValue, ok := numberValue(display["maxValue"])
+	if (kind != "bar" && kind != "ring") || !ok || maxValue <= 0 || math.IsNaN(maxValue) || math.IsInf(maxValue, 0) {
+		return text
+	}
+	step := int(math.Round(min(1, max(0, value/maxValue))*20)) * 5
+	class := "notion-progress notion-progress--" + kind + " notion-progress--" + strconv.Itoa(step)
+	if color := notionColorClass(stringValue(display["color"])); color != "" && !strings.HasSuffix(color, "-background") {
+		class += " notion-color--" + color
+	}
+	attrs := ` aria-hidden="true"`
+	if show, ok := display["showValue"].(bool); ok && !show {
+		text = ""
+		attrs = ` role="img"` + attr("aria-label", label)
+	}
+	return `<span class="` + class + `"` + attrs + `></span>` + text
 }
 
 func formatCollectionNumber(value float64, format string) string {
@@ -520,7 +566,9 @@ func formatCollectionNumber(value float64, format string) string {
 		number = addCommas(formatFloat(math.Round(absValue*100*1e6)/1e6)) + "%"
 	default:
 		if symbol := collectionCurrencySymbol(baseFormat); symbol != "" {
-			number = symbol + addCommas(formatCurrencyAmount(absValue, baseFormat))
+			amount := formatCurrencyAmount(absValue, baseFormat)
+			negative = negative && strings.Trim(amount, "0.") != ""
+			number = symbol + addCommas(amount)
 		} else if strings.Contains(format, "comma") {
 			number = addCommas(number)
 		}
@@ -548,7 +596,7 @@ func collectionCurrencySymbol(format string) string {
 		return "A$"
 	case "baht":
 		return "฿"
-	case "brazilian_real":
+	case "brazilian_real", "real":
 		return "R$"
 	case "canadian_dollar":
 		return "C$"
@@ -646,9 +694,9 @@ func addCommas(value string) string {
 	return b.String()
 }
 
-func renderCollectionDate(value any, rm recordMap, input RenderInput) string {
-	layouts := rm.dateLayouts(input)
-	if label, datetime, _ := formatDateRangeMention(value, layouts); label != "" {
+func renderPropertyDate(value any, rm recordMap, input RenderInput, schema collectionProperty) string {
+	layouts := propertyDateLayouts(rm.dateLayouts(input), schema, value)
+	if label, datetime, _ := formatDateRangeMention(findDatePayload(value, true), layouts); label != "" {
 		return dateMentionHTML(label, datetime)
 	}
 	rendered := richTextWithResolver(value, notionMentionResolver(rm, input))
@@ -670,8 +718,13 @@ func collectionDateTextLabel(text string, layouts dateLayouts) (string, string) 
 	if text == "" || text == "<nil>" {
 		return "", ""
 	}
-	if parsed, err := time.Parse(time.RFC3339, text); err == nil {
-		return parsed.Format(layouts.dateTime), parsed.Format(time.RFC3339)
+	if len(text) > len("2006-01-02") {
+		if parsed, err := time.Parse(time.RFC3339, text); err == nil {
+			return parsed.Format(layouts.dateTime), parsed.Format(time.RFC3339)
+		}
+		if parsed, err := time.Parse("2006-01-02T15:04", text); err == nil {
+			return parsed.Format(layouts.dateTime), text
+		}
 	}
 	if key := dateKey(text); key != "" {
 		if parsed, ok := parseDateKey(key); ok {
@@ -713,7 +766,7 @@ func renderCollectionPeople(value any, rm recordMap, input RenderInput) string {
 	if names, ok := computedPersonNames(value); ok {
 		return renderPersonChips(names, input)
 	}
-	rendered := richTextWithResolver(value, notionMentionResolver(rm, input))
+	rendered := collectionMentions(value, rm, input)
 	if rendered != "" {
 		return rendered
 	}
@@ -767,7 +820,7 @@ func computedPersonNames(value any) ([]string, bool) {
 }
 
 func renderCollectionRelation(value any, rm recordMap, input RenderInput) string {
-	rendered := richTextWithResolver(value, notionMentionResolver(rm, input))
+	rendered := collectionMentions(value, rm, input)
 	if rendered != "" {
 		return rendered
 	}
@@ -777,10 +830,7 @@ func renderCollectionRelation(value any, rm recordMap, input RenderInput) string
 func renderCollectionFiles(value any, rm recordMap, input RenderInput) string {
 	files := collectionFileCandidates(value)
 	if len(files) == 0 {
-		if rendered := richText(value); rendered != "" {
-			return rendered
-		}
-		return ""
+		return richText(value)
 	}
 	var b strings.Builder
 	b.WriteString(`<span class="notion-property-files">`)
@@ -790,7 +840,7 @@ func renderCollectionFiles(value any, rm recordMap, input RenderInput) string {
 			resolvedAssetAliasURL(input, rm, file.Label),
 		)
 		href := firstNonBlank(resolved, safeAuthorURL(file.Source))
-		if href == "" || (resolved == "" && isNotionHostedURL(file.Source)) {
+		if href == "" || (resolved == "" && (isNotionHostedURL(file.Source) || signedAsset(href))) {
 			b.WriteString(`<span>`)
 			b.WriteString(html.EscapeString(file.DisplayLabel()))
 			b.WriteString(`</span>`)
@@ -829,6 +879,9 @@ func collectionFileCandidates(value any) []collectionFileCandidate {
 		out := make([]collectionFileCandidate, 0, len(items))
 		for _, item := range items {
 			part, _ := item.([]any)
+			if notionrecordmap.Suggested(part) {
+				continue
+			}
 			label, _ := part[0].(string)
 			label = strings.TrimSpace(label)
 			if label == "" || label == "," {
@@ -842,9 +895,7 @@ func collectionFileCandidates(value any) []collectionFileCandidate {
 				out = append(out, collectionFileCandidate{Label: text, Source: text})
 			}
 		}
-		if len(out) > 0 {
-			return out
-		}
+		return out
 	}
 	values := collectionPlainValues(value)
 	out := make([]collectionFileCandidate, 0, len(values))
@@ -878,8 +929,16 @@ func richTextLinkDecoration(part []any) string {
 	return ""
 }
 
-func fileLabel(raw string) string {
+func fileLabel(raw string) string { return proxyFileLabel(raw, 0) }
+
+func proxyFileLabel(raw string, depth int) string {
+	if depth > notionasset.MaxProxyDepth {
+		return ""
+	}
 	raw = strings.TrimSpace(raw)
+	if strings.HasPrefix(raw, "/image/") {
+		raw = notionasset.Origin + raw
+	}
 	if strings.HasPrefix(raw, "attachment:") {
 		label := strings.TrimSpace(strings.TrimPrefix(raw, "attachment:"))
 		if id, name, ok := strings.Cut(label, ":"); ok && IsNormalizedID(NormalizeID(id)) && strings.TrimSpace(name) != "" {
@@ -895,11 +954,23 @@ func fileLabel(raw string) string {
 	}
 	parsed, err := url.Parse(raw)
 	if err != nil {
+		if depth > 0 {
+			return ""
+		}
 		return raw
+	}
+	if source := notionasset.ProxySource(parsed); source != "" {
+		return proxyFileLabel(source, depth+1)
 	}
 	label := path.Base(parsed.Path)
 	if label == "." || label == "/" || label == "" {
+		if signedAsset(raw) {
+			return ""
+		}
 		return raw
+	}
+	if depth > 0 {
+		return label
 	}
 	if decoded, err := url.PathUnescape(label); err == nil && decoded != "" {
 		label = decoded
@@ -913,4 +984,75 @@ func collectionCoverImage(src string, alt string) string {
 	renderLightboxImage(&out, "notion-collection-card__cover-link", src, alt)
 	out.WriteString(`</div>`)
 	return out.String()
+}
+
+func collectionMentionIDs(value any, kind string) []string {
+	var ids []string
+	parts, _ := value.([]any)
+	for _, raw := range parts {
+		part, _ := raw.([]any)
+		if len(part) < 2 {
+			continue
+		}
+		marks, _ := part[1].([]any)
+		for _, item := range marks {
+			mark, _ := item.([]any)
+			if len(mark) > 1 && mark[0] == kind {
+				ids = append(ids, NormalizeID(stringValue(mark[1])))
+				if len(ids) > maxCollectionCellValues {
+					return ids
+				}
+			}
+		}
+	}
+	return ids
+}
+
+func collectionMentions(value any, rm recordMap, input RenderInput) string {
+	parts, ok := value.([]any)
+	if !ok {
+		return richTextWithResolver(value, notionMentionResolver(rm, input))
+	}
+	resolver := notionMentionResolver(rm, input)
+	var out strings.Builder
+	missing := 0
+	separator := ""
+	for _, part := range parts {
+		if !rm.charge(8) {
+			return ""
+		}
+		tokens, _ := part.([]any)
+		if notionrecordmap.Suggested(tokens) {
+			continue
+		}
+		if len(tokens) == 1 && stringValue(tokens[0]) == "," {
+			separator = ", "
+			continue
+		}
+		if len(tokens) > 1 && mentionRawTextLabel(stringValue(tokens[0])) == "" {
+			ids := collectionMentionIDs([]any{part}, "p")
+			if len(ids) == 1 {
+				if page, ok := rm.Block[ids[0]]; !ok || !isPageBlock(page.Type) {
+					missing++
+					continue
+				}
+			}
+		}
+		if out.Len() > 0 {
+			out.WriteString(separator)
+		}
+		separator = ""
+		out.WriteString(decoratedPart(part, resolver))
+	}
+	if missing > 0 {
+		if out.Len() > 0 {
+			out.WriteString(", ")
+		}
+		label := input.t("notion.linked_pages", "linked pages")
+		if missing == 1 {
+			label = input.t("notion.linked_page", "linked page")
+		}
+		out.WriteString(`<span class="notion-mention">` + strconv.Itoa(missing) + " " + html.EscapeString(label) + `</span>`)
+	}
+	return strings.TrimSpace(out.String())
 }

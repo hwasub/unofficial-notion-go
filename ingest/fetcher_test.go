@@ -88,14 +88,17 @@ func TestFetchSnapshotSigningFailureIsBestEffort(t *testing.T) {
 	rootID := "1ad6e61c-f824-80c9-a6c4-d251043457d3"
 	client := &fakePageClient{
 		getPageRecordMap: recordMap(pageBlock(rootID, "Root", nil)),
-		signedURLErr:     errors.New("boom"),
+		signedURLErr:     errors.New("boom https://file.notion.com/test?signature=temporary"),
 	}
 	var loggedSigningFailure bool
 	snapshot, err := FetchSnapshot(context.Background(), FetchRequest{PageID: rootID}, testLimits(), FetchOptions{
 		Client: client,
 		Now:    fixedNow,
-		Log: func(event string, _ map[string]any) {
+		Log: func(event string, fields map[string]any) {
 			if event == "notion_asset_signing_failed" {
+				if strings.Contains(fmt.Sprint(fields["error"]), "temporary") {
+					t.Error("logged temporary query")
+				}
 				loggedSigningFailure = true
 			}
 		},
@@ -108,6 +111,9 @@ func TestFetchSnapshotSigningFailureIsBestEffort(t *testing.T) {
 	}
 	if len(snapshot.Errors) != 1 {
 		t.Fatalf("snapshot errors = %#v", snapshot.Errors)
+	}
+	if strings.Contains(snapshot.Errors[0].Message, "temporary") {
+		t.Error("temporary query retained in signing failure")
 	}
 	if snapshot.Errors[0].PageID != rootID {
 		t.Fatalf("snapshot error page id = %q", snapshot.Errors[0].PageID)
@@ -513,7 +519,7 @@ func TestRepairProcessesCollectionViewsDiscoveredDuringRepair(t *testing.T) {
 			viewA: map[string]any{"value": map[string]any{"id": viewA, "type": "table", "format": map[string]any{}}},
 		},
 	}
-	if _, err := repairCollectionQueries(context.Background(), client, recordMap, "", 0, "", func(string, map[string]any) {}); err != nil {
+	if _, err := repairCollectionQueries(context.Background(), client, recordMap, "", 0, collectionReducerLimit, "", func(string, map[string]any) {}); err != nil {
 		t.Fatal(err)
 	}
 	want := []collectionCall{
@@ -544,7 +550,7 @@ func TestRepairPreservesExistingQueryWhenReducerResultsMalformed(t *testing.T) {
 			collectionID: map[string]any{viewID: existingQuery},
 		},
 	}
-	if _, err := repairCollectionQueries(context.Background(), client, recordMap, "", 0, "", func(string, map[string]any) {}); err != nil {
+	if _, err := repairCollectionQueries(context.Background(), client, recordMap, "", 0, collectionReducerLimit, "", func(string, map[string]any) {}); err != nil {
 		t.Fatal(err)
 	}
 	if len(client.collectionCalls) != 1 {
@@ -571,7 +577,7 @@ func TestRepairDeduplicatesViewIDs(t *testing.T) {
 			viewID: map[string]any{"value": map[string]any{"id": viewID, "type": "table", "format": map[string]any{}}},
 		},
 	}
-	if _, err := repairCollectionQueries(context.Background(), client, recordMap, "", 0, "", func(string, map[string]any) {}); err != nil {
+	if _, err := repairCollectionQueries(context.Background(), client, recordMap, "", 0, collectionReducerLimit, "", func(string, map[string]any) {}); err != nil {
 		t.Fatal(err)
 	}
 	if len(client.collectionCalls) != 1 {
@@ -599,7 +605,7 @@ func TestRepairStopsAtCallBudget(t *testing.T) {
 		"collection_view": collectionViews,
 	}
 	var budgetLogged bool
-	report, err := repairCollectionQueries(context.Background(), client, recordMap, "", 0, "", func(event string, _ map[string]any) {
+	report, err := repairCollectionQueries(context.Background(), client, recordMap, "", 0, collectionReducerLimit, "", func(event string, _ map[string]any) {
 		if event == "notion_collection_repair_budget_exhausted" {
 			budgetLogged = true
 		}
@@ -633,7 +639,7 @@ func TestRepairReportsFailedView(t *testing.T) {
 			viewID: map[string]any{"value": map[string]any{"id": viewID, "type": "table", "format": map[string]any{}}},
 		},
 	}
-	report, err := repairCollectionQueries(context.Background(), client, recordMap, "", 0, "", func(string, map[string]any) {})
+	report, err := repairCollectionQueries(context.Background(), client, recordMap, "", 0, collectionReducerLimit, "", func(string, map[string]any) {})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -833,5 +839,49 @@ func TestFetchSnapshotPassesTheTimeZone(t *testing.T) {
 	}
 	if len(client.collectionCalls) != 1 || client.collectionCalls[0].UserTimeZone != "Asia/Seoul" {
 		t.Errorf("repair calls = %+v", client.collectionCalls)
+	}
+}
+
+func TestUpstreamErrorTextOmitsTemporaryQuery(t *testing.T) {
+	const message = "read https://file.notion.com/test?signature=temporary and http://example.org/x#token failed"
+	for _, cause := range []error{errors.New(message), &notionapi.HTTPError{Message: message}, &HTTPError{Message: message}} {
+		if got := mapNotionError(cause).Message; got != "read https://file.notion.com/test and http://example.org/x failed" {
+			t.Errorf("temporary query in %T", cause)
+		}
+	}
+}
+
+func TestSnapshotTitleOmitsSuggestions(t *testing.T) {
+	const root = "1ad6e61c-f824-80c9-a6c4-d251043457d3"
+	title := []any{[]any{"Visible "}, []any{"SECRETDRAFT", []any{[]any{"si", "x"}}}}
+	client := &fakePageClient{getPageRecordMap: recordMap([2]any{root, boxed(map[string]any{"id": root, "type": "page", "properties": map[string]any{"title": title}})})}
+	snapshot, err := FetchSnapshot(t.Context(), FetchRequest{PageID: root}, testLimits(), FetchOptions{Client: client, Now: fixedNow})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := snapshot.Page.Title; got != "Visible" {
+		t.Errorf("title = %q", got)
+	}
+}
+
+func TestMissingBlockLogOmitsInvalidIDs(t *testing.T) {
+	const valid = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"
+	const invalid = "https://file.notion.so/a?signature=secret"
+	client := &fakePageClient{getPageRecordMap: map[string]any{"block": map[string]any{
+		limitsPageID: boxedBlock(limitsPageID, "page", map[string]any{"content": []any{valid, invalid}, "properties": map[string]any{"title": mention("bad")}}),
+	}}}
+	limits := testLimits()
+	limits.MaxMissingBlocks = 5
+	var logged map[string]any
+	snap, err := FetchSnapshot(t.Context(), FetchRequest{PageID: limitsPageID}, limits, FetchOptions{Client: client, Log: func(event string, fields map[string]any) {
+		if event == "notion_blocks_missing" {
+			logged = fields
+		}
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if snap.MissingBlocks != 3 || logged["invalid_ids"] != 2 || !reflect.DeepEqual(logged["content"], []string{valid}) || len(logged["mentions"].([]string)) != 0 {
+		t.Errorf("missing %d, logged %v", snap.MissingBlocks, logged)
 	}
 }

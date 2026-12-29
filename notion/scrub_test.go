@@ -103,3 +103,14 @@ func TestScrubRejectsInvalidRecordMaps(t *testing.T) {
 		}
 	}
 }
+
+func TestScrubPreservesEmptyErrorList(t *testing.T) {
+	clean, err := ScrubSnapshotForStorage(&Snapshot{Errors: []SnapshotError{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal(clean)
+	if err != nil || !strings.Contains(string(raw), `"errors":[]`) {
+		t.Error("lost empty error array", err)
+	}
+}

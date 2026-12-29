@@ -6,10 +6,12 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 
 	"github.com/hwasub/unofficial-notion-go/ingest"
+	"github.com/hwasub/unofficial-notion-go/notion"
 )
 
 func TestDownloadAssetsDownloadsAFileOnce(t *testing.T) {
@@ -56,5 +58,27 @@ func TestDownloadRefusesAnAssetOverTheSizeLimit(t *testing.T) {
 	}
 	if _, err := os.Stat(target); !os.IsNotExist(err) {
 		t.Fatalf("the part that was written is still there: %v", err)
+	}
+}
+
+func TestLocalExportReferencesDownloadedFiles(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("test image")) }))
+	defer server.Close()
+	dir := t.TempDir()
+	assets := []ingest.AssetSnapshot{{BlockID: "photo", Source: "attachment:id:photo.png", Filename: "photo.png", SignedURL: server.URL}, {BlockID: "root:icon", Source: "attachment:id:icon.png", Filename: "icon.png", SignedURL: server.URL}}
+	urls, n := downloadAssets(context.Background(), server.Client(), assets, dir)
+	if n != len(assets) {
+		t.Fatal("downloads missing")
+	}
+	body, err := notion.RenderPage(notion.RenderInput{PageID: "root", AssetURLs: urls, RecordMap: []byte(`{"block":{"root":{"type":"page","id":"root","content":["photo"],"format":{"page_icon":"attachment:id:icon.png"}},"photo":{"type":"image","id":"photo","properties":{"source":[["attachment:id:photo.png"]]}}}}`)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	html := document("Gallery", body, true, true)
+	for _, asset := range assets {
+		src := urls[asset.BlockID]
+		if _, err := os.Stat(filepath.Join(dir, filepath.Base(src))); err != nil || !strings.Contains(html, `src="`+src+`"`) {
+			t.Errorf("missing exported image %q", src)
+		}
 	}
 }

@@ -1,9 +1,11 @@
 package notion
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"encoding/json/jsontext"
 	"errors"
 	"fmt"
 	"io"
@@ -35,7 +37,27 @@ type CacheStats struct {
 // renderCacheVersion is mixed into disk cache keys so renderer, sanitizer,
 // template-contract, and local JS/CSS contract changes can invalidate cached
 // Notion HTML without rewriting database rows.
-const renderCacheVersion = "v10"
+const renderCacheVersion = "v12"
+
+// Match the decoded function name, including JSON escapes and Unicode space.
+func usesClock(raw []byte) bool {
+	if !bytes.Contains(raw, []byte("now")) && !bytes.Contains(raw, []byte(`\u`)) {
+		return false
+	}
+	d := jsontext.NewDecoder(bytes.NewReader(raw), jsontext.AllowDuplicateNames(true), jsontext.AllowInvalidUTF8(true))
+	name := false
+	for {
+		parent, n := d.StackIndex(d.StackDepth())
+		token, err := d.ReadToken()
+		if err != nil {
+			return false
+		}
+		if name && token.Kind() == '"' && strings.TrimSpace(token.String()) == "now" {
+			return true
+		}
+		name = parent == '{' && n%2 == 0 && token.Kind() == '"' && token.String() == "name"
+	}
+}
 
 var (
 	renderCacheMu sync.RWMutex
@@ -44,6 +66,8 @@ var (
 
 // DiskRenderCache stores rendered Notion HTML on ephemeral disk. It is a cache
 // only; callers must be able to recreate values from durable database state.
+//
+// Deprecated: Use InitRenderCache and RenderPageCached for the shared cache.
 type DiskRenderCache struct {
 	dir      string
 	maxBytes int64
@@ -134,15 +158,16 @@ func RenderPageCached(input RenderInput, locale string) (string, error) {
 	if c == nil || input.UnsafeRenderNotionSignedURLs {
 		return RenderPage(input)
 	}
+	input.Now = input.formulaTime()
 	key := RenderCacheKey(input, locale)
 	return c.Do(key, func() (string, error) {
 		return RenderPage(input)
 	})
 }
 
-// RenderCacheKey returns the stable key for a RenderInput. It intentionally
-// includes only durable render inputs, not fetched_at or other ingestion-time
-// metadata.
+// RenderCacheKey returns the cache key for a RenderInput. A record map that
+// uses now() includes the minute of RenderInput.Now, or the current minute
+// when it is zero. Ingestion timestamps do not affect the key.
 func RenderCacheKey(input RenderInput, locale string) string {
 	h := sha256.New()
 	writeHashPart(h, renderCacheVersion)
@@ -153,6 +178,9 @@ func RenderCacheKey(input RenderInput, locale string) string {
 	// but mixing the flag in keeps the key honest if a caller ever routes an
 	// unsafe render through Do directly.
 	writeHashPart(h, strconv.FormatBool(input.UnsafeRenderNotionSignedURLs))
+	writeHashPart(h, strconv.FormatBool(input.HideTemplateAndTranscriptChildren))
+	writeHashPart(h, strconv.FormatBool(input.ShowRowProperties))
+	writeHashPart(h, strconv.FormatBool(input.LinkChildDatabases))
 	writeHashPart(h, input.PageID)
 	writeHashPart(h, input.ResourceSlug)
 	// Render limits are security policy, not just runtime tuning. Hash their
@@ -162,10 +190,17 @@ func RenderCacheKey(input RenderInput, locale string) string {
 	writeHashPart(h, strconv.Itoa(resolveLimit(input.MaxRecordMapBytes, DefaultMaxRecordMapBytes)))
 	writeHashPart(h, strconv.Itoa(resolveLimit(input.MaxBlocks, DefaultMaxBlocks)))
 	writeHashPart(h, strconv.Itoa(resolveLimit(input.MaxOutputBytes, DefaultMaxOutputBytes)))
+	if usesClock(input.RecordMap) {
+		writeHashPart(h, input.formulaTime().UTC().Format(time.RFC3339))
+	}
 	writeHashBytes(h, input.RecordMap)
 	writeHashMap(h, input.PagePaths)
 	writeHashMap(h, input.PageURLs)
 	writeHashMap(h, input.AssetURLs)
+	writeHashPart(h, strconv.Itoa(len(input.AnchorBlockIDs)))
+	for _, id := range input.AnchorBlockIDs {
+		writeHashPart(h, id)
+	}
 	for _, warning := range input.Warnings {
 		writeHashPart(h, warning.Kind)
 		writeHashPart(h, strconv.Itoa(warning.Count))
@@ -173,14 +208,30 @@ func RenderCacheKey(input RenderInput, locale string) string {
 	return hex.EncodeToString(h.Sum(nil))
 }
 
-// locationHashPart names a time zone together with its winter and summer
-// offsets, which tell fixed zones and time.Local apart.
+// Include the history of offsets. A fixed zone can share both the name
+// and the present offset of a location that used to observe daylight saving.
 func locationHashPart(location *time.Location) string {
 	if location == nil {
 		return ""
 	}
-	winter := time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC).In(location)
-	return winter.Format(time.RFC3339) + winter.AddDate(0, 6, 0).Format(time.RFC3339) + location.String()
+	h := sha256.New()
+	writeHashPart(h, location.String())
+	for t := (time.Time{}).In(location); t.Year() <= 2100; {
+		name, offset := t.Zone()
+		_, end := t.ZoneBounds()
+		writeHashPart(h, name)
+		writeHashPart(h, strconv.Itoa(offset))
+		writeHashPart(h, strconv.FormatInt(end.Unix(), 10))
+		if end.IsZero() {
+			break
+		}
+		if !end.After(t) {
+			// Extrapolated POSIX rules can end a day early in leap years.
+			end = t.Add(24 * time.Hour)
+		}
+		t = end
+	}
+	return string(h.Sum(nil))
 }
 
 // RenderSourceHash hashes the canonical source needed to render one Notion
@@ -435,11 +486,23 @@ func (c *DiskRenderCache) prune() int64 {
 const staleTempFileAge = 10 * time.Minute
 
 func (c *DiskRenderCache) files() ([]diskCacheFile, int64) {
-	base := filepath.Join(c.dir, renderCacheVersion)
+	base := c.dir
 	var files []diskCacheFile
 	var used int64
 	err := filepath.WalkDir(base, func(path string, d fs.DirEntry, err error) error {
-		if err != nil || d == nil || d.IsDir() {
+		if err != nil || d == nil {
+			return nil
+		}
+		if filepath.Dir(path) == base && path != base {
+			digits, ok := strings.CutPrefix(d.Name(), "v")
+			if !d.IsDir() {
+				return nil
+			}
+			if !ok || digits == "" || strings.Trim(digits, "0123456789") != "" {
+				return filepath.SkipDir
+			}
+		}
+		if d.IsDir() || !d.Type().IsRegular() {
 			return nil
 		}
 		if strings.HasSuffix(d.Name(), ".tmp") {

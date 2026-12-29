@@ -25,6 +25,9 @@ type Snapshot struct {
 	MissingBlocks        int `json:"missing_blocks,omitempty"`
 	MissingContentBlocks int `json:"missing_content_blocks,omitempty"`
 	MissingMentions      int `json:"missing_mentions,omitempty"`
+	// DeniedContentBlocks counts explicitly denied page content, excluding
+	// references reached only through inline mentions.
+	DeniedContentBlocks int `json:"denied_content_blocks,omitempty"`
 }
 
 // SnapshotLimits records the asset and block caps applied while capturing a
@@ -52,6 +55,7 @@ type SnapshotError struct {
 // These constants are the recognized RenderWarning.Kind values, identifying the
 // class of degraded content the renderer surfaces to readers.
 const (
+	RenderWarningMalformedBlocks      = "malformed_blocks"
 	RenderWarningFetchErrors          = "fetch_errors"          // one or more pages failed to fetch
 	RenderWarningAssetDownloadErrors  = "asset_download_errors" // one or more assets failed to download
 	RenderWarningAssetsTruncated      = "assets_truncated"      // the asset limit was reached
@@ -89,12 +93,12 @@ func RenderWarningsForSnapshot(snapshot *Snapshot) []RenderWarning {
 	return warnings
 }
 
-// PageSnapshot holds a single captured page: its identity, title, and the raw
+// PageSnapshot holds a single captured page: its identity, title, and the normalized
 // Notion record map the renderer consumes.
 type PageSnapshot struct {
 	PageID     string          `json:"page_id"`
 	Title      string          `json:"title"`
-	RecordMap  json.RawMessage `json:"record_map"`  // raw Notion record map for this page
+	RecordMap  json.RawMessage `json:"record_map"`  // normalized record map as JSON
 	AssetCount int             `json:"asset_count"` // number of assets referenced by the page
 }
 
@@ -107,4 +111,22 @@ type AssetSnapshot struct {
 	Source    string `json:"source"`     // stable asset identity (URL or "attachment:<id>:<name>")
 	SignedURL string `json:"signed_url"` // temporary signed URL; scrubbed before storage
 	Filename  string `json:"filename"`
+}
+
+// Keys returns the distinct AssetURLs keys for this asset, in lookup order:
+// the block (including its role), source, and HTTP source without query or
+// fragment. Assign the query-free fallback only if empty. Exact BlockID
+// and Source mappings take precedence. SignedURL is never used as a key.
+func (a AssetSnapshot) Keys() []string {
+	return assetLookupAliases(a.BlockID, a.Source)
+}
+
+// InputForSnapshot prepares the page and its warnings for RenderPage. It
+// shares the snapshot's record map. Set AssetURLs and PageURLs as needed.
+// A nil snapshot produces an empty input.
+func InputForSnapshot(s *Snapshot) RenderInput {
+	if s == nil {
+		return RenderInput{}
+	}
+	return RenderInput{RecordMap: s.Page.RecordMap, PageID: s.Page.PageID, Warnings: RenderWarningsForSnapshot(s)}
 }

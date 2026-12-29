@@ -5,20 +5,21 @@ package ingest
 // snapshot validation.
 const SnapshotSchemaVersion = 1
 
-// FetchRequest identifies the Notion page to snapshot and carries optional
-// per-request limit overrides. Either PageID or URL must resolve to a valid
+// FetchRequest carries overrides applied by Fetch and RequestLimitsForRequest.
+// FetchSnapshot reads only PageID and URL. Either must resolve to a valid
 // page ID. A zero value for a limit field means "use the default".
 type FetchRequest struct {
-	PageID           string `json:"page_id,omitempty"`
-	URL              string `json:"url,omitempty"`
-	MaxAssets        int    `json:"max_assets,omitempty"`
-	MaxBlocks        int    `json:"max_blocks,omitempty"`
-	MaxMissingBlocks int    `json:"max_missing_blocks,omitempty"`
-	TimeoutMS        int    `json:"timeout_ms,omitempty"`
+	PageID            string `json:"page_id,omitempty"`
+	URL               string `json:"url,omitempty"`
+	MaxAssets         int    `json:"max_assets,omitempty"`
+	MaxBlocks         int    `json:"max_blocks,omitempty"`
+	MaxCollectionRows int    `json:"max_collection_rows,omitempty"` // maximum rows per reducer, default 999
+	MaxMissingBlocks  int    `json:"max_missing_blocks,omitempty"`
+	TimeoutMS         int    `json:"timeout_ms,omitempty"`
 }
 
 // DefaultLimits holds the server-wide ingest limits and the hard ceilings that
-// per-request overrides are clamped to. Construct one with DefaultLimitsFromEnv.
+// per-request overrides are clamped to. The zero struct selects StandardLimits.
 type DefaultLimits struct {
 	HardMaxAssets    int // upper bound a request may raise MaxAssets to
 	HardMaxBlocks    int // upper bound a request may raise MaxBlocks to
@@ -28,16 +29,16 @@ type DefaultLimits struct {
 	MaxResponseBytes int // maximum accepted Notion response size in bytes
 }
 
-// RequestLimits holds the effective limits applied to a single FetchSnapshot
-// call after defaults and per-request overrides have been resolved and clamped.
+// RequestLimits takes precedence over all FetchRequest limits in FetchSnapshot.
 // Build them with RequestLimitsForRequest and DefaultLimitsFromEnv; zero
 // fields of a literal value fall back to the built-in defaults noted below.
 type RequestLimits struct {
-	MaxAssets        int // maximum assets returned in the snapshot; 0 returns none
-	MaxBlocks        int // maximum blocks allowed before the fetch fails; 0 selects 5000
-	MaxMissingBlocks int // referenced blocks Notion may omit before the fetch fails; 0 requires a complete page
-	TimeoutMS        int // page-fetch timeout in milliseconds, clamped to 1-300 s; 0 selects 60 s
-	MaxResponseBytes int // maximum size of one Notion response in bytes; 0 selects 15 MiB. The decoded responses of one page may take 16 times this in memory, at least 128 MiB
+	MaxAssets         int // maximum assets returned in the snapshot; 0 returns none
+	MaxBlocks         int // maximum blocks allowed before the fetch fails; 0 selects 5000
+	MaxCollectionRows int // per reducer, default 999, capped by MaxBlocks
+	MaxMissingBlocks  int // referenced blocks Notion may omit before the fetch fails; 0 requires all content and, unless AllowMissingMentions is set, all mentions
+	TimeoutMS         int // page-fetch timeout in milliseconds, clamped to 1-300 s; 0 selects 60 s
+	MaxResponseBytes  int // maximum size of one Notion response in bytes; 0 selects 15 MiB. The decoded responses of one page may take 16 times this in memory, at least 128 MiB
 }
 
 // Snapshot is the self-contained result of fetching and normalizing a single
@@ -59,12 +60,16 @@ type Snapshot struct {
 	Errors        []SnapshotError `json:"errors"`         // non-fatal errors encountered during the fetch
 	Truncated     SnapshotFlags   `json:"truncated"`      // whether assets or blocks were truncated
 
-	// MissingBlocks counts the referenced blocks Notion did not return, up to
-	// RequestLimits.MaxMissingBlocks. Missing page content is also reported in
-	// Errors; missing targets of inline page mentions are only counted here.
+	// MissingBlocks counts the referenced blocks Notion did not return. With
+	// AllowMissingMentions, only missing content counts toward MaxMissingBlocks.
+	// Missing page content is also reported in Errors. Missing targets of
+	// inline page mentions are only counted here.
 	MissingBlocks        int `json:"missing_blocks,omitempty"`
 	MissingContentBlocks int `json:"missing_content_blocks,omitempty"`
 	MissingMentions      int `json:"missing_mentions,omitempty"`
+	// DeniedContentBlocks counts explicitly denied page content, excluding
+	// references reached only through inline mentions.
+	DeniedContentBlocks int `json:"denied_content_blocks,omitempty"`
 }
 
 // SnapshotLimits records the asset and block limits that applied when a

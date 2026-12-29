@@ -8,6 +8,7 @@ import (
 const unknownPersonID = "aaaaaaaa-2222-4222-8222-aaaaaaaaaaaa"
 
 var koreanTexts = map[string]string{
+	"notion.view_unsupported":     "지원하지 않는 보기입니다.",
 	"notion.button":               "버튼",
 	"notion.calc_count":           "개수",
 	"notion.calc_latest":          "가장 늦은 날짜",
@@ -114,7 +115,7 @@ func TestRenderPageLocalizesDatesAndLabels(t *testing.T) {
 	}
 	for _, want := range []string{
 		`<time datetime="2026-06-05">2026년 6월 5일</time>`,
-		`<time datetime="2026-06-06">2026년 6월 6일 09:30 → 14:00</time>`,
+		`<time datetime="2026-06-06T09:30">2026년 6월 6일 09:30 → 14:00</time>`,
 		`<span class="notion-mention">@사용자</span>`,
 		`>버튼</span>`,
 		`>탭 1</`,
@@ -126,7 +127,7 @@ func TestRenderPageLocalizesDatesAndLabels(t *testing.T) {
 		`<span class="notion-tab-button__label">캘린더</span>`,
 		`<span class="notion-tab-button__label">타임라인</span>`,
 		`<span class="notion-tab-button__label">보기 7</span>`,
-		`<div class="notion-collection-placeholder">데이터베이스</div>`,
+		`<div class="notion-collection-placeholder">지원하지 않는 보기입니다.</div>`,
 		`aria-label="선택됨" checked>`,
 		`<strong>이름 개수</strong> 1`,
 		`<strong>날짜 가장 늦은 날짜</strong>`,
@@ -242,5 +243,18 @@ func TestRenderPageEscapesLocalizedLabels(t *testing.T) {
 		if !labels[key] {
 			t.Errorf("no page asked for %s", key)
 		}
+	}
+}
+
+func TestLocalizerCanPositionEmptyGroupProperty(t *testing.T) {
+	input := RenderInput{T: func(key, fallback string) string {
+		if key == "notion.no_property" {
+			return "{property} 없음"
+		}
+		return korean(key, fallback)
+	}}
+	g := collectionGroup{Label: noGroupValue, PropertyName: "분류"}
+	if got := collectionGroupHeading(recordMap{}, g, input); got != "분류 없음" {
+		t.Error(got)
 	}
 }

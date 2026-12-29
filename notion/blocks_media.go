@@ -42,7 +42,7 @@ func renderPDFEmbed(out *strings.Builder, rm recordMap, blk block, src string, l
 	out.WriteString(`<figure class="notion-embed notion-embed--pdf"><iframe`)
 	out.WriteString(attr("title", iframeTitle))
 	out.WriteString(attr("src", src))
-	out.WriteString(` loading="lazy" referrerpolicy="strict-origin-when-cross-origin" sandbox="allow-same-origin"></iframe><figcaption>`)
+	out.WriteString(` loading="lazy" referrerpolicy="strict-origin-when-cross-origin"></iframe><figcaption>`)
 	if caption := richTextWithResolver(blk.Properties["caption"], notionMentionResolver(rm, input)); caption != "" {
 		out.WriteString(caption)
 		out.WriteString(`<br>`)
@@ -77,18 +77,29 @@ func renderEmbedFigcaption(out *strings.Builder, rm recordMap, blk block, href s
 }
 
 func renderExternalLinkBlock(out *strings.Builder, rm recordMap, blk block, text string, input RenderInput) {
-	href := blockSource(blk)
-	if href == "" {
+	source := blockSource(blk)
+	if source == "" {
 		return
 	}
-	externalTitle := externalObjectTitle(blk)
-	if externalTitle != "" {
-		externalTitle = html.EscapeString(externalTitle)
-	}
-	label := firstText(firstNonBlank(text, externalTitle), href)
-	description := richText(blk.Properties["description"])
+	href := input.publicLink(source)
+	fallback := href
+	title := externalObjectTitle(blk)
 	iconURL := firstNonBlank(bookmarkVisualURL(input, rm, blk, "bookmark_icon", "icon"), externalObjectIconURL(blk))
 	coverURL := bookmarkVisualURL(input, rm, blk, "bookmark_cover", "cover")
+	if href == "" {
+		fallback = fileLabel(source)
+		switch blk.Type {
+		case "drive":
+			props, _ := blk.Format["drive_properties"].(map[string]any)
+			title = firstNonBlank(stringValue(props["title"]), title)
+			iconURL = firstNonBlank(driveVisualURL(input, rm, blk, props, "icon", "drive-icon"), iconURL)
+			coverURL = firstNonBlank(driveVisualURL(input, rm, blk, props, "thumbnail", "drive-thumbnail"), coverURL)
+		case "external_object_instance":
+			iconURL = firstNonBlank(externalObjectVisualURL(input, rm, blk), iconURL)
+		}
+	}
+	label := withoutLinks(firstText(text, firstNonBlank(title, fallback)))
+	description := withoutLinks(richTextWithResolver(blk.Properties["description"], notionMentionResolver(rm, input)))
 	out.WriteString(`<figure class="notion-bookmark`)
 	if blockType := sanitizeClassToken(blk.Type); blockType != "" {
 		out.WriteString(` notion-bookmark--`)
@@ -97,9 +108,17 @@ func renderExternalLinkBlock(out *strings.Builder, rm recordMap, blk block, text
 	if coverURL != "" {
 		out.WriteString(` notion-bookmark--with-cover`)
 	}
-	out.WriteString(`"><a`)
-	out.WriteString(attr("href", href))
-	out.WriteString(` rel="noopener noreferrer"><span class="notion-bookmark__body">`)
+	out.WriteString(`">`)
+	end := "</div>"
+	if href == "" {
+		out.WriteString(`<div>`)
+	} else {
+		out.WriteString(`<a`)
+		out.WriteString(attr("href", href))
+		out.WriteString(` rel="noopener noreferrer">`)
+		end = "</a>"
+	}
+	out.WriteString(`<span class="notion-bookmark__body">`)
 	if iconURL != "" {
 		out.WriteString(`<span class="notion-bookmark__title-row"><img class="notion-bookmark__icon"`)
 		out.WriteString(attr("src", iconURL))
@@ -127,7 +146,7 @@ func renderExternalLinkBlock(out *strings.Builder, rm recordMap, blk block, text
 		out.WriteString(attr("src", coverURL))
 		out.WriteString(` loading="lazy" decoding="async" alt=""></span>`)
 	}
-	out.WriteString(`</a>`)
+	out.WriteString(end)
 	renderEmbedFigcaption(out, rm, blk, "", "", input)
 	out.WriteString(`</figure>`)
 }
@@ -137,7 +156,7 @@ func renderDriveCard(out *strings.Builder, rm recordMap, blk block, text string,
 	if !ok {
 		return false
 	}
-	href := safeAuthorURL(stringValue(props["url"]))
+	href := input.publicLink(stringValue(props["url"]))
 	if href == "" {
 		return false
 	}
@@ -180,7 +199,7 @@ func renderDriveCard(out *strings.Builder, rm recordMap, blk block, text string,
 }
 
 func renderExternalObjectBlock(out *strings.Builder, rm recordMap, blk block, text string, input RenderInput) bool {
-	href := externalObjectURL(blk)
+	href := input.publicLink(externalObjectURL(blk))
 	if href == "" {
 		return false
 	}
@@ -249,12 +268,9 @@ func bookmarkVisualURL(input RenderInput, rm recordMap, blk block, formatKey str
 }
 
 func renderEmbeddedOrExternalLinkBlock(out *strings.Builder, rm recordMap, blk block, text string, input RenderInput) {
-	href := blockSource(blk)
-	if href == "" {
-		return
-	}
+	href := input.publicLink(blockSource(blk))
 	if embed := safeEmbedURL(blk.Type, href); embed != "" {
-		label := firstText(text, href)
+		label := withoutLinks(firstText(text, href))
 		out.WriteString(`<figure class="`)
 		out.WriteString(html.EscapeString(embedClass(blk.Type, embed)))
 		if style := embedStyle(blk); style != "" {
@@ -274,10 +290,7 @@ func renderEmbeddedOrExternalLinkBlock(out *strings.Builder, rm recordMap, blk b
 }
 
 func renderTweetBlock(out *strings.Builder, rm recordMap, blk block, text string, input RenderInput) {
-	href := blockSource(blk)
-	if href == "" {
-		return
-	}
+	href := input.publicLink(blockSource(blk))
 	info, ok := parseTweetURL(href)
 	if !ok {
 		renderExternalLinkBlock(out, rm, blk, text, input)
@@ -335,7 +348,7 @@ func imageHyperlinkHref(blk block, input RenderInput) string {
 			return href
 		}
 	}
-	return safeRichTextLinkURL(raw)
+	return safeButtonURL(raw)
 }
 
 func imageHyperlinkValue(value any) string {

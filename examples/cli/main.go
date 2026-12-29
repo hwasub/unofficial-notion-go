@@ -1,4 +1,4 @@
-// Command cli renders a public Notion page to a self-contained HTML file.
+// Command cli renders a public Notion page to an HTML file and local assets.
 //
 // It demonstrates the full library flow end to end: fetch a snapshot with
 // ingest.FetchSnapshot, download each discovered asset into a local directory,
@@ -21,7 +21,6 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"flag"
 	"fmt"
 	"html"
@@ -35,6 +34,7 @@ import (
 	"strings"
 
 	"github.com/hwasub/unofficial-notion-go/examples/internal/assethttp"
+	"github.com/hwasub/unofficial-notion-go/examples/internal/reader"
 	"github.com/hwasub/unofficial-notion-go/ingest"
 	"github.com/hwasub/unofficial-notion-go/notion"
 )
@@ -65,7 +65,7 @@ func run(pageURL, outDir, cssPath, jsPath string, maxAssets int) error {
 	req := ingest.FetchRequest{URL: pageURL, MaxAssets: maxAssets}
 	limits := ingest.RequestLimitsForRequest(req, defaults)
 
-	snapshot, err := ingest.FetchSnapshot(ctx, req, limits, ingest.FetchOptions{})
+	snapshot, err := ingest.FetchSnapshot(ctx, req, limits, ingest.FetchOptions{AllowMissingMentions: true, LinkChildDatabases: true})
 	if err != nil {
 		return fmt.Errorf("fetch snapshot: %w", err)
 	}
@@ -82,13 +82,12 @@ func run(pageURL, outDir, cssPath, jsPath string, maxAssets int) error {
 	}
 	assetURLs, downloaded := downloadAssets(ctx, assethttp.NewClient(), snapshot.Assets, assetsDir)
 
-	// 3. Render sanitized HTML. The snapshot's normalized record map serializes
-	//    directly into RenderInput.RecordMap.
-	recordMap, err := json.Marshal(snapshot.Page.RecordMap)
+	// 3. Include capture and download warnings in the HTML.
+	input, err := reader.Input(snapshot, assetURLs, len(snapshot.Assets)-downloaded)
 	if err != nil {
 		return err
 	}
-	pagePaths, err := notion.BuildPagePaths(recordMap, snapshot.RootPageID)
+	pagePaths, err := notion.BuildPagePaths(input.RecordMap, input.PageID)
 	if err != nil {
 		return fmt.Errorf("build page links: %w", err)
 	}
@@ -96,12 +95,8 @@ func run(pageURL, outDir, cssPath, jsPath string, maxAssets int) error {
 	for pageID := range pagePaths {
 		pageURLs[pageID] = "https://www.notion.so/" + strings.ReplaceAll(pageID, "-", "")
 	}
-	body, err := notion.RenderPage(notion.RenderInput{
-		RecordMap: recordMap,
-		PageID:    snapshot.RootPageID,
-		PageURLs:  pageURLs,
-		AssetURLs: assetURLs,
-	})
+	input.PageURLs = pageURLs
+	body, err := notion.RenderPageContext(ctx, input)
 	if err != nil {
 		return fmt.Errorf("render page: %w", err)
 	}
@@ -140,9 +135,10 @@ func run(pageURL, outDir, cssPath, jsPath string, maxAssets int) error {
 // upstream) are skipped.
 func downloadAssets(ctx context.Context, client *http.Client, assets []ingest.AssetSnapshot, dir string) (map[string]string, int) {
 	urls := make(map[string]string, len(assets)*2)
+	stored := map[string]string{}
 	downloaded := 0
 	for i, asset := range assets {
-		if public := urls[asset.Source]; asset.Source != "" && public != "" {
+		if public := stored[asset.Source]; asset.Source != "" && public != "" {
 			urls[asset.BlockID] = public
 			downloaded++
 			continue
@@ -153,13 +149,13 @@ func downloadAssets(ctx context.Context, client *http.Client, assets []ingest.As
 		}
 		name := assetFilename(i, asset)
 		if err := download(ctx, client, asset.SignedURL, filepath.Join(dir, name)); err != nil {
-			log.Printf("skipping asset %s: %v", asset.BlockID, err)
+			log.Printf("skipping asset %s: download failed", asset.BlockID)
 			continue
 		}
 		public := path.Join("assets", name)
-		urls[asset.BlockID] = public
+		reader.MapAsset(urls, asset, public)
 		if asset.Source != "" {
-			urls[asset.Source] = public
+			stored[asset.Source] = public
 		}
 		downloaded++
 	}
@@ -245,6 +241,7 @@ func document(title, body string, includeCSS bool, includeJS bool) string {
 		`<html lang="en">`,
 		"<head>",
 		`<meta charset="utf-8">`,
+		`<style>:root{color-scheme:light dark}body{margin:24px auto;padding:0 16px;max-width:720px}</style>`,
 		`<meta name="viewport" content="width=device-width, initial-scale=1">`,
 		"<title>" + html.EscapeString(title) + "</title>",
 	}

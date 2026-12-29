@@ -1,6 +1,7 @@
 package notion
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 	"time"
@@ -147,6 +148,36 @@ func TestFormulaResultsStayInRangeAtNumericEdges(t *testing.T) {
 		}
 		for _, op := range []string{"sqrt", "cbrt", "exp", "ln", "log2", "log10", "round", "floor", "ceil", "sign", "abs", "unaryMinus"} {
 			check(formulaCall(op, num(a)))
+		}
+	}
+}
+
+func TestUnusedFormulaArguments(t *testing.T) {
+	const count = 1000
+	large := strings.Repeat(`{"type":"constant","value":"x"},`, count) + "0"
+	raw := []byte(`{"type":"formula","formula2":[` + large + `],"formula":{"type":"function","name":"add","args":[` + large + `]}}`)
+	allocs := testing.AllocsPerRun(3, func() {
+		var field collectionProperty
+		if err := json.Unmarshal(raw, &field); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if allocs >= count {
+		t.Errorf("decoding a field without evaluating it took %.0f allocations for %d arguments", allocs, count)
+	}
+}
+
+func TestFormulaArgumentsAreEvaluatedForEachRow(t *testing.T) {
+	const raw = `{"type":"formula","formula2":"unused","formula":{"type":"function","name":"add","result_type":"number","args":[{"type":"property","id":"n","result_type":"number"},{"type":"function","name":"add","args":[1,2]}]}}`
+	var field collectionProperty
+	if err := json.Unmarshal([]byte(raw), &field); err != nil {
+		t.Fatal(err)
+	}
+	coll := collection{Schema: map[string]collectionProperty{"n": {Type: "number"}, "sum": field}}
+	for n, want := range map[string]float64{"2": 5, "5": 8} {
+		row := block{ID: n, Properties: map[string]any{"n": []any{[]any{n}}}}
+		if got, ok := evalCollectionFormula(field.Formula, row, coll, &renderScratch{}); !ok || got != want {
+			t.Errorf("evaluating n + 3 with n = %s gave %v, %t", n, got, ok)
 		}
 	}
 }

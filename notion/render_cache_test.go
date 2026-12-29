@@ -231,3 +231,32 @@ func TestDiskRenderCacheEvictsOnlyOverBudget(t *testing.T) {
 		t.Fatalf("hits/misses = %d/%d, want 0/3 for three distinct first loads", stats.Hits, stats.Misses)
 	}
 }
+
+func TestRenderCacheSeparatesHistoricalOffsets(t *testing.T) {
+	initRenderCache(1<<20, t.TempDir())
+	t.Cleanup(func() { initRenderCache(0, "") })
+	zone, err := time.LoadLocation("America/Montevideo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := hardeningID('c', 0)
+	page := collectionPage{
+		schema: map[string]any{"c": map[string]any{"type": "created_time", "name": "Created"}},
+		view:   map[string]any{"type": "table"},
+		rows:   []map[string]any{{}},
+		blocks: map[string]any{id: map[string]any{"id": id, "type": "page", "created_time": time.Date(2014, 1, 1, 2, 30, 0, 0, time.UTC).UnixMilli()}},
+	}
+	input := RenderInput{PageID: collectionPageRootID, RecordMap: page.marshal(t), Location: zone}
+	first, err := RenderPageCached(input, "en")
+	if err != nil {
+		t.Fatal(err)
+	}
+	input.Location = time.FixedZone(zone.String(), -3*3600)
+	want, err := RenderPage(input)
+	if err != nil || want == first {
+		t.Fatalf("fixture did not change dates: %v %s", err, first)
+	}
+	if got, err := RenderPageCached(input, "en"); err != nil || got != want {
+		t.Errorf("reused a different calendar day: %v", err)
+	}
+}

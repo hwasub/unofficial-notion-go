@@ -57,11 +57,42 @@
     true,
   );
 
-  document.addEventListener("DOMContentLoaded", function () {
+  function initialize() {
     initializeNotionTabs();
     renderNotionEquations();
     hideAlreadyFailedPreviewImages();
-  });
+    revealFragment();
+  }
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", initialize, { once: true });
+  } else {
+    initialize();
+  }
+
+  window.addEventListener("hashchange", revealFragment);
+
+  function revealFragment() {
+    var id = window.location.hash.slice(1);
+    if (!id.startsWith("notion-")) return;
+    var target = document.getElementById(id);
+    if (!target) return;
+    if (target.matches(".notion-anchor") && target.nextElementSibling) {
+      target = target.nextElementSibling;
+    }
+    for (var node = target; node; node = node.parentElement) {
+      if (node.matches("details")) node.open = true;
+      if (!node.matches("[data-notion-tab-panel]")) continue;
+      var root = node.closest("[data-notion-tabs]");
+      if (!root) continue;
+      var panelID = node.id;
+      var button = notionTabButtons(root).find(function (item) {
+        return item.getAttribute("data-notion-tab-target") === panelID;
+      });
+      if (button) activateNotionTab(button);
+    }
+    target.scrollIntoView();
+  }
 
   document.addEventListener("keydown", function (event) {
     var target = event.target;
@@ -103,16 +134,22 @@
     }
   });
 
+  var copyFeedback = new WeakMap();
+
   async function copyWithButtonFeedback(button, value) {
     try {
       await navigator.clipboard.writeText(value);
-      var original = button.textContent;
+      var previous = copyFeedback.get(button);
+      if (previous) window.clearTimeout(previous.timer);
+      var original = previous ? previous.original : button.textContent;
       button.textContent = button.getAttribute("data-copy-success") || original;
       button.setAttribute("data-copied", "");
-      window.setTimeout(function () {
+      var timer = window.setTimeout(function () {
         button.textContent = original;
         button.removeAttribute("data-copied");
+        copyFeedback.delete(button);
       }, 1200);
+      copyFeedback.set(button, { original: original, timer: timer });
     } catch {
       window.prompt(button.getAttribute("data-copy-prompt") || "", value);
     }
@@ -183,6 +220,8 @@
     collectionLightboxIndex = Math.max(0, buttons.indexOf(trigger));
     collectionLightboxTrigger = trigger;
     renderCollectionLightbox();
+    var closeButton = document.querySelector(".collection-lightbox:not([hidden]) [data-lightbox-action='close']");
+    if (closeButton) closeButton.focus();
   }
 
   function renderCollectionLightbox() {
@@ -209,8 +248,6 @@
       main.inert = true;
       main.setAttribute("aria-hidden", "true");
     }
-    var closeButton = lightbox.querySelector("[data-lightbox-action='close']");
-    if (closeButton) closeButton.focus();
   }
 
   function closeCollectionLightbox() {

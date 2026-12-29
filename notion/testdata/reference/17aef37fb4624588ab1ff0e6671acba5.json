@@ -1,0 +1,495 @@
+{
+ "page_id": "17aef37f-b462-4588-ab1f-f0e6671acba5",
+ "record_map": {
+  "block": {
+   "17aef37f-b462-4588-ab1f-f0e6671acba5": {
+    "alive": true,
+    "content": [
+     "8c795136-3f48-4e16-9e89-57da5a5f63c6",
+     "d4b8116d-a11c-4555-b8ac-8e3229076a00"
+    ],
+    "format": {
+     "page_icon": "🔢"
+    },
+    "id": "17aef37f-b462-4588-ab1f-f0e6671acba5",
+    "parent_id": "2fea615a-97a7-401c-81be-486e4eec2e94",
+    "parent_table": "block",
+    "properties": {
+     "title": [
+      [
+       "Number Formatting"
+      ]
+     ]
+    },
+    "type": "page"
+   },
+   "7a2de0ee-81c9-4049-8269-d875f02ba938": {
+    "alive": true,
+    "copied_from": "d965d0d4-23e8-4b60-a738-b1805a800f08",
+    "format": {},
+    "id": "7a2de0ee-81c9-4049-8269-d875f02ba938",
+    "parent_id": "16dd4b4f-c6b5-4f25-9ce3-5976f1141626",
+    "parent_table": "collection",
+    "properties": {
+     "'27V": [
+      [
+       "0"
+      ]
+     ],
+     ".?d,": [
+      [
+       "0"
+      ]
+     ],
+     "2HJ,": [
+      [
+       "0"
+      ]
+     ],
+     ";0w4": [
+      [
+       "0"
+      ]
+     ],
+     "G:/\\": [
+      [
+       "0"
+      ]
+     ],
+     "MQ8F": [
+      [
+       "0"
+      ]
+     ],
+     "n\\gc": [
+      [
+       "0"
+      ]
+     ],
+     "title": [
+      [
+       "zeroes"
+      ]
+     ],
+     "ycVN": [
+      [
+       "0"
+      ]
+     ],
+     "}y%e": [
+      [
+       "0"
+      ]
+     ]
+    },
+    "type": "page"
+   },
+   "7cb94993-c126-4892-a389-26088c2bc724": {
+    "alive": true,
+    "copied_from": "0ffcec42-8b65-49d9-b783-229267b933a9",
+    "format": {},
+    "id": "7cb94993-c126-4892-a389-26088c2bc724",
+    "parent_id": "16dd4b4f-c6b5-4f25-9ce3-5976f1141626",
+    "parent_table": "collection",
+    "properties": {
+     "'27V": [
+      [
+       "-20.32"
+      ]
+     ],
+     ".?d,": [
+      [
+       "-20.32"
+      ]
+     ],
+     "2HJ,": [
+      [
+       "-0.35"
+      ]
+     ],
+     ";0w4": [
+      [
+       "-20.32"
+      ]
+     ],
+     "G:/\\": [
+      [
+       "-20.32"
+      ]
+     ],
+     "MQ8F": [
+      [
+       "-20.32"
+      ]
+     ],
+     "n\\gc": [
+      [
+       "-20.32"
+      ]
+     ],
+     "title": [
+      [
+       "negatives"
+      ]
+     ],
+     "ycVN": [
+      [
+       "-20.32"
+      ]
+     ],
+     "}y%e": [
+      [
+       "-3333235"
+      ]
+     ]
+    },
+    "type": "page"
+   },
+   "8c795136-3f48-4e16-9e89-57da5a5f63c6": {
+    "alive": true,
+    "collection_id": "16dd4b4f-c6b5-4f25-9ce3-5976f1141626",
+    "copied_from": "abbef548-0c0e-4fdc-9287-fdbb5f821aea",
+    "format": {
+     "collection_pointer": {
+      "id": "16dd4b4f-c6b5-4f25-9ce3-5976f1141626",
+      "table": "collection"
+     }
+    },
+    "id": "8c795136-3f48-4e16-9e89-57da5a5f63c6",
+    "parent_id": "17aef37f-b462-4588-ab1f-f0e6671acba5",
+    "parent_table": "block",
+    "type": "collection_view",
+    "view_ids": [
+     "f57ad4c4-7cb6-4349-9f6d-1d888bab7674"
+    ]
+   },
+   "8e4e7797-fce5-4582-93db-369494fe118b": {
+    "alive": true,
+    "copied_from": "f053cea9-65b3-4f2b-bec9-2cc0521069b0",
+    "format": {},
+    "id": "8e4e7797-fce5-4582-93db-369494fe118b",
+    "parent_id": "16dd4b4f-c6b5-4f25-9ce3-5976f1141626",
+    "parent_table": "collection",
+    "properties": {
+     "'27V": [
+      [
+       "35002"
+      ]
+     ],
+     ".?d,": [
+      [
+       "35002"
+      ]
+     ],
+     "2HJ,": [
+      [
+       "10.34"
+      ]
+     ],
+     ";0w4": [
+      [
+       "35002"
+      ]
+     ],
+     "G:/\\": [
+      [
+       "35002"
+      ]
+     ],
+     "MQ8F": [
+      [
+       "35002"
+      ]
+     ],
+     "n\\gc": [
+      [
+       "35002"
+      ]
+     ],
+     "title": [
+      [
+       "bigs"
+      ]
+     ],
+     "ycVN": [
+      [
+       "35002"
+      ]
+     ],
+     "}y%e": [
+      [
+       "53352352352"
+      ]
+     ]
+    },
+    "type": "page"
+   },
+   "c3214776-569d-4bca-820a-6f6711686860": {
+    "alive": true,
+    "copied_from": "5b2a70e6-4fff-48d5-9403-04b0d3f48802",
+    "format": {},
+    "id": "c3214776-569d-4bca-820a-6f6711686860",
+    "parent_id": "16dd4b4f-c6b5-4f25-9ce3-5976f1141626",
+    "parent_table": "collection",
+    "properties": {
+     "'27V": [
+      [
+       "1"
+      ]
+     ],
+     ".?d,": [
+      [
+       "1"
+      ]
+     ],
+     "2HJ,": [
+      [
+       "0.02"
+      ]
+     ],
+     ";0w4": [
+      [
+       "1"
+      ]
+     ],
+     "G:/\\": [
+      [
+       "1"
+      ]
+     ],
+     "MQ8F": [
+      [
+       "1"
+      ]
+     ],
+     "n\\gc": [
+      [
+       "1"
+      ]
+     ],
+     "title": [
+      [
+       "smalls"
+      ]
+     ],
+     "ycVN": [
+      [
+       "1"
+      ]
+     ],
+     "}y%e": [
+      [
+       "53353"
+      ]
+     ]
+    },
+    "type": "page"
+   },
+   "d4b8116d-a11c-4555-b8ac-8e3229076a00": {
+    "alive": true,
+    "id": "d4b8116d-a11c-4555-b8ac-8e3229076a00",
+    "parent_id": "17aef37f-b462-4588-ab1f-f0e6671acba5",
+    "parent_table": "block",
+    "type": "text"
+   },
+   "dbc261ec-b481-4a0d-9c4c-bf6deb05ad8b": {
+    "alive": true,
+    "copied_from": "ab47f3df-0dab-4b85-972e-eaba152c4ce4",
+    "format": {},
+    "id": "dbc261ec-b481-4a0d-9c4c-bf6deb05ad8b",
+    "parent_id": "16dd4b4f-c6b5-4f25-9ce3-5976f1141626",
+    "parent_table": "collection",
+    "properties": {
+     "title": [
+      [
+       "empty"
+      ]
+     ]
+    },
+    "type": "page"
+   }
+  },
+  "collection": {
+   "16dd4b4f-c6b5-4f25-9ce3-5976f1141626": {
+    "alive": true,
+    "copied_from": "efeb55b2-3085-4481-9445-b9082d11b26d",
+    "format": {
+     "collection_page_properties": [
+      {
+       "property": "}y%e",
+       "visible": true
+      },
+      {
+       "property": "2HJ,",
+       "visible": true
+      }
+     ]
+    },
+    "id": "16dd4b4f-c6b5-4f25-9ce3-5976f1141626",
+    "migrated": true,
+    "name": [
+     [
+      "Number Formatting"
+     ]
+    ],
+    "parent_id": "8c795136-3f48-4e16-9e89-57da5a5f63c6",
+    "parent_table": "block",
+    "schema": {
+     "'27V": {
+      "name": "Pound",
+      "number_format": "pound",
+      "type": "number"
+     },
+     ".?d,": {
+      "name": "Won",
+      "number_format": "won",
+      "type": "number"
+     },
+     "2HJ,": {
+      "name": "Percent",
+      "number_format": "percent",
+      "type": "number"
+     },
+     ";0w4": {
+      "name": "Yen",
+      "number_format": "yen",
+      "type": "number"
+     },
+     "G:/\\": {
+      "name": "Dollar",
+      "number_format": "dollar",
+      "type": "number"
+     },
+     "MQ8F": {
+      "name": "Euro",
+      "number_format": "euro",
+      "type": "number"
+     },
+     "n\\gc": {
+      "name": "Rupee",
+      "number_format": "rupee",
+      "type": "number"
+     },
+     "title": {
+      "name": "Title",
+      "type": "title"
+     },
+     "ycVN": {
+      "name": "Yuan",
+      "number_format": "yuan",
+      "type": "number"
+     },
+     "}y%e": {
+      "name": "Commas",
+      "number_format": "number_with_commas",
+      "type": "number"
+     }
+    }
+   }
+  },
+  "collection_query": {
+   "16dd4b4f-c6b5-4f25-9ce3-5976f1141626": {
+    "f57ad4c4-7cb6-4349-9f6d-1d888bab7674": {
+     "collection_group_results": {
+      "blockIds": [
+       "8e4e7797-fce5-4582-93db-369494fe118b",
+       "c3214776-569d-4bca-820a-6f6711686860",
+       "7cb94993-c126-4892-a389-26088c2bc724",
+       "7a2de0ee-81c9-4049-8269-d875f02ba938",
+       "dbc261ec-b481-4a0d-9c4c-bf6deb05ad8b"
+      ],
+      "hasMore": false,
+      "type": "results"
+     }
+    }
+   }
+  },
+  "collection_view": {
+   "f57ad4c4-7cb6-4349-9f6d-1d888bab7674": {
+    "alive": true,
+    "format": {
+     "collection_pointer": {
+      "id": "16dd4b4f-c6b5-4f25-9ce3-5976f1141626",
+      "table": "collection"
+     },
+     "table_properties": [
+      {
+       "property": "title",
+       "visible": true,
+       "width": 108
+      },
+      {
+       "property": "}y%e",
+       "visible": true,
+       "width": 100
+      },
+      {
+       "property": "2HJ,",
+       "visible": true,
+       "width": 100
+      },
+      {
+       "property": "G:/\\",
+       "visible": true,
+       "width": 114
+      },
+      {
+       "property": "MQ8F",
+       "visible": true,
+       "width": 108
+      },
+      {
+       "property": "'27V",
+       "visible": true,
+       "width": 113
+      },
+      {
+       "property": ";0w4",
+       "visible": true,
+       "width": 100
+      },
+      {
+       "property": "n\\gc",
+       "visible": true,
+       "width": 100
+      },
+      {
+       "property": ".?d,",
+       "visible": true,
+       "width": 100
+      },
+      {
+       "property": "ycVN",
+       "visible": true,
+       "width": 100
+      }
+     ],
+     "table_wrap": true
+    },
+    "id": "f57ad4c4-7cb6-4349-9f6d-1d888bab7674",
+    "name": "Default view",
+    "page_sort": [
+     "8e4e7797-fce5-4582-93db-369494fe118b",
+     "c3214776-569d-4bca-820a-6f6711686860",
+     "7cb94993-c126-4892-a389-26088c2bc724",
+     "7a2de0ee-81c9-4049-8269-d875f02ba938",
+     "dc20e995-2b95-450b-948c-92b67a655372",
+     "407f9e3e-62ab-41c9-adb2-7b86e8d4470b",
+     "dbc261ec-b481-4a0d-9c4c-bf6deb05ad8b"
+    ],
+    "parent_id": "8c795136-3f48-4e16-9e89-57da5a5f63c6",
+    "parent_table": "block",
+    "query2": {
+     "aggregations": [
+      {
+       "aggregator": "count",
+       "property": "title"
+      }
+     ]
+    },
+    "type": "table"
+   }
+  },
+  "custom_emojis": {}
+ }
+}

@@ -9,22 +9,27 @@ import (
 )
 
 var scrubKeys = map[string]struct{}{
-	"__proto__":            {},
-	"constructor":          {},
-	"permissions":          {},
-	"version":              {},
-	"prototype":            {},
-	"created_by":           {},
-	"created_by_id":        {},
-	"last_edited_by":       {},
-	"last_edited_by_id":    {},
-	"notion_user":          {},
-	"discussions":          {},
-	"comments":             {},
-	"file_upload":          {},
-	"copied_from_pointer":  {},
-	"created_by_table":     {},
-	"last_edited_by_table": {},
+	"crdt_data":               {},
+	"crdt_format_version":     {},
+	"__proto__":               {},
+	"constructor":             {},
+	"permissions":             {},
+	"version":                 {},
+	"prototype":               {},
+	"created_by":              {},
+	"block_locked_by":         {},
+	"created_attribution":     {},
+	"last_edited_attribution": {},
+	"created_by_id":           {},
+	"last_edited_by":          {},
+	"last_edited_by_id":       {},
+	"notion_user":             {},
+	"discussions":             {},
+	"comments":                {},
+	"file_upload":             {},
+	"copied_from_pointer":     {},
+	"created_by_table":        {},
+	"last_edited_by_table":    {},
 }
 
 // NormalizeRecordMap converts a raw Notion record map into a NormalizedRecordMap:
@@ -37,14 +42,26 @@ func NormalizeRecordMap(recordMap any) NormalizedRecordMap {
 	if source == nil {
 		source = map[string]any{}
 	}
+	collections := normalizeMap(source["collection"])
+	views := normalizeMap(source["collection_view"])
+	query := Scrub(defaultMap(source["collection_query"]))
+	access := map[string]any{"block": source["block"], "collection": asTable(collections), "collection_view": asTable(views), "collection_query": query}
+	for id := range notionrecordmap.DeniedViews(access) {
+		key := notionid.NormalizeBlockID(id)
+		if view := views[key]; view != nil {
+			clear(view)
+			view["id"], view["role"] = key, "none"
+		}
+	}
+	notionrecordmap.DropDeniedQueries(access)
 	return NormalizedRecordMap{
 		Block:            pruneDanglingBlocks(normalizeMap(source["block"])),
-		Collection:       normalizeMap(source["collection"]),
-		CollectionView:   normalizeMap(source["collection_view"]),
-		CollectionQuery:  Scrub(defaultMap(source["collection_query"])),
+		Collection:       collections,
+		CollectionView:   views,
+		CollectionQuery:  query,
 		Automation:       normalizeAutomationMap(source["automation"]),
 		AutomationAction: normalizeAutomationActionMap(source["automation_action"]),
-		CustomEmojis:     normalizeCustomEmojis(source["custom_emojis"]),
+		CustomEmojis:     normalizeCustomEmojis(source["custom_emojis"], source["custom_emoji"]),
 		NotionUser:       normalizeNotionUsers(source["notion_user"]),
 		SignedURLs:       normalizeSignedURLs(source["signed_urls"]),
 	}
@@ -52,8 +69,10 @@ func NormalizeRecordMap(recordMap any) NormalizedRecordMap {
 
 // Scrub returns a deep copy of value with disallowed keys removed from every
 // nested map. It drops prototype-pollution keys and sensitive or volatile
-// Notion fields (see scrubKeys), and sorts map keys for deterministic output.
+// Notion fields, including CRDT editing data.
 // Slices are recursed into and scalar values are returned unchanged.
+//
+// Deprecated: Use NormalizeRecordMap to scrub and normalize a record map.
 func Scrub(value any) any {
 	switch typed := value.(type) {
 	case []any:
@@ -77,6 +96,16 @@ func Scrub(value any) any {
 }
 
 func normalizeMap(value any) map[string]map[string]any {
+	records := normalizedRecords(value)
+	for id, record := range records {
+		scrubbed := notionrecordmap.AsMap(Scrub(record))
+		scrubbed["id"] = id
+		records[id] = scrubbed
+	}
+	return records
+}
+
+func normalizedRecords(value any) map[string]map[string]any {
 	out := map[string]map[string]any{}
 	source := notionrecordmap.AsMap(value)
 	if source == nil {
@@ -89,6 +118,13 @@ func normalizeMap(value any) map[string]map[string]any {
 	sort.Strings(keys)
 	for _, id := range keys {
 		entry := source[id]
+		key := notionid.Short(notionid.NormalizeBlockID(id))
+		if notionrecordmap.AccessDenied(entry) {
+			if key != "" {
+				out[key] = map[string]any{"id": key, "role": "none"}
+			}
+			continue
+		}
 		unboxed := notionrecordmap.AsMap(notionrecordmap.Unbox(entry))
 		if unboxed == nil {
 			continue
@@ -96,16 +132,8 @@ func normalizeMap(value any) map[string]map[string]any {
 		// A record is known by its ID everywhere, so text that is too long to be
 		// one would be repeated for every file and link of the record.
 		normalizedID := notionid.Short(notionid.NormalizeBlockID(firstValue(unboxed["id"], id)))
-		if normalizedID == "" {
-			continue
-		}
-		scrubbed := notionrecordmap.AsMap(Scrub(unboxed))
-		if scrubbed == nil {
-			continue
-		}
-		scrubbed["id"] = normalizedID
-		if notionrecordmap.StringValue(scrubbed["id"]) != "" {
-			out[normalizedID] = scrubbed
+		if strings.TrimSpace(normalizedID) != "" && !notionrecordmap.AccessDenied(out[normalizedID]) {
+			out[normalizedID] = unboxed
 		}
 	}
 	return out
@@ -115,16 +143,10 @@ func normalizeMap(value any) map[string]map[string]any {
 // user. Upstream user records also carry the email address, profile photo, and
 // account state, none of which a rendered page needs or may publish.
 func normalizeNotionUsers(value any) map[string]map[string]any {
-	source := notionrecordmap.AsMap(value)
-	if len(source) == 0 {
-		return nil
-	}
 	out := map[string]map[string]any{}
-	for id, entry := range source {
-		user := notionrecordmap.AsMap(notionrecordmap.Unbox(entry))
-		normalizedID := notionid.NormalizeBlockID(firstValue(user["id"], id))
+	for normalizedID, user := range normalizedRecords(value) {
 		name := strings.TrimSpace(notionrecordmap.StringValue(user["name"]))
-		if normalizedID == "" || name == "" {
+		if name == "" {
 			continue
 		}
 		out[normalizedID] = map[string]any{"id": normalizedID, "name": name}
@@ -137,22 +159,8 @@ func normalizeNotionUsers(value any) map[string]map[string]any {
 
 func normalizeAutomationMap(value any) map[string]map[string]any {
 	out := map[string]map[string]any{}
-	source := notionrecordmap.AsMap(value)
-	if source == nil {
-		return out
-	}
-	keys := make([]string, 0, len(source))
-	for key := range source {
-		keys = append(keys, key)
-	}
-	sort.Strings(keys)
-	for _, id := range keys {
-		value := notionrecordmap.AsMap(notionrecordmap.Unbox(source[id]))
-		if value == nil {
-			continue
-		}
-		normalizedID := notionid.NormalizeBlockID(firstValue(value["id"], id))
-		if normalizedID == "" {
+	for normalizedID, value := range normalizedRecords(value) {
+		if notionrecordmap.AccessDenied(value) {
 			continue
 		}
 		actionIDs := []any{}
@@ -185,23 +193,12 @@ func normalizeAutomationMap(value any) map[string]map[string]any {
 
 func normalizeAutomationActionMap(value any) map[string]map[string]any {
 	out := map[string]map[string]any{}
-	source := notionrecordmap.AsMap(value)
-	if source == nil {
-		return out
-	}
-	keys := make([]string, 0, len(source))
-	for key := range source {
-		keys = append(keys, key)
-	}
-	sort.Strings(keys)
-	for _, id := range keys {
-		value := notionrecordmap.AsMap(notionrecordmap.Unbox(source[id]))
-		if value == nil {
+	for normalizedID, value := range normalizedRecords(value) {
+		if notionrecordmap.AccessDenied(value) {
 			continue
 		}
-		normalizedID := notionid.NormalizeBlockID(firstValue(value["id"], id))
 		actionType := notionrecordmap.StringValue(value["type"])
-		if normalizedID == "" || actionType == "" {
+		if actionType == "" {
 			continue
 		}
 		normalized := map[string]any{"id": normalizedID, "type": actionType}
@@ -258,11 +255,14 @@ func normalizeSignedURLs(value any) map[string]string {
 	return out
 }
 
-func normalizeCustomEmojis(value any) map[string]string {
+func normalizeCustomEmojis(value, records any) map[string]string {
 	out := map[string]string{}
 	source := notionrecordmap.AsMap(value)
-	if source == nil {
-		return out
+	emoji := normalizedRecords(records)
+	for id, entry := range emoji {
+		if raw, ok := entry["url"].(string); ok && strings.TrimSpace(raw) != "" {
+			out[id] = strings.TrimSpace(raw)
+		}
 	}
 	keys := make([]string, 0, len(source))
 	for key := range source {
@@ -278,7 +278,7 @@ func normalizeCustomEmojis(value any) map[string]string {
 			normalizedID = strings.TrimSpace(id)
 		}
 		rawURL, ok := source[id].(string)
-		if !ok || normalizedID == "" {
+		if !ok || normalizedID == "" || notionrecordmap.AccessDenied(emoji[normalizedID]) {
 			continue
 		}
 		if trimmed := strings.TrimSpace(rawURL); trimmed != "" {
@@ -290,7 +290,7 @@ func normalizeCustomEmojis(value any) map[string]string {
 
 func pruneDanglingBlocks(blocks map[string]map[string]any) map[string]map[string]any {
 	for id, block := range blocks {
-		if notionrecordmap.StringValue(block["type"]) == "" || notionrecordmap.StringValue(block["id"]) == "" {
+		if notionrecordmap.StringValue(block["type"]) == "" && !notionrecordmap.AccessDenied(block) || notionrecordmap.StringValue(block["id"]) == "" {
 			delete(blocks, id)
 		}
 	}
@@ -299,6 +299,8 @@ func pruneDanglingBlocks(blocks map[string]map[string]any) map[string]map[string
 
 // GetTitle returns the plain-text title of a block, reading its "title"
 // property. It returns "" for a nil block or a block without a title.
+//
+// Deprecated: Use Snapshot.Page.Title for the resolved page title.
 func GetTitle(block map[string]any) string {
 	if block == nil {
 		return ""
@@ -310,6 +312,8 @@ func GetTitle(block map[string]any) string {
 // PlainText flattens a Notion rich-text property into its concatenated plain
 // text, taking the leading text segment of each part, and returns the trimmed
 // result. It returns "" when the property has no text parts.
+//
+// Deprecated: Use Snapshot.Page.Title for the resolved page title.
 func PlainText(property any) string {
 	return plainText(property, nil)
 }
@@ -326,7 +330,7 @@ func plainText(value any, recordMap *NormalizedRecordMap) string {
 			continue
 		}
 		text, ok := part[0].(string)
-		if !ok {
+		if !ok || notionrecordmap.Suggested(part) {
 			continue
 		}
 		if recordMap != nil && text == mentionCharacter {
@@ -459,7 +463,7 @@ type SubpageLink struct {
 	Title  string `json:"title"`
 }
 
-// SubpageLinks returns the page blocks in the record map other than the given
+// SubpageLinks returns pages and full-page databases in the record map other than the given
 // root page, as SubpageLinks sorted by block key. It is used to surface links
 // to nested pages.
 func SubpageLinks(recordMap NormalizedRecordMap, pageID string) []SubpageLink {
@@ -472,13 +476,14 @@ func SubpageLinks(recordMap NormalizedRecordMap, pageID string) []SubpageLink {
 	out := []SubpageLink{}
 	for _, key := range keys {
 		block := recordMap.Block[key]
-		if notionrecordmap.StringValue(block["type"]) != "page" {
+		kind := notionrecordmap.StringValue(block["type"])
+		if kind != "page" && kind != "collection_view_page" {
 			continue
 		}
 		if notionid.CompactID(block["id"]) == rootCompact {
 			continue
 		}
-		out = append(out, SubpageLink{PageID: notionid.NormalizeBlockID(block["id"]), Title: GetTitle(block)})
+		out = append(out, SubpageLink{PageID: notionid.NormalizeBlockID(block["id"]), Title: PlainText(pageTitleValue(recordMap, block))})
 	}
 	return out
 }

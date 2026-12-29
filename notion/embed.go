@@ -209,7 +209,7 @@ func airtableEmbedURL(segments []string, raw string) string {
 		return raw
 	}
 	if len(segments) >= 1 && strings.HasPrefix(segments[0], "shr") {
-		return embedPath("https://airtable.com/embed", segments[0])
+		return embedPath("https://airtable.com/embed", segments...)
 	}
 	for _, segment := range segments {
 		if strings.HasPrefix(segment, "shr") {
@@ -309,7 +309,7 @@ func embedClass(blockType string, embedURL string) string {
 
 func embedStyle(blk block) string {
 	styles := make([]string, 0, 2)
-	if width, ok := numberValue(blk.Format["block_width"]); ok && width > 0 && width <= 2000 {
+	if width, ok := manualMediaWidth(blk); ok {
 		styles = append(styles, fmt.Sprintf("--notion-embed-width:%.0fpx", width))
 	}
 	if height, ok := numberValue(blk.Format["block_height"]); ok && height > 0 && height <= 2000 {

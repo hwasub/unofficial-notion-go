@@ -6,21 +6,23 @@ import (
 	"encoding/json/jsontext"
 	"errors"
 	"io"
+	"slices"
 
 	"github.com/hwasub/unofficial-notion-go/internal/notionasset"
 	"github.com/hwasub/unofficial-notion-go/internal/notionrecordmap"
 )
 
-// ScrubSnapshotForStorage returns a copy of snapshot safe to persist: it
-// normalizes all page, root, and asset IDs and strips ephemeral signed URLs
-// (both per-asset SignedURL fields and the record map's signed_urls entry) so
-// expiring credentials are never stored. It returns nil for a nil snapshot and
-// leaves the input unmodified.
+// ScrubSnapshotForStorage copies a snapshot, normalizes IDs and clears
+// SignedURL fields and the record map's signed_urls entry. A signed Notion
+// file URL stored as a complete value becomes its stable source, or an empty
+// string if unavailable. Author text can still contain temporary URLs.
+// A nil snapshot returns nil.
 func ScrubSnapshotForStorage(snapshot *Snapshot) (*Snapshot, error) {
 	if snapshot == nil {
 		return nil, nil
 	}
 	out := *snapshot
+	out.Errors = slices.Clone(snapshot.Errors)
 	page := snapshot.Page
 	recordMap, err := scrubRecordMapSignedURLs(page.RecordMap)
 	if err != nil {

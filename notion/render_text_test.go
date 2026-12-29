@@ -59,7 +59,7 @@ func TestRenderPageRendersTodoCheckedPropertyAndTableHeaders(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	assertContains(t, html, `<p class="notion-todo notion-todo--checked"><input type="checkbox" disabled checked aria-labelledby="notion-todo-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"> <span class="notion-todo__text" id="notion-todo-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb">Ship renderer</span></p>`)
+	assertContains(t, html, `<p dir="auto" class="notion-todo notion-todo--checked"><input type="checkbox" disabled checked aria-labelledby="notion-todo-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"> <span class="notion-todo__text" id="notion-todo-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb">Ship renderer</span></p>`)
 	assertContains(t, html, `<table class="notion-simple-table"><colgroup><col><col></colgroup><tbody><tr><th scope="col">Name</th><th scope="col">Value</th></tr>`)
 	assertContains(t, html, `<tr><th scope="row">Status</th><td>Ready</td></tr>`)
 }
@@ -102,7 +102,7 @@ func TestRenderPagePreservesBlankBlocksAndCalloutColor(t *testing.T) {
 	assertContains(t, html, `<div class="notion-page-icon-hero" aria-hidden="true">📌</div>`)
 	assertContains(t, html, `<p class="notion-blank" aria-hidden="true">&nbsp;</p>`)
 	assertContains(t, html, `<div class="notion-callout notion-color--teal-background">`)
-	assertContains(t, html, `<div class="notion-callout__content">Remember</div>`)
+	assertContains(t, html, `<div class="notion-callout__content" dir="auto">Remember</div>`)
 }
 
 func TestRenderPageDoesNotRenderNilTextAsLiteralNil(t *testing.T) {
@@ -137,7 +137,7 @@ func TestRenderPageDoesNotRenderNilTextAsLiteralNil(t *testing.T) {
 	if strings.Contains(html, "&lt;nil&gt;") || strings.Contains(html, "<nil>") {
 		t.Fatalf("nil rich text rendered as a literal nil marker: %s", html)
 	}
-	assertContains(t, html, `>Untitled</h2>`)
+	assertNotContains(t, html, `<h2`)
 }
 
 func TestRenderPageKeepsTextTodoAndQuoteChildrenAttached(t *testing.T) {
@@ -208,10 +208,10 @@ func TestRenderPageKeepsTextTodoAndQuoteChildrenAttached(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	assertContains(t, html, `<div class="notion-block-with-children notion-block-with-children--text"><p>Parent text</p><div class="notion-block-children"><p>Child text</p></div></div>`)
-	assertContains(t, html, `<div class="notion-block-with-children notion-block-with-children--todo"><p class="notion-todo notion-todo--checked"><input type="checkbox" disabled checked aria-labelledby="notion-todo-dddddddddddddddddddddddddddddddd"> <span class="notion-todo__text" id="notion-todo-dddddddddddddddddddddddddddddddd">Parent todo</span></p><div class="notion-block-children"><p>Todo detail</p></div></div>`)
-	assertContains(t, html, `<blockquote><p>Parent quote</p><div class="notion-block-children"><p>Quote detail</p></div></blockquote>`)
-	if strings.Contains(html, `</blockquote><p>Quote detail</p>`) || strings.Contains(html, `</div><p>Todo detail</p>`) {
+	assertContains(t, html, `<div class="notion-block-with-children notion-block-with-children--text"><p dir="auto">Parent text</p><div class="notion-block-children"><p dir="auto">Child text</p></div></div>`)
+	assertContains(t, html, `<div class="notion-block-with-children notion-block-with-children--todo"><p dir="auto" class="notion-todo notion-todo--checked"><input type="checkbox" disabled checked aria-labelledby="notion-todo-dddddddddddddddddddddddddddddddd"> <span class="notion-todo__text" id="notion-todo-dddddddddddddddddddddddddddddddd">Parent todo</span></p><div class="notion-block-children"><p dir="auto">Todo detail</p></div></div>`)
+	assertContains(t, html, `<blockquote dir="auto"><p>Parent quote</p><div class="notion-block-children"><p dir="auto">Quote detail</p></div></blockquote>`)
+	if strings.Contains(html, `</blockquote><p dir="auto">Quote detail</p>`) || strings.Contains(html, `</div><p dir="auto">Todo detail</p>`) {
 		t.Fatalf("child blocks rendered as detached siblings: %s", html)
 	}
 }
@@ -266,9 +266,9 @@ func TestRenderPageGroupsConsecutiveLists(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	assertContains(t, html, `<ol><li>First</li><li>Second</li></ol>`)
-	assertContains(t, html, `<ol start="4"><li>Fourth</li></ol>`)
-	if strings.Contains(html, `<ol><li>First</li></ol><ol`) {
+	assertContains(t, html, `<ol><li dir="auto">First</li><li dir="auto">Second</li></ol>`)
+	assertContains(t, html, `<ol start="4"><li dir="auto">Fourth</li></ol>`)
+	if strings.Contains(html, `<ol><li dir="auto">First</li></ol><ol`) {
 		t.Fatalf("consecutive numbered list items were rendered as separate lists: %s", html)
 	}
 }
@@ -361,7 +361,7 @@ func TestRenderPageRendersToggleableHeadingsAsDetails(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	assertContains(t, html, `<details class="notion-toggle-heading notion-toggle-heading--h2" id="notion-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"><summary><h2 class="notion-toggle-heading__title">Toggle Header</h2></summary><p>Inside</p></details>`)
+	assertContains(t, html, `<details class="notion-toggle-heading notion-toggle-heading--h2" id="notion-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"><summary dir="auto"><h2 class="notion-toggle-heading__title">Toggle Header</h2></summary><p dir="auto">Inside</p></details>`)
 	if strings.Contains(html, `<h1`) {
 		t.Fatalf("toggleable heading rendered as a flat heading: %s", html)
 	}
@@ -407,9 +407,9 @@ func TestRenderPageShiftsContentHeadingsBelowPageTitle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	assertContains(t, html, `<h2 id="notion-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb">Section</h2>`)
-	assertContains(t, html, `<h3 id="notion-cccccccccccccccccccccccccccccccc">Subsection</h3>`)
-	assertContains(t, html, `<h4 id="notion-dddddddddddddddddddddddddddddddd">Detail</h4>`)
+	assertContains(t, html, `<h2 dir="auto" id="notion-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb">Section</h2>`)
+	assertContains(t, html, `<h3 dir="auto" id="notion-cccccccccccccccccccccccccccccccc">Subsection</h3>`)
+	assertContains(t, html, `<h4 dir="auto" id="notion-dddddddddddddddddddddddddddddddd">Detail</h4>`)
 	if strings.Contains(html, `<h1 id="notion-`) {
 		t.Fatalf("content heading should not compete with the page title h1: %s", html)
 	}
@@ -471,7 +471,7 @@ func TestRenderPagePreservesColumnRatios(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	assertContains(t, html, `<div class="notion-column-list"><div class="notion-column" style="--notion-column-ratio:0.2500"><p>Left</p></div><div class="notion-column" style="--notion-column-ratio:0.7500"><p>Right</p></div></div>`)
+	assertContains(t, html, `<div class="notion-column-list"><div class="notion-column" style="--notion-column-ratio:0.2500"><p dir="auto">Left</p></div><div class="notion-column" style="--notion-column-ratio:0.7500"><p dir="auto">Right</p></div></div>`)
 }
 
 func TestRenderPagePreservesAllowlistedBlockColors(t *testing.T) {
@@ -534,10 +534,10 @@ func TestRenderPagePreservesAllowlistedBlockColors(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	assertContains(t, html, `<p class="notion-color--red-background">Text</p>`)
-	assertContains(t, html, `<blockquote class="notion-color--green">Quote</blockquote>`)
-	assertContains(t, html, `<ul><li class="notion-color--purple-background">List</li></ul>`)
-	assertContains(t, html, `<details class="notion-toggle"><summary>Toggle</summary></details>`)
+	assertContains(t, html, `<p dir="auto" class="notion-color--red-background">Text</p>`)
+	assertContains(t, html, `<blockquote dir="auto" class="notion-color--green">Quote</blockquote>`)
+	assertContains(t, html, `<ul><li dir="auto" class="notion-color--purple-background">List</li></ul>`)
+	assertContains(t, html, `<details class="notion-toggle"><summary dir="auto">Toggle</summary></details>`)
 	if strings.Contains(html, "onclick") {
 		t.Fatalf("unsafe block color leaked into rendered HTML: %s", html)
 	}
@@ -574,7 +574,7 @@ func TestRenderPageCodeBlockUsesLanguageClass(t *testing.T) {
 	assertContains(t, html, `<div class="notion-code"><div class="notion-code__bar"><span class="notion-code__language">Go</span><button type="button" class="notion-code__copy" data-copy-code data-copy-success="Copied" data-copy-prompt="Copy code">Copy</button></div>`)
 	// Code is emitted as a plain, escaped <pre><code> with a language-* class so
 	// callers can apply CSS or a client-side highlighter; no server-side coloring.
-	assertContains(t, html, `<pre><code class="language-go">func main() {`)
+	assertContains(t, html, `<pre tabindex="0" role="region" aria-label="Code"><code class="language-go">func main() {`)
 	assertContains(t, html, `println(&#34;hi&#34;)`)
 	assertContains(t, html, `<div class="notion-code__caption"><strong>Caption &lt;safe&gt;</strong></div>`)
 	if strings.Contains(html, "chroma") {
@@ -606,13 +606,13 @@ func TestRenderPageRendersEquationDecorationWithoutPlainTextDuplicate(t *testing
 	if err != nil {
 		t.Fatal(err)
 	}
-	assertContains(t, html, `<div class="notion-equation" role="math" data-tex="\frac{1}{2}">\frac{1}{2}</div>`)
+	assertContains(t, html, `<div class="notion-equation" role="math" tabindex="0" data-tex="\frac{1}{2}">\frac{1}{2}</div>`)
 	if strings.Contains(html, "plain rendered fallback") {
 		t.Fatalf("equation rendered Notion plaintext fallback: %s", html)
 	}
 }
 
-func TestRenderPageStripsEquationPlainTextArtifacts(t *testing.T) {
+func TestRenderPageKeepsEquationDelimitersAndTails(t *testing.T) {
 	const (
 		rootID = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
 		eq1ID  = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"
@@ -668,13 +668,22 @@ func TestRenderPageStripsEquationPlainTextArtifacts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.ContainsAny(html, "ϕ∑∏∣−⋯") || strings.Contains(html, `(k=1`) || strings.Contains(html, `1+(1`) {
-		t.Fatalf("equation rendered Notion plaintext artifacts: %s", html)
+	for _, want := range []string{"(ϕ5−ϕ)e52π1=1+1+⋯", "(k=1∑nakbk)2≤...", `\lvert q\rvert&lt;1.1+(1−q)q2+⋯`, `data-tex="[ x^n + y^n = z^n ]">[ x^n + y^n = z^n ]</div>`, `data-tex="\(y = mx + b\)">\(y = mx + b\)</span>`} {
+		assertContains(t, html, want)
 	}
-	if strings.Contains(html, `[ x^n`) || strings.Contains(html, `\(y =`) {
-		t.Fatalf("equation rendered delimiter artifacts: %s", html)
+
+}
+
+func TestKeyboardFocusForBlockEquationsOnly(t *testing.T) {
+	wide := strings.Repeat("x+", 100) + "y"
+	rm := findingText([]any{"‣", []any{[]any{"e", "x"}}})
+	blocks := rm["block"].(map[string]any)
+	blocks[databasePageID].(map[string]any)["content"] = []string{findingTextID, "math"}
+	blocks["math"] = map[string]any{"id": "math", "type": "equation", "properties": map[string]any{"title": [][]string{{wide}}}}
+	got := renderFinding(t, rm, databasePageID)
+	assertContains(t, got, `<div class="notion-equation" role="math" tabindex="0" data-tex="`+wide+`">`)
+	assertContains(t, got, `<span class="notion-equation notion-equation--inline" role="math" data-tex="x">x</span>`)
+	if strings.Count(got, `tabindex="0"`) != 1 {
+		t.Error("only the block equation should be a tab stop")
 	}
-	assertContains(t, html, `<div class="notion-equation" role="math" data-tex="x^n + y^n = z^n">x^n + y^n = z^n</div>`)
-	assertContains(t, html, `<span class="notion-equation notion-equation--inline" role="math" data-tex="y = mx + b">y = mx + b</span>`)
-	assertContains(t, html, `\lvert q\rvert&lt;1.`)
 }

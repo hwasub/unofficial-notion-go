@@ -12,6 +12,10 @@ import (
 // on these instead of hardcoding wire strings. Limit and transport codes are
 // shared with (and forwarded from) the notionapi package.
 const (
+	// ErrorCodeInvalidPageID marks a request without a usable Notion page ID.
+	ErrorCodeInvalidPageID = notionapi.ErrorCodeInvalidPageID
+	// ErrorCodeCanceled marks a fetch canceled by its caller.
+	ErrorCodeCanceled = "canceled"
 	// ErrorCodeMaxBlocksExceeded marks a page block-count limit failure.
 	ErrorCodeMaxBlocksExceeded = notionapi.ErrorCodeMaxBlocksExceeded
 	// ErrorCodeMaxResponseBytesExceeded marks a response over the size limit, or
@@ -41,6 +45,7 @@ const (
 // machine-readable code, a human-readable message, and an optional retry-after
 // hint. It is the error type returned by FetchSnapshot.
 type HTTPError struct {
+	cause        error
 	StatusCode   int    // HTTP status code to surface to the caller
 	Code         string // stable machine-readable error code
 	Message      string // human-readable error message
@@ -77,4 +82,12 @@ func AsHTTPError(err error) (*HTTPError, bool) {
 		return target, true
 	}
 	return nil, false
+}
+
+// Unwrap exposes the original transport, context or Notion API error.
+func (e *HTTPError) Unwrap() error {
+	if e == nil {
+		return nil
+	}
+	return e.cause
 }
