@@ -18,7 +18,7 @@ Use Go 1.27 or later. Pin the release in your Go module and review the
 [changelog](CHANGELOG.md) before upgrading.
 
 ```sh
-go get github.com/hwasub/unofficial-notion-go@v0.2.13
+go get github.com/hwasub/unofficial-notion-go@v0.2.15
 ```
 
 To try the reader without writing code, run this command from the repository

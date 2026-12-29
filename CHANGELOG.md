@@ -1,5 +1,19 @@
 # Changelog
 
+### v0.2.15 (2026-12-29)
+
+- `notion.DirectSubpageLinks` follows synced blocks and skips denied targets
+  and links in suggested insertions.
+- The default `ingest.RenderURL` client skips file signing. Snapshot fetches
+  and caller-supplied clients still sign files.
+- Titles and list markers follow the text direction. A single fetch or
+  download warning uses the singular in English.
+- The example image viewer skips hidden images and returns keyboard focus
+  to the opener. The starter loads reader assets only on rendered pages
+  and KaTeX only for equations.
+
+[Compare v0.2.14...v0.2.15](https://github.com/hwasub/unofficial-notion-go/compare/v0.2.14...v0.2.15)
+
 ### v0.2.14 (2026-12-29)
 
 - Correct the credits: some test cases and fixtures come from react-notion-x.
@@ -419,10 +433,9 @@ from the newly fetched asset identities when refreshing content. Previously
 stored snapshots are not rewritten automatically; scrub or refetch them before
 republishing. Custom API origin allowlists must permit `app.notion.com`.
 
-The compatibility review references upstream
-[react-notion-x v8.0.8](https://github.com/NotionX/react-notion-x/releases/tag/v8.0.8)
-and its current asset and collection behavior. Application infrastructure and
-storage integrations remain outside this library.
+Some test cases and fixtures come from
+[react-notion-x v8.0.8](https://github.com/NotionX/react-notion-x/releases/tag/v8.0.8).
+See the [third-party notices](THIRD_PARTY_NOTICES.md).
 
 [Compare v0.1.3...v0.1.4](https://github.com/hwasub/unofficial-notion-go/compare/v0.1.3...v0.1.4)
 
