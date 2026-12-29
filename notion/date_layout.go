@@ -86,3 +86,43 @@ func dateMentionHTML(label string, datetime string) string {
 	}
 	return `<span class="notion-date-mention"><time datetime="` + html.EscapeString(datetime) + `">` + html.EscapeString(label) + `</time></span>`
 }
+
+// inlineDate honors explicit author formats while localized mentions keep
+// the caller's defaults. A wall clock time has no implied UTC offset.
+func inlineDate(value any, layouts dateLayouts) (string, string) {
+	data, _ := value.(map[string]any)
+	switch data["date_format"] {
+	case "YYYY-MM-DD", "full_date_iso":
+		layouts.date = "2006-01-02"
+	case "YYYY/MM/DD":
+		layouts.date = "2006/01/02"
+	case "MM/DD/YYYY", "month_day_year":
+		layouts.date = "01/02/2006"
+	case "DD/MM/YYYY", "day_month_year":
+		layouts.date = "02/01/2006"
+	case "MMM D, YYYY":
+		layouts.date = "Jan 2, 2006"
+	case "MMMM D, YYYY":
+		layouts.date = "January 2, 2006"
+	}
+	switch data["time_format"] {
+	case "HH:mm", "H:mm", "24_hour":
+		layouts.clock = "15:04"
+	case "h:mm A", "12_hour":
+		layouts.clock = "3:04 PM"
+	}
+	label, dt := formatDateMention(value, layouts)
+	if _, err := time.Parse("2006-01-02", dt); err == nil {
+		if clock, ok := data["start_time"].(string); ok {
+			for _, layout := range []string{"15:04", "15:04:05", "3:04 PM"} {
+				if t, err := time.Parse(layout, clock); err == nil {
+					if t.Second() != 0 {
+						return label, dt + "T" + t.Format("15:04:05")
+					}
+					return label, dt + "T" + t.Format("15:04")
+				}
+			}
+		}
+	}
+	return label, dt
+}

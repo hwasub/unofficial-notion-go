@@ -14,12 +14,15 @@ func TestNormalizeRecordMapScrubsPrivateMetadata(t *testing.T) {
 			"1ad6e61cf82480c9a6c4d251043457d3": map[string]any{
 				"value": map[string]any{
 					"value": map[string]any{
-						"id":            pageID,
-						"type":          "page",
-						"properties":    map[string]any{"title": []any{[]any{"Root"}}},
-						"content":       []any{childID},
-						"permissions":   []any{map[string]any{"role": "reader"}},
-						"created_by_id": "user-id",
+						"id":                      pageID,
+						"type":                    "page",
+						"properties":              map[string]any{"title": []any{[]any{"Root"}}},
+						"content":                 []any{childID},
+						"permissions":             []any{map[string]any{"role": "reader"}},
+						"created_by_id":           "user-id",
+						"block_locked_by":         "user-id",
+						"created_attribution":     map[string]any{"triggeredBy": map[string]any{"id": "user-id"}},
+						"last_edited_attribution": map[string]any{"triggeredBy": map[string]any{"id": "user-id"}},
 					},
 				},
 			},
@@ -35,8 +38,10 @@ func TestNormalizeRecordMapScrubsPrivateMetadata(t *testing.T) {
 		},
 	})
 	root := normalized.Block[pageID]
-	if root["permissions"] != nil || root["created_by_id"] != nil {
-		t.Fatalf("private metadata was not scrubbed: %#v", root)
+	for _, key := range []string{"permissions", "created_by_id", "block_locked_by", "created_attribution", "last_edited_attribution"} {
+		if root[key] != nil {
+			t.Fatalf("private metadata was not scrubbed: %#v", root)
+		}
 	}
 	if title := GetTitle(root); title != "Root" {
 		t.Fatalf("GetTitle = %q", title)
@@ -224,5 +229,57 @@ func TestPageTitleSkipsMalformedTextSegments(t *testing.T) {
 	}
 	if got := GetTitle(page); got != "Reports and notes" {
 		t.Fatalf("GetTitle=%q", got)
+	}
+}
+
+func TestSubpageLinksIncludesFullPageDatabases(t *testing.T) {
+	const id = "cccccccc-cccc-cccc-cccc-cccccccccccc"
+	const db = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
+	rm := NormalizedRecordMap{Block: map[string]map[string]any{id: {"type": "collection_view_page", "id": id, "collection_id": db}, "inline": {"type": "collection_view", "id": "inline"}}, Collection: map[string]map[string]any{db: {"name": []any{[]any{"Books"}}}}}
+	if got := SubpageLinks(rm, "root"); !reflect.DeepEqual(got, []SubpageLink{{id, "Books"}}) {
+		t.Error(got)
+	}
+	if got := SubpageLinks(rm, id); len(got) != 0 {
+		t.Error(got)
+	}
+}
+
+func TestTitleKeepsAuthorText(t *testing.T) {
+	p := map[string]any{"properties": map[string]any{"title": []any{[]any{"See https://file.notion.com/f/f/s/a/image?"}, []any{"signature=temporary here"}}}}
+	const want = "See https://file.notion.com/f/f/s/a/image?signature=temporary here"
+	if got := pageTitle(NormalizedRecordMap{}, p); got != want || GetTitle(p) != want || PlainText(p["properties"].(map[string]any)["title"]) != want {
+		t.Error(got)
+	}
+}
+
+func TestNormalizeRecordMapDenialWinsAcrossAliases(t *testing.T) {
+	const id = "abcd1234-aaaa-4000-8000-bbbb12345678"
+	const alias = "ABCD1234AAAA40008000BBBB12345678"
+	for _, denied := range []string{id, alias} {
+		readable := id
+		if denied == id {
+			readable = alias
+		}
+		pair := map[string]any{
+			readable: boxed(map[string]any{"id": readable, "name": "Private", "type": "open_page", "url": "private", "properties": map[string]any{"name": "Private"}}),
+			denied:   boxed(map[string]any{"role": " NoNE "}),
+		}
+		rm := NormalizeRecordMap(map[string]any{
+			"block": pair, "collection": pair, "collection_view": pair, "notion_user": pair, "automation": pair, "automation_action": pair,
+			"custom_emoji": pair, "custom_emojis": map[string]any{readable: "private"},
+			"collection_query": map[string]any{readable: map[string]any{"view": "private"}, "other": map[string]any{readable: "private"}},
+		})
+		for name, table := range map[string]map[string]map[string]any{"block": rm.Block, "collection": rm.Collection, "collection_view": rm.CollectionView} {
+			if len(table) != 1 || !reflect.DeepEqual(table[id], map[string]any{"id": id, "role": "none"}) {
+				t.Errorf("%s denial %s left %v", name, denied, table)
+			}
+		}
+		if len(rm.NotionUser)+len(rm.Automation)+len(rm.AutomationAction)+len(rm.CustomEmojis) != 0 {
+			t.Errorf("visible aliases for %s: users %v, automations %v, actions %v, emoji %v", denied, rm.NotionUser, rm.Automation, rm.AutomationAction, rm.CustomEmojis)
+		}
+		queries := rm.CollectionQuery.(map[string]any)
+		if queries[readable] != nil || len(queries["other"].(map[string]any)) != 0 {
+			t.Errorf("denied query retained: %v", queries)
+		}
 	}
 }

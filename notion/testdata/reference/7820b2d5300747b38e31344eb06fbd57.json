@@ -1,0 +1,279 @@
+{
+ "page_id": "7820b2d5-3007-47b3-8e31-344eb06fbd57",
+ "record_map": {
+  "block": {
+   "128399b7-faa8-431a-9e48-97f09b290367": {
+    "alive": true,
+    "id": "128399b7-faa8-431a-9e48-97f09b290367",
+    "parent_id": "7820b2d5-3007-47b3-8e31-344eb06fbd57",
+    "parent_table": "block",
+    "properties": {
+     "title": [
+      [
+       "Inline Equations"
+      ]
+     ]
+    },
+    "type": "sub_header"
+   },
+   "25647af0-383a-43d5-b1a6-ad62bd780a79": {
+    "alive": true,
+    "id": "25647af0-383a-43d5-b1a6-ad62bd780a79",
+    "parent_id": "7820b2d5-3007-47b3-8e31-344eb06fbd57",
+    "parent_table": "block",
+    "properties": {
+     "title": [
+      [
+       "⁍",
+       [
+        [
+         "e",
+         "x = \\frac{-b \\pm \\sqrt{b^2 - 4ac}}{2a}"
+        ],
+        [
+         "h",
+         "blue"
+        ]
+       ]
+      ]
+     ]
+    },
+    "type": "text"
+   },
+   "273e3325-1e92-40e0-a556-33a700980c77": {
+    "alive": true,
+    "id": "273e3325-1e92-40e0-a556-33a700980c77",
+    "parent_id": "7820b2d5-3007-47b3-8e31-344eb06fbd57",
+    "parent_table": "block",
+    "type": "text"
+   },
+   "2ce1e02a-e603-457a-9ccc-f291562d890a": {
+    "alive": true,
+    "id": "2ce1e02a-e603-457a-9ccc-f291562d890a",
+    "parent_id": "7820b2d5-3007-47b3-8e31-344eb06fbd57",
+    "parent_table": "block",
+    "properties": {
+     "title": [
+      [
+       "\\displaystyle {1 +  \\frac{q^2}{(1-q)}+\\frac{q^6}{(1-q)(1-q^2)}+\\cdots }= \\prod_{j=0}^{\\infty}\\frac{1}{(1-q^{5j+2})(1-q^{5j+3})}, \\quad\\quad \\text{for }\\lvert q\\rvert\u003c1.1+(1−q)q2+(1−q)(1−q2)q6+⋯=j=0∏∞(1−q5j+2)(1−q5j+3)1,for ∣q∣\u003c1."
+      ]
+     ]
+    },
+    "type": "equation"
+   },
+   "43929c69-3cfe-469b-a0fc-efc0236c0e91": {
+    "alive": true,
+    "id": "43929c69-3cfe-469b-a0fc-efc0236c0e91",
+    "parent_id": "7820b2d5-3007-47b3-8e31-344eb06fbd57",
+    "parent_table": "block",
+    "properties": {
+     "title": [
+      [
+       "\\displaystyle \\frac{1}{\\Bigl(\\sqrt{\\phi \\sqrt{5}}-\\phi\\Bigr) e^{\\frac25 \\pi}} = 1+\\frac{e^{-2\\pi}} {1+\\frac{e^{-4\\pi}} {1+\\frac{e^{-6\\pi}} {1+\\frac{e^{-8\\pi}} {1+\\cdots} } } }(ϕ5−ϕ)e52π1=1+1+1+1+1+⋯e−8πe−6πe−4πe−2π"
+      ]
+     ]
+    },
+    "type": "equation"
+   },
+   "485f0f2a-37c1-4541-a4d7-0657b1f67f27": {
+    "alive": true,
+    "id": "485f0f2a-37c1-4541-a4d7-0657b1f67f27",
+    "parent_id": "7820b2d5-3007-47b3-8e31-344eb06fbd57",
+    "parent_table": "block",
+    "type": "text"
+   },
+   "55dd3dae-338d-4d5f-b84f-0920c6aee71f": {
+    "alive": true,
+    "id": "55dd3dae-338d-4d5f-b84f-0920c6aee71f",
+    "parent_id": "7820b2d5-3007-47b3-8e31-344eb06fbd57",
+    "parent_table": "block",
+    "properties": {
+     "title": [
+      [
+       "\\displaystyle \\left( \\sum_{k=1}^n a_k b_k \\right)^2 \\leq \\left( \\sum_{k=1}^n a_k^2 \\right) \\left( \\sum_{k=1}^n b_k^2 \\right)(k=1∑nakbk)2≤(k=1∑nak2)(k=1∑nbk2)"
+      ]
+     ]
+    },
+    "type": "equation"
+   },
+   "67762f2a-435d-40fd-89db-654162c5a941": {
+    "alive": true,
+    "id": "67762f2a-435d-40fd-89db-654162c5a941",
+    "parent_id": "7820b2d5-3007-47b3-8e31-344eb06fbd57",
+    "parent_table": "block",
+    "type": "text"
+   },
+   "6d113030-a946-4ac6-aaa6-bd4c0bb543cd": {
+    "alive": true,
+    "id": "6d113030-a946-4ac6-aaa6-bd4c0bb543cd",
+    "parent_id": "7820b2d5-3007-47b3-8e31-344eb06fbd57",
+    "parent_table": "block",
+    "type": "text"
+   },
+   "750c2156-bb02-4131-b362-04e5caaabbe2": {
+    "alive": true,
+    "id": "750c2156-bb02-4131-b362-04e5caaabbe2",
+    "parent_id": "7820b2d5-3007-47b3-8e31-344eb06fbd57",
+    "parent_table": "block",
+    "type": "text"
+   },
+   "7820b2d5-3007-47b3-8e31-344eb06fbd57": {
+    "alive": true,
+    "content": [
+     "cbe24c74-094d-4006-be6d-431f1d00bc9d",
+     "b59ec967-0174-450f-9232-c331d810c8a5",
+     "273e3325-1e92-40e0-a556-33a700980c77",
+     "43929c69-3cfe-469b-a0fc-efc0236c0e91",
+     "67762f2a-435d-40fd-89db-654162c5a941",
+     "55dd3dae-338d-4d5f-b84f-0920c6aee71f",
+     "a7c469a4-1400-4a05-ae4b-daf3a69c7ce3",
+     "2ce1e02a-e603-457a-9ccc-f291562d890a",
+     "6d113030-a946-4ac6-aaa6-bd4c0bb543cd",
+     "92031f62-6346-482b-81a4-d5240bdba4f7",
+     "128399b7-faa8-431a-9e48-97f09b290367",
+     "7c1eeb62-51a9-46ec-b62e-aa914e5d0939",
+     "9959ffcc-b70a-4b2b-9ad2-96b0d46fbcf3",
+     "ca07fa2b-4c9c-4166-8637-5654fef5cf7a",
+     "750c2156-bb02-4131-b362-04e5caaabbe2",
+     "e00f7843-90ad-4e42-81e1-860f659a7ead",
+     "25647af0-383a-43d5-b1a6-ad62bd780a79",
+     "7dbc49b1-d7b9-40d2-ab91-1de66193882a",
+     "485f0f2a-37c1-4541-a4d7-0657b1f67f27"
+    ],
+    "format": {
+     "page_icon": "🧪"
+    },
+    "id": "7820b2d5-3007-47b3-8e31-344eb06fbd57",
+    "parent_id": "cef6c604-4c2d-4b75-ac51-911ecf54723d",
+    "parent_table": "block",
+    "properties": {
+     "title": [
+      [
+       "Math Equations"
+      ]
+     ]
+    },
+    "type": "page"
+   },
+   "7c1eeb62-51a9-46ec-b62e-aa914e5d0939": {
+    "alive": true,
+    "id": "7c1eeb62-51a9-46ec-b62e-aa914e5d0939",
+    "parent_id": "7820b2d5-3007-47b3-8e31-344eb06fbd57",
+    "parent_table": "block",
+    "properties": {
+     "title": [
+      [
+       "This is an example of an inline equation: "
+      ],
+      [
+       "⁍",
+       [
+        [
+         "e",
+         "y = mx + b"
+        ]
+       ]
+      ]
+     ]
+    },
+    "type": "text"
+   },
+   "7dbc49b1-d7b9-40d2-ab91-1de66193882a": {
+    "alive": true,
+    "id": "7dbc49b1-d7b9-40d2-ab91-1de66193882a",
+    "parent_id": "7820b2d5-3007-47b3-8e31-344eb06fbd57",
+    "parent_table": "block",
+    "type": "text"
+   },
+   "92031f62-6346-482b-81a4-d5240bdba4f7": {
+    "alive": true,
+    "id": "92031f62-6346-482b-81a4-d5240bdba4f7",
+    "parent_id": "7820b2d5-3007-47b3-8e31-344eb06fbd57",
+    "parent_table": "block",
+    "type": "text"
+   },
+   "9959ffcc-b70a-4b2b-9ad2-96b0d46fbcf3": {
+    "alive": true,
+    "id": "9959ffcc-b70a-4b2b-9ad2-96b0d46fbcf3",
+    "parent_id": "7820b2d5-3007-47b3-8e31-344eb06fbd57",
+    "parent_table": "block",
+    "type": "text"
+   },
+   "a7c469a4-1400-4a05-ae4b-daf3a69c7ce3": {
+    "alive": true,
+    "id": "a7c469a4-1400-4a05-ae4b-daf3a69c7ce3",
+    "parent_id": "7820b2d5-3007-47b3-8e31-344eb06fbd57",
+    "parent_table": "block",
+    "type": "text"
+   },
+   "b59ec967-0174-450f-9232-c331d810c8a5": {
+    "alive": true,
+    "id": "b59ec967-0174-450f-9232-c331d810c8a5",
+    "parent_id": "7820b2d5-3007-47b3-8e31-344eb06fbd57",
+    "parent_table": "block",
+    "properties": {
+     "title": [
+      [
+       "[ x^n + y^n = z^n ]"
+      ]
+     ]
+    },
+    "type": "equation"
+   },
+   "ca07fa2b-4c9c-4166-8637-5654fef5cf7a": {
+    "alive": true,
+    "copied_from": "d259ffcc-beaf-4f38-8605-8c5bd71b6bde",
+    "format": {},
+    "id": "ca07fa2b-4c9c-4166-8637-5654fef5cf7a",
+    "parent_id": "7820b2d5-3007-47b3-8e31-344eb06fbd57",
+    "parent_table": "block",
+    "properties": {
+     "title": [
+      [
+       "⁍",
+       [
+        [
+         "e",
+         "500ms + 80ms + 500ms = 1080ms = 1.08 seconds"
+        ]
+       ]
+      ]
+     ]
+    },
+    "type": "text"
+   },
+   "cbe24c74-094d-4006-be6d-431f1d00bc9d": {
+    "alive": true,
+    "id": "cbe24c74-094d-4006-be6d-431f1d00bc9d",
+    "parent_id": "7820b2d5-3007-47b3-8e31-344eb06fbd57",
+    "parent_table": "block",
+    "properties": {
+     "title": [
+      [
+       "Block Equations"
+      ]
+     ]
+    },
+    "type": "sub_header"
+   },
+   "e00f7843-90ad-4e42-81e1-860f659a7ead": {
+    "alive": true,
+    "id": "e00f7843-90ad-4e42-81e1-860f659a7ead",
+    "parent_id": "7820b2d5-3007-47b3-8e31-344eb06fbd57",
+    "parent_table": "block",
+    "properties": {
+     "title": [
+      [
+       "You can also add formatting:"
+      ]
+     ]
+    },
+    "type": "text"
+   }
+  },
+  "collection": {},
+  "collection_query": {},
+  "collection_view": {},
+  "custom_emojis": {}
+ }
+}

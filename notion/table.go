@@ -15,7 +15,10 @@ func renderTable(out *strings.Builder, rm recordMap, blk block, input RenderInpu
 	columns := tableColumnOrder(blk)
 	if len(columns) == 0 {
 		for _, child := range blk.Content[:min(len(blk.Content), maxTableColumnSearch)] {
-			if row, ok := rm.Block[NormalizeID(child)]; ok && row.Type == "table_row" {
+			if !rm.charge(8 + len(child)) {
+				return
+			}
+			if row, ok := rm.readBlock(NormalizeID(child)); ok && row.Type == "table_row" {
 				columns = tableRowColumns(row)
 				break
 			}
@@ -23,10 +26,13 @@ func renderTable(out *strings.Builder, rm recordMap, blk block, input RenderInpu
 	}
 	columnFormats := tableColumnFormats(blk)
 	resolver := notionMentionResolver(rm, input)
-	out.WriteString(`<div class="notion-table-wrap"><table class="notion-simple-table">`)
+	out.WriteString(`<div class="notion-table-wrap"` + scrollRegion(input.t("notion.table", "Table")) + `><table class="notion-simple-table">`)
 	if len(columns) > 0 {
 		out.WriteString(`<colgroup>`)
 		for _, column := range columns {
+			if !rm.charge(8 + len(column)) {
+				return
+			}
 			out.WriteString(`<col`)
 			if style := notionTableColumnStyle(columnFormats[column]); style != "" {
 				out.WriteString(` style="`)
@@ -40,15 +46,15 @@ func renderTable(out *strings.Builder, rm recordMap, blk block, input RenderInpu
 	out.WriteString(`<tbody>`)
 	rowIndex := -1
 	for _, child := range blk.Content {
-		if !rm.spendWork(8) {
+		if !rm.charge(8 + len(child)) {
 			break
 		}
-		row, ok := rm.Block[NormalizeID(child)]
+		row, ok := rm.readBlock(NormalizeID(child))
 		if !ok || row.Type != "table_row" {
 			continue
 		}
 		rowIndex++
-		if !rm.withinOutput() || !rm.spendWork(propertiesWork(row.Properties)) {
+		if !rm.withinOutput() {
 			break
 		}
 		rowColumns := columns
@@ -63,6 +69,9 @@ func renderTable(out *strings.Builder, rm recordMap, blk block, input RenderInpu
 		}
 		out.WriteString(`>`)
 		for columnIndex, column := range rowColumns {
+			if !rm.charge(8 + len(column)) {
+				return
+			}
 			cellTag := "td"
 			scope := ""
 			if nativeTableHeaderCell(blk, rowIndex, columnIndex) {
@@ -138,7 +147,11 @@ func notionTableCellColorClass(format map[string]any) string {
 	if len(format) == 0 {
 		return ""
 	}
-	color := notionColorClass(stringValue(format["color"]))
+	raw, _ := format["color"].(string)
+	if len(raw) > 64 {
+		return ""
+	}
+	color := notionColorClass(raw)
 	if color == "" {
 		return ""
 	}

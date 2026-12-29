@@ -21,7 +21,7 @@ var (
 	strictStyle    = regexp.MustCompile(`^(?:(?:--notion-[a-z-]+|width):[0-9.]+(?:px|%)?;?)+$`)
 )
 
-var strictHTMLTags = wordSet("div p span a img figure figcaption iframe video audio h1 h2 h3 h4 ul ol li details summary blockquote hr br pre code strong em s mark table colgroup col tbody thead tr td th nav button section input time article header")
+var strictHTMLTags = wordSet("div p span a img figure figcaption iframe video audio h1 h2 h3 h4 h5 ul ol li details summary blockquote hr br pre code strong em s mark table colgroup col tbody thead tr td th nav button section input time article header")
 
 var strictFrameHosts = wordSet("www.youtube-nocookie.com player.vimeo.com www.figma.com figma.com www.google.com google.com maps.google.com open.spotify.com www.loom.com fast.wistia.net www.tella.tv drive.google.com docs.google.com w.soundcloud.com airtable.com www.airtable.com form.typeform.com codepen.io replit.com www.replit.com miro.com www.miro.com excalidraw.com gist.github.com")
 
@@ -127,6 +127,9 @@ func strictURLProblem(tag, name, value string) string {
 		if !strings.HasPrefix(value, "/site") && !strings.HasPrefix(value, "/assets/") {
 			return name + " is a root-relative path from the page: " + value
 		}
+		return ""
+	}
+	if tag == "a" && name == "href" && (strings.HasPrefix(value, "mailto:") || strings.HasPrefix(value, "tel:")) && safeRichTextLinkURL(value) == value {
 		return ""
 	}
 	parsed, err := url.Parse(value)

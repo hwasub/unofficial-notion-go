@@ -20,7 +20,7 @@ func TestVisibleCollectionPropertySpecsFallbackIsDeterministic(t *testing.T) {
 			"bbb":   {Name: "Bravo", Type: "number"},
 			"kkk":   {Name: "Kilo", Type: "checkbox"},
 			"ddd":   {Name: "Delta", Type: "date"},
-			"ppp":   {Name: "Papa", Type: "url"},
+			"ppp":   {Name: "Anna", Type: "url"},
 		},
 	}
 	view := collectionView{Type: "table", Format: map[string]any{}}
@@ -41,9 +41,7 @@ func TestVisibleCollectionPropertySpecsFallbackIsDeterministic(t *testing.T) {
 		}
 	}
 
-	// title first, then the five lexicographically-smallest other properties
-	// (capped at six columns total).
-	want := []string{"title", "aaa", "bbb", "ddd", "kkk", "mmm"}
+	want := []string{"title", "aaa", "ppp", "bbb", "ddd", "kkk", "mmm", "zzz"}
 	if !reflect.DeepEqual(first, want) {
 		t.Fatalf("unexpected fallback columns: got %v, want %v", first, want)
 	}

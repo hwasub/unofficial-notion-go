@@ -1,0 +1,176 @@
+{
+ "page_id": "9d9814f3-220a-4b3b-bc24-81ad6fd7c913",
+ "record_map": {
+  "block": {
+   "31978b96-c7de-4e71-b9aa-a1b4622d9040": {
+    "alive": true,
+    "content": [
+     "8ba61eb8-1f6b-4010-9774-a77681ea8358",
+     "df7a13f3-1565-4671-90bb-7c3fbf5a327b",
+     "ff1f6c23-3152-4a69-9f3e-9a8fa61cc10d"
+    ],
+    "format": {
+     "table_block_column_format": {
+      "N_c:": {
+       "color": "default",
+       "width": 214
+      },
+      "v]\u003e[": {
+       "color": "blue_background",
+       "width": 64
+      },
+      "zV|N": {
+       "color": "blue_background",
+       "width": 232.66666666666666
+      }
+     },
+     "table_block_column_header": false,
+     "table_block_column_order": [
+      "N_c:",
+      "zV|N",
+      "v]\u003e["
+     ],
+     "table_block_row_header": false
+    },
+    "id": "31978b96-c7de-4e71-b9aa-a1b4622d9040",
+    "parent_id": "9d9814f3-220a-4b3b-bc24-81ad6fd7c913",
+    "parent_table": "block",
+    "type": "table"
+   },
+   "765edc62-f5a9-49d9-9a72-e1634666fa85": {
+    "alive": true,
+    "id": "765edc62-f5a9-49d9-9a72-e1634666fa85",
+    "parent_id": "9d9814f3-220a-4b3b-bc24-81ad6fd7c913",
+    "parent_table": "block",
+    "type": "text"
+   },
+   "8ba61eb8-1f6b-4010-9774-a77681ea8358": {
+    "alive": true,
+    "id": "8ba61eb8-1f6b-4010-9774-a77681ea8358",
+    "parent_id": "31978b96-c7de-4e71-b9aa-a1b4622d9040",
+    "parent_table": "block",
+    "properties": {
+     "N_c:": [
+      [
+       "This"
+      ]
+     ],
+     "v]\u003e[": [
+      [
+       "33"
+      ]
+     ],
+     "zV|N": [
+      [
+       "33"
+      ]
+     ]
+    },
+    "type": "table_row"
+   },
+   "9d9814f3-220a-4b3b-bc24-81ad6fd7c913": {
+    "alive": true,
+    "content": [
+     "31978b96-c7de-4e71-b9aa-a1b4622d9040",
+     "765edc62-f5a9-49d9-9a72-e1634666fa85"
+    ],
+    "id": "9d9814f3-220a-4b3b-bc24-81ad6fd7c913",
+    "parent_id": "2fea615a-97a7-401c-81be-486e4eec2e94",
+    "parent_table": "block",
+    "properties": {
+     "title": [
+      [
+       "Simple Table"
+      ]
+     ]
+    },
+    "type": "page"
+   },
+   "df7a13f3-1565-4671-90bb-7c3fbf5a327b": {
+    "alive": true,
+    "format": {
+     "block_color": "yellow_background"
+    },
+    "id": "df7a13f3-1565-4671-90bb-7c3fbf5a327b",
+    "parent_id": "31978b96-c7de-4e71-b9aa-a1b4622d9040",
+    "parent_table": "block",
+    "properties": {
+     "N_c:": [
+      [
+       "is"
+      ]
+     ],
+     "v]\u003e[": [
+      [
+       "my",
+       [
+        [
+         "b"
+        ]
+       ]
+      ]
+     ],
+     "zV|N": [
+      [
+       "my",
+       [
+        [
+         "b"
+        ]
+       ]
+      ]
+     ]
+    },
+    "type": "table_row"
+   },
+   "ff1f6c23-3152-4a69-9f3e-9a8fa61cc10d": {
+    "alive": true,
+    "format": {
+     "block_color": "red_background"
+    },
+    "id": "ff1f6c23-3152-4a69-9f3e-9a8fa61cc10d",
+    "parent_id": "31978b96-c7de-4e71-b9aa-a1b4622d9040",
+    "parent_table": "block",
+    "properties": {
+     "N_c:": [
+      [
+       "234",
+       [
+        [
+         "_"
+        ]
+       ]
+      ]
+     ],
+     "v]\u003e[": [
+      [
+       "my link",
+       [
+        [
+         "a",
+         "https://x.com/transitive_bs"
+        ]
+       ]
+      ]
+     ],
+     "zV|N": [
+      [
+       "my link",
+       [
+        [
+         "a",
+         "https://x.com/transitive_bs"
+        ]
+       ]
+      ]
+     ]
+    },
+    "type": "table_row"
+   }
+  },
+  "collection": {},
+  "collection_query": {},
+  "collection_view": {},
+  "custom_emojis": {}
+ }
+}

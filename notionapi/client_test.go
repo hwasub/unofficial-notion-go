@@ -462,12 +462,11 @@ func TestGetCollectionDataLeavesOutRowsOfHiddenGroups(t *testing.T) {
 		t.Fatalf("hidden flags sent to Notion = %#v, want %#v", flags, want)
 	}
 
-	// One plain list would contain the hidden rows, so it is not an option here.
-	unknown := groupEntry("number", 5)
+	unknown := groupEntry("number", map[string]any{"type": "range", "start": 5})
 	unknown["hidden"] = true
-	reducers = notionrecordmap.AsMap(queryLoader(t, groupedBoard(groupEntry("number", 6), unknown))["reducers"])
+	reducers = notionrecordmap.AsMap(queryLoader(t, groupedBoard(groupEntry("number", map[string]any{"type": "range", "start": 6}), unknown))["reducers"])
 	if reducers["board_columns"] == nil || len(reducers) != 1 {
-		t.Fatalf("reducers for unknown groups with a hidden one = %#v, want no rows", reducers)
+		t.Fatalf("legacy reducers for unknown groups with a hidden one = %#v, want only group index", reducers)
 	}
 }
 
@@ -934,6 +933,7 @@ func TestGetPageToleratesBoundedMissingBlocks(t *testing.T) {
 		rootID    = "1ad6e61c-f824-80c9-a6c4-d251043457d3"
 		textID    = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
 		goneID    = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"
+		missingID = "dddddddd-dddd-dddd-dddd-dddddddddddd"
 		privateID = "cccccccc-cccc-cccc-cccc-cccccccccccc"
 	)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -946,7 +946,7 @@ func TestGetPageToleratesBoundedMissingBlocks(t *testing.T) {
 		case "/syncRecordValuesMain":
 			_ = json.NewEncoder(w).Encode(map[string]any{"recordMap": map[string]any{"block": map[string]any{
 				textID: map[string]any{"value": map[string]any{"id": textID, "type": "text", "properties": map[string]any{
-					"title": []any{[]any{"‣", []any{[]any{"p", privateID}}}},
+					"title": []any{[]any{"‣", []any{[]any{"p", privateID}}}, []any{"‣", []any{[]any{"p", missingID}}}},
 				}}},
 				privateID: map[string]any{"role": "none"},
 			}}})
@@ -968,7 +968,7 @@ func TestGetPageToleratesBoundedMissingBlocks(t *testing.T) {
 		t.Fatal(err)
 	}
 	content, mentions := MissingBlockIDs(recordMap, rootID)
-	if !reflect.DeepEqual(content, []string{goneID}) || !reflect.DeepEqual(mentions, []string{privateID}) {
+	if !reflect.DeepEqual(content, []string{goneID}) || !reflect.DeepEqual(mentions, []string{missingID}) {
 		t.Fatalf("missing content = %v, mentions = %v", content, mentions)
 	}
 	if content, mentions := MissingBlockIDs(recordMap, goneID); content != nil || mentions != nil {
@@ -1175,7 +1175,7 @@ func TestFetchRejectsOversizedArrayResponse(t *testing.T) {
 }
 
 func TestFetchTruncatesLargeErrorMessage(t *testing.T) {
-	body := strings.Repeat("x", maxErrorMessageBytes*2)
+	body := "error https://file.notion.so/a?signature=temporary HTTP://example.org/file#temporary more " + strings.Repeat("x", maxErrorMessageBytes*2)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusBadRequest)
 		_, _ = w.Write([]byte(body))
@@ -1190,6 +1190,9 @@ func TestFetchTruncatesLargeErrorMessage(t *testing.T) {
 	}
 	if httpErr.StatusCode != http.StatusBadRequest {
 		t.Fatalf("status = %d, want 400", httpErr.StatusCode)
+	}
+	if strings.Contains(httpErr.Message, "temporary") || !strings.HasPrefix(httpErr.Message, "error https://file.notion.so/a HTTP://example.org/file more ") {
+		t.Error("error message contains credentials or lost surrounding text")
 	}
 	if !strings.HasSuffix(httpErr.Message, "(truncated)") || len(httpErr.Message) > maxErrorMessageBytes+len("…(truncated)") {
 		t.Fatalf("error message not truncated as expected: %d bytes", len(httpErr.Message))

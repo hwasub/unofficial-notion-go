@@ -2,6 +2,7 @@ package ingest
 
 import (
 	"math"
+	"strings"
 	"testing"
 )
 
@@ -89,5 +90,14 @@ func TestRequestLimitsNormalizeDefaultsBeforeFallback(t *testing.T) {
 	got := RequestLimitsFromMap(map[string]any{}, defaults)
 	if got.MaxAssets != 50 || got.MaxBlocks != 100 || got.TimeoutMS != 1000 || got.MaxResponseBytes != 15728640 {
 		t.Fatalf("RequestLimitsFromMap = %+v", got)
+	}
+}
+
+func TestCheckedLimitsReportMalformedSetting(t *testing.T) {
+	const key = "NOTION_INGESTOR_MAX_BLOCKS"
+	t.Setenv(key, "oops")
+	limits, err := DefaultLimitsFromEnvChecked()
+	if err == nil || !strings.Contains(err.Error(), key) || strings.Contains(err.Error(), "oops") || limits != DefaultLimitsFromEnv() {
+		t.Errorf("invalid setting: %v", err)
 	}
 }

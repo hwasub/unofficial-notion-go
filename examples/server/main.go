@@ -20,7 +20,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"flag"
 	"fmt"
 	"html"
@@ -33,6 +32,7 @@ import (
 	"time"
 
 	"github.com/hwasub/unofficial-notion-go/examples/internal/assethttp"
+	"github.com/hwasub/unofficial-notion-go/examples/internal/reader"
 	"github.com/hwasub/unofficial-notion-go/ingest"
 	"github.com/hwasub/unofficial-notion-go/notion"
 )
@@ -108,12 +108,9 @@ func (s *server) handleIndex(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	setHTMLHeaders(w)
-	io.WriteString(w, `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">`+
-		`<title>Notion renderer demo</title></head><body>`+
-		`<h1>Notion renderer demo</h1>`+
-		`<form action="/render"><input name="url" size="80" `+
-		`placeholder="https://www.notion.so/..."> <button>Render</button></form>`+
-		`</body></html>`)
+	io.WriteString(w, document("Notion renderer demo", `<h1>Notion renderer demo</h1>
+ <form action="/render"><label>Public Notion URL <input type="url" name="url" required placeholder="https://www.notion.so/..."></label>
+ <button>Render</button></form>`, s.cssPath != "none", false))
 }
 
 // renderSlots bounds the pages that are fetched and rendered at one time. A
@@ -143,17 +140,18 @@ func (s *server) handleRender(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "missing url or id query parameter", http.StatusBadRequest)
 		return
 	}
-	release, ok := admitRender(w, r)
+	ctx, cancel := context.WithTimeout(r.Context(), 100*time.Second)
+	defer cancel()
+	release, ok := admitRender(w, r.WithContext(ctx))
 	if !ok {
 		return
 	}
 	defer release()
 
-	ctx := r.Context()
 	defaults := ingest.DefaultLimitsFromEnv()
 	limits := ingest.RequestLimitsForRequest(req, defaults)
 
-	snapshot, err := ingest.FetchSnapshot(ctx, req, limits, ingest.FetchOptions{})
+	snapshot, err := ingest.FetchSnapshot(ctx, req, limits, ingest.FetchOptions{AllowMissingMentions: true, LinkChildDatabases: true})
 	if err != nil {
 		status := http.StatusBadGateway
 		if httpErr, ok := ingest.AsHTTPError(err); ok {
@@ -165,24 +163,20 @@ func (s *server) handleRender(w http.ResponseWriter, r *http.Request) {
 
 	// Download assets into the in-memory store and key the public /assets/<id>
 	// URLs by both block ID and source URL, as RenderPage expects.
-	assetURLs := s.proxyAssets(ctx, snapshot.Assets)
+	assetURLs, assetErrors := s.proxyAssets(ctx, snapshot.Assets)
 
-	recordMap, err := json.Marshal(snapshot.Page.RecordMap)
+	input, err := reader.Input(snapshot, assetURLs, assetErrors)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	pagePaths, err := notion.BuildPagePaths(recordMap, snapshot.RootPageID)
+	pagePaths, err := notion.BuildPagePaths(input.RecordMap, input.PageID)
 	if err != nil {
 		http.Error(w, "build page links: "+err.Error(), http.StatusInternalServerError)
 		return
 	}
-	body, err := notion.RenderPage(notion.RenderInput{
-		RecordMap: recordMap,
-		PageID:    snapshot.RootPageID,
-		PageURLs:  renderPageURLs(pagePaths),
-		AssetURLs: assetURLs,
-	})
+	input.PageURLs = renderPageURLs(pagePaths)
+	body, err := notion.RenderPageContext(ctx, input)
 	if err != nil {
 		http.Error(w, "render: "+err.Error(), http.StatusInternalServerError)
 		return
@@ -215,21 +209,27 @@ func renderPageURLs(pagePaths map[string]string) map[string]string {
 	return urls
 }
 
-func (s *server) proxyAssets(ctx context.Context, assets []ingest.AssetSnapshot) map[string]string {
+func (s *server) proxyAssets(ctx context.Context, assets []ingest.AssetSnapshot) (map[string]string, int) {
 	urls := make(map[string]string, len(assets)*2)
 	budget := s.maxRequestAssetBytes
 	if budget <= 0 {
 		budget = defaultMaxRequestAssetBytes
 	}
+	stored := map[string]string{}
+	var available int
 	var used int64
 	for _, asset := range assets {
 		// Many blocks can show the same file, such as the icon of database rows.
-		if public := urls[asset.Source]; asset.Source != "" && public != "" {
+		if public := stored[asset.Source]; asset.Source != "" && public != "" {
 			urls[asset.BlockID] = public
+			available++
 			continue
 		}
 		if strings.TrimSpace(asset.SignedURL) == "" {
 			continue
+		}
+		if ctx.Err() != nil {
+			break
 		}
 		if used >= budget {
 			log.Printf("asset %s: per-request asset budget of %d bytes reached, skipping the rest", asset.BlockID, budget)
@@ -237,7 +237,7 @@ func (s *server) proxyAssets(ctx context.Context, assets []ingest.AssetSnapshot)
 		}
 		data, err := s.fetch(ctx, asset.SignedURL)
 		if err != nil {
-			log.Printf("asset %s: %v", asset.BlockID, err)
+			log.Printf("asset %s: download failed", asset.BlockID)
 			continue
 		}
 		used += int64(len(data))
@@ -247,12 +247,13 @@ func (s *server) proxyAssets(ctx context.Context, assets []ingest.AssetSnapshot)
 			continue
 		}
 		public := "/assets/" + key
-		urls[asset.BlockID] = public
+		reader.MapAsset(urls, asset, public)
+		available++
 		if asset.Source != "" {
-			urls[asset.Source] = public
+			stored[asset.Source] = public
 		}
 	}
-	return urls
+	return urls, len(assets) - available
 }
 
 // store records an asset unless doing so would exceed the in-memory store cap.
@@ -314,12 +315,7 @@ func (s *server) handleAsset(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	contentType, inline := safeAssetContentType(data)
-	w.Header().Set("Content-Type", contentType)
-	w.Header().Set("X-Content-Type-Options", "nosniff")
-	if !inline {
-		w.Header().Set("Content-Disposition", "attachment")
-	}
+	assethttp.SetHeaders(w.Header(), data)
 	_, _ = w.Write(data)
 }
 
@@ -350,20 +346,6 @@ func setHTMLHeaders(w http.ResponseWriter) {
 		"base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
 }
 
-func safeAssetContentType(data []byte) (string, bool) {
-	detected := strings.ToLower(strings.TrimSpace(http.DetectContentType(data)))
-	switch {
-	case strings.HasPrefix(detected, "image/") && detected != "image/svg+xml":
-		return detected, true
-	case strings.HasPrefix(detected, "audio/"), strings.HasPrefix(detected, "video/"):
-		return detected, true
-	case detected == "application/pdf":
-		return detected, false
-	default:
-		return "application/octet-stream", false
-	}
-}
-
 func hashKey(parts ...string) string {
 	sum := sha256.Sum256([]byte(strings.Join(parts, "\x00")))
 	return hex.EncodeToString(sum[:])[:16]
@@ -371,6 +353,7 @@ func hashKey(parts ...string) string {
 
 func document(title, body string, includeCSS bool, includeJS bool) string {
 	out := `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">` +
+		`<style>:root{color-scheme:light dark}body{font:16px/1.5 system-ui;margin:24px auto;padding:0 16px;max-width:720px}input{max-width:100%;box-sizing:border-box}</style>` +
 		`<meta name="viewport" content="width=device-width, initial-scale=1">` +
 		"<title>" + html.EscapeString(title) + "</title>"
 	if includeCSS {

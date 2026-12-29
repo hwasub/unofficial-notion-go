@@ -171,6 +171,16 @@ func WithMaxResponseBytes(value int64) Option {
 // is valid: GetPage fills in sensible defaults for the numeric fields and treats
 // the boolean fields as opt-in steps.
 type PageOptions struct {
+	// LinkChildDatabases fetches only the title and icon of nested full-page databases.
+	LinkChildDatabases bool
+	// Warnings receives nonfatal errors loading referenced records. Use a
+	// separate destination per call when fetching pages concurrently.
+	Warnings *PageWarnings
+
+	// ReferenceRootID restricts LoadReferencedRecords to a single page and its rows.
+	// GetPage always uses the requested page.
+	ReferenceRootID string
+
 	Concurrency             int  // maximum concurrent upstream requests (defaults to 3)
 	FetchMissingBlocks      bool // load every content block, plus the collection, view, and user records they refer to
 	FetchCollections        bool // resolve collection (database) data, including page-content card covers
@@ -179,23 +189,34 @@ type PageOptions struct {
 	ChunkNumber             int  // starting chunk index for the initial loadPageChunk call
 	ThrowOnCollectionErrors bool // return on the first collection or referenced-record error instead of skipping it
 	CollectionReducerLimit  int  // maximum rows requested per collection reducer (defaults to 999)
-	FetchRelationPages      bool // reserved for relation-page loading; currently ignored
-	MaxBlocks               int  // optional maximum block records allowed while assembling the page
-	MaxMissingBlocks        int  // referenced blocks FetchMissingBlocks may leave unloaded before GetPage fails; 0 requires them all
+	// Deprecated: FetchRelationPages has no effect. FetchMissingBlocks
+	// follows direct page mentions without expanding their relations.
+	FetchRelationPages bool
+	// AllowMissingMentions excludes mention-only gaps from MaxMissingBlocks.
+	// MissingBlockIDs still reports them. The default is strict.
+	AllowMissingMentions bool
+	MaxBlocks            int // optional maximum block records allowed while assembling the page
+	MaxMissingBlocks     int // referenced blocks FetchMissingBlocks may leave unloaded before GetPage fails; 0 requires all counted references
 
 	// UserTimeZone is the IANA time zone that database filters such as "today"
 	// use. It defaults to the client's zone.
 	UserTimeZone string
 }
 
+// PageWarnings describes record loads skipped by a lenient fetch.
+type PageWarnings struct {
+	Collections []error // failed queries, denied access or missing schema, view and row loads
+	Optional    []error // users, custom emoji and card images
+}
+
 // CollectionOptions controls a single GetCollectionData query. The zero value is
 // valid: GetCollectionData fills in defaults for Limit and UserTimeZone and
-// enables LoadContentCover.
+// requests content covers only for views that display them.
 type CollectionOptions struct {
 	Limit            int    // maximum rows requested per reducer (defaults to 999)
 	SearchQuery      string // optional full-text search applied to the collection
 	UserTimeZone     string // IANA time zone for date filters (defaults to the client's zone)
-	LoadContentCover bool   // reserved; row page-content covers are always requested
+	LoadContentCover bool   // explicitly request row content even when the view does not need it
 	SpaceID          string // workspace ID sent via the x-notion-space-id header
 }
 
@@ -264,7 +285,7 @@ func (c *Client) normalized() *Client {
 	return &out
 }
 
-// GetPage fetches a page by ID and returns its assembled record map. It calls
+// GetPage returns only the first page chunk with zero options. It calls
 // GetPageRaw for the initial chunk, then, according to opts, pages through any
 // missing content blocks, resolves embedded collection data, and signs file
 // URLs. The returned map always contains the "block", "collection",
@@ -276,7 +297,7 @@ func (c *Client) normalized() *Client {
 func (c *Client) GetPage(ctx context.Context, pageID string, opts PageOptions) (map[string]any, error) {
 	c = c.normalized()
 	ctx = fetchbudget.With(ctx, c.maxResponseBytes)
-	rootPageID := notionid.ParsePageIDForAPI(pageID, true)
+	rootPageID := notionid.ParsePageID(pageID)
 	if rootPageID == "" {
 		rootPageID = pageID
 	}
@@ -291,7 +312,7 @@ func (c *Client) GetPage(ctx context.Context, pageID string, opts PageOptions) (
 	}
 	page, err := c.GetPageRaw(ctx, pageID, opts.ChunkLimit, opts.ChunkNumber)
 	var upstream *HTTPError
-	if errors.As(err, &upstream) && upstream.StatusCode == http.StatusBadRequest {
+	if errors.As(err, &upstream) && upstream.StatusCode == http.StatusBadRequest && upstream.Code == "" {
 		// Notion rejects the ID of a page it does not know. Its own text stays
 		// visible in case it ever rejects the request for another reason.
 		notFound := pageNotFoundError(rootPageID)
@@ -310,6 +331,9 @@ func (c *Client) GetPage(ctx context.Context, pageID string, opts PageOptions) (
 	notionrecordmap.EnsureMap(recordMap, "notion_user")
 	recordMap["collection_query"] = map[string]any{}
 	recordMap["signed_urls"] = map[string]any{}
+	if opts.LinkChildDatabases {
+		notionrecordmap.LinkChildDatabases(recordMap, rootPageID, opts.MaxBlocks > 0 && len(notionrecordmap.AsMap(recordMap["block"])) > opts.MaxBlocks)
+	}
 	if err := enforceMaxBlocks(recordMap, opts.MaxBlocks); err != nil {
 		return nil, err
 	}
@@ -318,7 +342,7 @@ func (c *Client) GetPage(ctx context.Context, pageID string, opts PageOptions) (
 	if contentRootID == "" {
 		contentRootID = rootPageID
 	}
-	contentBlockIDs := notionrecordmap.GetPageContentBlockIDs(recordMap, contentRootID)
+	pageBlocks := notionrecordmap.WalkPage(recordMap, contentRootID)
 	if opts.FetchMissingBlocks {
 		for {
 			if err := ctx.Err(); err != nil {
@@ -327,7 +351,7 @@ func (c *Client) GetPage(ctx context.Context, pageID string, opts PageOptions) (
 			blocks := notionrecordmap.AsMap(recordMap["block"])
 			loaded := newRecordKeyIndex(blocks)
 			pending := []string{}
-			for _, id := range contentBlockIDs {
+			for _, id := range pageBlocks.All {
 				if !loaded.has(id) {
 					pending = append(pending, id)
 				}
@@ -348,11 +372,15 @@ func (c *Client) GetPage(ctx context.Context, pageID string, opts PageOptions) (
 				if err != nil {
 					return nil, err
 				}
-				for _, newBlocks := range answers {
+				for _, answer := range answers {
+					newBlocks := notionrecordmap.AsMap(answer["block"])
 					if err := enforceMapMergeMaxBlocks(blocks, newBlocks, opts.MaxBlocks); err != nil {
 						return nil, err
 					}
 					mergeMap(blocks, newBlocks)
+					if emojis := notionrecordmap.AsMap(answer["custom_emoji"]); len(emojis) > 0 {
+						mergeMap(notionrecordmap.EnsureMap(recordMap, "custom_emoji"), emojis)
+					}
 				}
 			}
 			if len(blocks) == before {
@@ -364,8 +392,13 @@ func (c *Client) GetPage(ctx context.Context, pageID string, opts PageOptions) (
 				if !recordMapHasBlockID(blocks, rootPageID) {
 					return nil, pageNotFoundError(rootPageID)
 				}
-				if len(pending) > opts.MaxMissingBlocks {
-					return nil, missingBlocksError(len(pending))
+				content, mentions := MissingBlockIDs(recordMap, contentRootID)
+				missing := len(content)
+				if !opts.AllowMissingMentions {
+					missing += len(mentions)
+				}
+				if missing > opts.MaxMissingBlocks {
+					return nil, missingBlocksError(missing)
 				}
 				break
 			}
@@ -374,30 +407,39 @@ func (c *Client) GetPage(ctx context.Context, pageID string, opts PageOptions) (
 			if rootKey := recordMapBlockKey(blocks, rootPageID); rootKey != "" {
 				contentRootID = rootKey
 			}
-			contentBlockIDs = notionrecordmap.GetPageContentBlockIDs(recordMap, contentRootID)
+			pageBlocks = notionrecordmap.WalkPage(recordMap, contentRootID)
 		}
 	}
 	if !recordMapHasBlockID(notionrecordmap.AsMap(recordMap["block"]), rootPageID) {
 		return nil, pageNotFoundError(rootPageID)
 	}
 
+	if opts.LinkChildDatabases && opts.FetchMissingBlocks {
+		notionrecordmap.LinkChildDatabases(recordMap, contentRootID, false)
+	}
 	syncReferences := opts.FetchMissingBlocks || opts.FetchCollections
 	if syncReferences {
-		if err := supplementalError(ctx, c.syncCollectionRecords(ctx, recordMap, contentBlockIDs, opts.ChunkLimit), opts); err != nil {
+		if err := supplementalError(ctx, c.syncCollectionRecords(ctx, recordMap, pageBlocks.Content, opts.ChunkLimit, contentRootID), opts); err != nil {
 			return nil, err
 		}
 	}
 
+	if opts.LinkChildDatabases {
+		notionrecordmap.LinkChildDatabases(recordMap, contentRootID, false)
+	}
 	if opts.FetchCollections {
 		// Merge group by group: a page may show many views, and their answers
 		// repeat the rows they share.
-		for instances := range slices.Chunk(collectionInstances(recordMap, contentBlockIDs), 4*opts.Concurrency) {
+		for instances := range slices.Chunk(collectionInstances(recordMap, pageBlocks.Content, opts.Warnings), 4*opts.Concurrency) {
 			for _, result := range c.fetchCollections(ctx, instances, opts) {
 				if result.Err != nil {
-					if opts.ThrowOnCollectionErrors || fetchbudget.From(ctx).Exhausted() {
-						return nil, result.Err
+					failure := &notionrecordmap.QueryFailure{CollectionID: result.Instance.CollectionID, ViewID: result.Instance.ViewID, Err: result.Err}
+					if err := supplementalError(ctx, failure, opts); err != nil {
+						return nil, err
 					}
-					continue
+					if result.Data == nil {
+						continue
+					}
 				}
 				sourceRecordMap := notionrecordmap.AsMap(result.Data["recordMap"])
 				if err := enforceRecordMapMergeMaxBlocks(recordMap, sourceRecordMap, opts.MaxBlocks); err != nil {
@@ -417,27 +459,44 @@ func (c *Client) GetPage(ctx context.Context, pageID string, opts PageOptions) (
 				}
 			}
 		}
+		notionrecordmap.DropDeniedQueries(recordMap)
+		if err := supplementalError(ctx, c.syncCollectionRows(ctx, recordMap, opts), opts); err != nil {
+			return nil, err
+		}
 		if err := optionalError(c.syncPageContentCovers(ctx, recordMap, opts.ChunkLimit, opts.MaxBlocks), opts); err != nil {
 			return nil, err
 		}
 	}
 
-	if syncReferences {
-		if err := optionalError(c.syncReferencedUsers(ctx, recordMap, opts.ChunkLimit), opts); err != nil {
-			return nil, err
-		}
+	if opts.LinkChildDatabases {
+		notionrecordmap.LinkChildDatabases(recordMap, contentRootID, true)
 	}
+	if syncReferences || opts.SignFileURLs {
+		assets, ids := notionrecordmap.PageAssets(recordMap, contentRootID)
+		notionrecordmap.DropHiddenRows(recordMap, ids)
+		if syncReferences {
+			if err := optionalError(c.syncEmojis(ctx, recordMap, assets, opts.ChunkLimit), opts); err != nil {
+				return nil, err
+			}
+			if err := optionalError(c.syncReferencedUsers(ctx, assets, opts.ChunkLimit), opts); err != nil {
+				return nil, err
+			}
+		}
 
-	if opts.SignFileURLs {
-		if err := c.AddSignedURLs(ctx, recordMap, contentBlockIDs); err != nil {
-			return nil, err
+		if opts.SignFileURLs {
+			if err := c.AddSignedURLs(ctx, assets, ids); err != nil {
+				return nil, err
+			}
+			recordMap["signed_urls"] = assets["signed_urls"]
 		}
 	}
+	notionrecordmap.RedactDenied(recordMap)
 	return recordMap, nil
 }
 
 // MissingBlockIDs returns the IDs of blocks that the page identified by pageID
-// refers to but recordMap does not hold, in traversal order. content lists page
+// refers to but recordMap does not hold, in traversal order. Explicit denials
+// are complete responses and are left out. content lists page
 // content: child blocks, link-to-page targets, and synced block sources.
 // mentions lists targets that only inline page mentions refer to; the page reads
 // complete without them. Both are empty when the root block itself is absent.
@@ -448,14 +507,12 @@ func MissingBlockIDs(recordMap map[string]any, pageID string) (content []string,
 	if rootKey == "" {
 		return nil, nil
 	}
-	ids := notionrecordmap.GetPageContentBlockIDs(recordMap, rootKey)
+	page := notionrecordmap.WalkPage(recordMap, rootKey)
 	structural := map[string]struct{}{}
-	for _, id := range ids {
-		for _, ref := range notionrecordmap.StructuralBlockRefs(blocks[id]) {
-			structural[ref] = struct{}{}
-		}
+	for _, id := range page.Content {
+		structural[id] = struct{}{}
 	}
-	for _, id := range ids {
+	for _, id := range page.All {
 		if loaded.has(id) {
 			continue
 		}
@@ -468,18 +525,27 @@ func MissingBlockIDs(recordMap map[string]any, pageID string) (content []string,
 	return content, mentions
 }
 
-// supplementalError decides whether a failed load of referenced records aborts
-// GetPage: a cancelled context always does, any other failure only under
-// ThrowOnCollectionErrors.
-func supplementalError(ctx context.Context, err error, opts PageOptions) error {
+func requiredCollectionError(ctx context.Context, err error, opts PageOptions) error {
 	if err == nil {
 		return nil
 	}
 	if ctxErr := ctx.Err(); ctxErr != nil {
 		return ctxErr
 	}
-	if opts.ThrowOnCollectionErrors {
+	var upstream *HTTPError
+	if opts.ThrowOnCollectionErrors || fetchbudget.From(ctx).Exhausted() || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) ||
+		errors.As(err, &upstream) && (upstream.StatusCode == http.StatusTooManyRequests || upstream.Code == ErrorCodeMaxBlocksExceeded) {
 		return err
+	}
+	return nil
+}
+
+func supplementalError(ctx context.Context, err error, opts PageOptions) error {
+	if fatal := requiredCollectionError(ctx, err, opts); fatal != nil {
+		return fatal
+	}
+	if err != nil && opts.Warnings != nil {
+		opts.Warnings.Collections = append(opts.Warnings.Collections, err)
 	}
 	return nil
 }
@@ -489,8 +555,13 @@ func supplementalError(ctx context.Context, err error, opts PageOptions) error {
 // them, leaves the page without them rather than failing it, unless
 // ThrowOnCollectionErrors is set.
 func optionalError(err error, opts PageOptions) error {
-	if err != nil && opts.ThrowOnCollectionErrors {
-		return err
+	if err != nil {
+		if opts.ThrowOnCollectionErrors {
+			return err
+		}
+		if opts.Warnings != nil {
+			opts.Warnings.Optional = append(opts.Warnings.Optional, err)
+		}
 	}
 	return nil
 }
@@ -501,9 +572,9 @@ func optionalError(err error, opts PageOptions) error {
 // returns an error if pageID cannot be parsed or the upstream call fails.
 func (c *Client) GetPageRaw(ctx context.Context, pageID string, chunkLimit int, chunkNumber int) (map[string]any, error) {
 	c = c.normalized()
-	parsed := notionid.ParsePageIDForAPI(pageID, true)
+	parsed := notionid.ParsePageID(pageID)
 	if parsed == "" {
-		return nil, fmt.Errorf("invalid notion pageId %q", pageID)
+		return nil, &HTTPError{StatusCode: 400, Code: ErrorCodeInvalidPageID, Message: "invalid Notion page ID: supply a URL or page ID containing 32 hexadecimal digits"}
 	}
 	body := map[string]any{
 		"pageId":          parsed,
@@ -519,35 +590,146 @@ func (c *Client) GetPageRaw(ctx context.Context, pageID string, chunkLimit int, 
 // endpoint and returns the raw decoded response. collectionView is the view's
 // record value; GetCollectionData inspects its type, format, and query2 fields to
 // build the reducer that fetches results, applying any grouping (board columns or
-// group-by) and filters defined by the view. Rows of groups that the view hides
-// are not requested, and rows grouped by a type without a known filter arrive as
-// one ungrouped list. opts tunes the row limit, search query, time zone, cover
-// loading, and workspace ID. It returns an error if the upstream call fails.
+// group-by) and filters defined by the view. Grouped rows use the existing
+// results:<type>:<label> keys. Configured calculations use separate aggregation
+// reducers unless a total could include hidden groups. opts tunes the row
+// limit, search query, time zone, cover loading, and workspace ID. Above 999
+// rows, the client requests larger prefixes while a reducer reports more rows,
+// up to Limit. The final response may list more row IDs than records. GetPage
+// loads those records separately. If a larger request fails, the last usable
+// response can accompany the error.
 func (c *Client) GetCollectionData(ctx context.Context, collectionID string, collectionViewID string, collectionView any, opts CollectionOptions) (map[string]any, error) {
+	if notionrecordmap.AccessDenied(collectionView) {
+		return nil, notionrecordmap.ErrDatabasePrivate
+	}
+	queryView, _ := ctx.Value(notionrecordmap.QueryViewKey{CollectionID: collectionID, ViewID: collectionViewID}).(map[string]any)
+	instance := collectionInstance{CollectionID: collectionID, ViewID: collectionViewID, View: notionrecordmap.AsMap(collectionView), QueryView: queryView}
+	return c.getCollectionData(ctx, instance, opts)
+}
+
+func (c *Client) getCollectionData(ctx context.Context, instance collectionInstance, opts CollectionOptions) (map[string]any, error) {
 	c = c.normalized()
 	if opts.Limit <= 0 {
 		opts.Limit = 999
 	}
+	ctx = fetchbudget.With(ctx, c.maxResponseBytes)
+	ceiling := opts.Limit
+	opts.Limit = min(ceiling, 999)
+	opts.SpaceID = notionrecordmap.FirstNonEmpty(opts.SpaceID, notionrecordmap.CollectionSpaceID(instance.View))
+	view := instance.QueryView
+	if view == nil {
+		view = instance.View
+	}
+	grouping := notionrecordmap.ViewGrouping(view)
+	independent := grouping != nil && opts.SpaceID != ""
+	request := func() (map[string]any, map[string]any, error) {
+		data, err := c.queryCollection(ctx, instance, opts, grouping, independent)
+		results := notionrecordmap.AsMap(notionrecordmap.AsMap(data["result"])["reducerResults"])
+		return data, results, err
+	}
+
+	data, results, err := request()
+	corrected := false
+	if independent && err == nil && instance.QueryView == nil {
+		if typ := grouping.ResultType(results); typ != "" && typ != grouping.By["type"] {
+			grouping.By = notionrecordmap.WithGroupType(grouping.By, typ)
+			data, results, err = request()
+			corrected = true
+		}
+	}
+
+	if err != nil {
+		upstream, _ := errors.AsType[*HTTPError](err)
+		if !independent || upstream == nil || upstream.StatusCode != http.StatusBadRequest {
+			return nil, err
+		}
+	}
+	if independent && (err != nil || !storeGroupRows(results, grouping.ResultKey) || corrected && len(notionrecordmap.ReducerRowIDs(results)) == 0) {
+		independent = false
+		data, results, err = request()
+		if err != nil {
+			return nil, err
+		}
+		if corrected && !grouping.Answered(results) {
+			return nil, missingGroupRowsError()
+		}
+	}
+
+	for opts.Limit < ceiling && notionrecordmap.HasMoreRows(results) {
+		opts.Limit += min(opts.Limit, ceiling-opts.Limit)
+		next, rows, err := request()
+		if err != nil {
+			if fatal := requiredCollectionError(ctx, err, PageOptions{}); fatal != nil {
+				return nil, fatal
+			}
+			return data, err
+		}
+		if independent && !storeGroupRows(rows, grouping.ResultKey) || !grouping.Answered(rows) {
+			return data, missingGroupRowsError()
+		}
+		data, results = next, rows
+	}
+	return data, nil
+}
+
+func missingGroupRowsError() error {
+	return &HTTPError{StatusCode: http.StatusBadGateway, Code: ErrorCodeMalformedResponse, Message: "missing collection row lists"}
+}
+
+func storeGroupRows(results map[string]any, key string) bool {
+	index := notionrecordmap.AsMap(results[key])
+	buckets := notionrecordmap.AsMap(index["blockResults"])
+	groups := notionrecordmap.AsSlice(index["results"])
+	if groups == nil {
+		return false
+	}
+	for _, raw := range groups {
+		group := notionrecordmap.ParseCollectionGroup(raw)
+		if group.Hidden {
+			continue
+		}
+		rows := notionrecordmap.AsMap(buckets[group.BucketKey()])
+		if notionrecordmap.AsSlice(rows["blockIds"]) == nil {
+			return false
+		}
+		rows["type"] = "results"
+		results["results:"+group.Key] = rows
+	}
+	delete(index, "blockResults")
+	delete(results, "collection_group_results")
+	return true
+}
+
+func (c *Client) queryCollection(ctx context.Context, instance collectionInstance, opts CollectionOptions, grouping *notionrecordmap.CollectionGrouping, independent bool) (map[string]any, error) {
+	collectionID, collectionViewID, view := instance.CollectionID, instance.ViewID, instance.View
 	if opts.UserTimeZone == "" {
 		opts.UserTimeZone = c.userTimeZone
 	}
-	// Page-content card covers need the row content prefix, so it is always
-	// requested; LoadContentCover is reserved.
-	opts.LoadContentCover = true
-	view := notionrecordmap.AsMap(collectionView)
+	opts.LoadContentCover = opts.LoadContentCover || notionrecordmap.PageContentCoverView(view)
 	query2 := notionrecordmap.AsMap(view["query2"])
 
 	reducers := map[string]any{}
-	grouping := notionrecordmap.ViewGrouping(view)
+	flat := grouping == nil
 	if grouping != nil {
-		reducers = groupedReducers(grouping, notionrecordmap.AsMap(query2["filter"]), opts.Limit)
+		by, groups := any(grouping.By), grouping.Groups
+		if !independent {
+			by, groups = notionrecordmap.LegacyGrouping(view)
+			flat = len(groups) == 0
+			opts.LoadContentCover = true
+		}
+		if by != nil {
+			reducers = groupedReducers(grouping.ResultKey, by, groups, notionrecordmap.AsMap(query2["filter"]), opts, independent)
+		}
 	}
-	if grouping == nil || len(grouping.Groups) == 0 {
+	if flat {
 		reducers["collection_group_results"] = map[string]any{
 			"type":             "results",
 			"limit":            opts.Limit,
 			"loadContentCover": opts.LoadContentCover,
 		}
+	}
+	if independent || grouping == nil {
+		addCalculationReducers(reducers, view, grouping)
 	}
 	loader := map[string]any{
 		"type":         "reducer",
@@ -563,27 +745,28 @@ func (c *Client) GetCollectionData(ctx context.Context, collectionID string, col
 	if opts.SpaceID != "" {
 		headers["x-notion-space-id"] = opts.SpaceID
 	}
+	source := map[string]any{"type": "collection", "id": collectionID}
+	collectionView := map[string]any{"id": collectionViewID}
+	if independent {
+		source["spaceId"], collectionView["spaceId"] = opts.SpaceID, opts.SpaceID
+	}
 	query := url.Values{"src": []string{"initial_load"}}
 	return c.fetchRead(ctx, "queryCollection", map[string]any{
 		"collection":     map[string]any{"id": collectionID},
-		"collectionView": map[string]any{"id": collectionViewID},
-		"source":         map[string]any{"type": "collection", "id": collectionID},
+		"collectionView": collectionView,
+		"source":         source,
 		"loader":         loader,
 	}, headers, query)
 }
 
-// groupedReducers builds the reducers for a grouped view: one that lists the
-// groups, plus the row count and the rows of every group that the author left
-// visible. Rows of hidden groups are not requested, so the view cannot publish
-// them.
-func groupedReducers(grouping *notionrecordmap.CollectionGrouping, filter map[string]any, limit int) map[string]any {
+func groupedReducers(resultKey string, by any, listed []notionrecordmap.CollectionGroup, filter map[string]any, opts CollectionOptions, independent bool) map[string]any {
 	countPrefix := "group_aggregation:"
-	if grouping.ResultKey == "board_columns" {
+	if resultKey == "board_columns" {
 		countPrefix = "board:"
 	}
 	reducers := map[string]any{}
-	groupSortPreference := make([]any, 0, len(grouping.Groups))
-	for _, group := range grouping.Groups {
+	groupSortPreference := make([]any, 0, len(listed))
+	for _, group := range listed {
 		value := map[string]any{}
 		for _, key := range []string{"type", "value"} {
 			if field, ok := group.Value[key]; ok {
@@ -596,35 +779,48 @@ func groupedReducers(grouping *notionrecordmap.CollectionGrouping, filter map[st
 			preference["hidden"] = true
 		}
 		groupSortPreference = append(groupSortPreference, preference)
-		if group.Hidden || group.Filter == nil {
+		if independent || group.Hidden {
+			continue
+		}
+		filter := group.Filter()
+		if filter == nil {
 			continue
 		}
 		groupFilter := map[string]any{
 			"operator": "and",
-			"filters":  []any{map[string]any{"property": group.Property, "filter": group.Filter}},
+			"filters":  []any{map[string]any{"property": group.Property, "filter": filter}},
 		}
 		reducers[countPrefix+group.Key] = map[string]any{
 			"type":        "aggregation",
 			"aggregation": map[string]any{"aggregator": "count"},
 			"filter":      groupFilter,
 		}
-		reducers["results:"+group.Key] = map[string]any{
+		rows := map[string]any{
 			"type":   "results",
-			"limit":  limit,
+			"limit":  opts.Limit,
 			"filter": groupFilter,
 		}
+		reducers["results:"+group.Key] = rows
 	}
 	groups := map[string]any{
 		"type":                "groups",
 		"version":             "v2",
-		"groupBy":             grouping.By,
+		"groupBy":             by,
 		"groupSortPreference": groupSortPreference,
-		"limit":               limit,
+		"limit":               opts.Limit,
+	}
+	if independent {
+		groups["blockResults"] = map[string]any{
+			"type":             "independent",
+			"defaultLimit":     opts.Limit,
+			"loadContentCover": opts.LoadContentCover,
+			"groupOverrides":   map[string]any{},
+		}
 	}
 	if filter != nil {
 		groups["filter"] = filter
 	}
-	reducers[grouping.ResultKey] = groups
+	reducers[resultKey] = groups
 	return reducers
 }
 
@@ -642,7 +838,7 @@ func (c *Client) GetBlocks(ctx context.Context, blockIDs []string) (map[string]a
 }
 
 // getBlockBatches requests several batches of blocks at the same time and
-// returns the blocks of every batch, in the order of batches. The first request
+// returns the record map of every batch, in the order of batches. The first request
 // that fails cancels the others, and its error is returned.
 func (c *Client) getBlockBatches(ctx context.Context, batches [][]string) ([]map[string]any, error) {
 	ctx, cancel := context.WithCancel(ctx)
@@ -661,7 +857,7 @@ func (c *Client) getBlockBatches(ctx context.Context, batches [][]string) ([]map
 				})
 				return
 			}
-			answers[i] = notionrecordmap.AsMap(notionrecordmap.AsMap(answer["recordMap"])["block"])
+			answers[i] = notionrecordmap.AsMap(answer["recordMap"])
 		})
 	}
 	requests.Wait()
@@ -715,19 +911,19 @@ func (c *Client) AddSignedURLs(ctx context.Context, recordMap map[string]any, co
 	}
 	targets := []signTarget{}
 	targetByRequest := map[string]int{}
-	addTarget := func(blockID, source string, keys ...string) {
+	addTarget := func(table, blockID, source string, keys ...string) {
 		originalSource := source
 		source = notionasset.SigningSource(source)
 		if blockID == "" || source == "" {
 			return
 		}
-		requestKey := blockID + "\x00" + source
+		requestKey := table + "\x00" + blockID + "\x00" + source
 		index, exists := targetByRequest[requestKey]
 		if !exists {
 			index = len(targets)
 			targetByRequest[requestKey] = index
 			targets = append(targets, signTarget{Request: SignedURLRequest{
-				PermissionRecord: PermissionRecord{Table: "block", ID: blockID},
+				PermissionRecord: PermissionRecord{Table: table, ID: blockID},
 				URL:              source,
 			}, Keys: newIDSet()})
 		}
@@ -749,22 +945,22 @@ func (c *Client) AddSignedURLs(ctx context.Context, recordMap map[string]any, co
 		if notionid.CompactID(recordID) != notionid.CompactID(blockID) {
 			continue
 		}
-		format := notionrecordmap.AsMap(block["format"])
-		if blockType == "page" {
-			addTarget(recordID, notionrecordmap.StringValue(format["page_cover"]), recordID, recordID+":cover")
-			addTarget(recordID, notionrecordmap.StringValue(format["page_icon"]), recordID+":icon")
-		} else if signedBlockType(blockType) {
-			addTarget(recordID, notionrecordmap.FirstPropertyText(notionrecordmap.AsMap(block["properties"])["source"]), recordID)
+		if signedBlockType(blockType) {
+			addTarget("block", recordID, notionrecordmap.FirstPropertyText(notionrecordmap.AsMap(block["properties"])["source"]), recordID)
 		}
-		switch blockType {
-		case "callout":
-			addTarget(recordID, notionrecordmap.StringValue(format["page_icon"]), recordID+":icon")
-		case "bookmark", "embed", "external_object_instance":
-			addTarget(recordID, notionrecordmap.StringValue(format["bookmark_icon"]), recordID+":icon")
-			addTarget(recordID, notionrecordmap.StringValue(format["bookmark_cover"]), recordID+":cover")
+		for _, visual := range notionrecordmap.Visuals(recordMap, block) {
+			table, permissionID := "block", recordID
+			if visual.CollectionID != "" {
+				table, permissionID = "collection", visual.CollectionID
+			}
+			keys := []string{recordID + ":" + visual.Role}
+			if visual.Role == "cover" && (blockType == "page" || blockType == "collection_view_page" || blockType == "collection_view") {
+				keys = append(keys, recordID)
+			}
+			addTarget(table, permissionID, visual.Source, keys...)
 		}
 		for _, source := range richTextFileSources(notionrecordmap.AsMap(block["properties"])) {
-			addTarget(recordID, source)
+			addTarget("block", recordID, source)
 		}
 	}
 	if len(targets) == 0 {
@@ -833,24 +1029,36 @@ const defaultRetryDelay = 500 * time.Millisecond
 // page fetch.
 const maxRetryDelay = 5 * time.Second
 
-// fetchRead is Fetch for requests that only read. It sends a request once more
-// when Notion answers with a server error, which is nearly always a passing one
-// and would otherwise cost the whole page.
+// fetchRead retries one transient read failure. A rate limit needs an
+// explicit short delay that fits within the remaining page deadline.
 func (c *Client) fetchRead(ctx context.Context, endpoint string, body map[string]any, extraHeaders map[string]string, query url.Values) (map[string]any, error) {
 	out, err := c.Fetch(ctx, endpoint, body, extraHeaders, query)
-	var upstream *HTTPError
-	if !errors.As(err, &upstream) || upstream.StatusCode < http.StatusInternalServerError || upstream.Code != "" {
-		return out, err
+	if err == nil {
+		return out, nil
 	}
-	delay := max(c.retryDelay, time.Duration(upstream.RetryAfterMS)*time.Millisecond)
-	if delay > maxRetryDelay {
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+	delay := c.retryDelay
+	var upstream *HTTPError
+	if errors.As(err, &upstream) {
+		status := upstream.StatusCode
+		if upstream.Code != "" || !(status >= 500 || status == http.StatusRequestTimeout || status == http.StatusTooManyRequests && upstream.RetryAfterMS > 0) {
+			return nil, err
+		}
+		delay = max(delay, time.Duration(upstream.RetryAfterMS)*time.Millisecond)
+	} else if !IsTransportError(err) {
+		return nil, err
+	}
+	deadline, bounded := ctx.Deadline()
+	if delay > maxRetryDelay || bounded && time.Until(deadline) <= delay {
 		return nil, err
 	}
 	timer := time.NewTimer(delay)
 	defer timer.Stop()
 	select {
 	case <-ctx.Done():
-		return nil, err
+		return nil, ctx.Err()
 	case <-timer.C:
 		return c.Fetch(ctx, endpoint, body, extraHeaders, query)
 	}
@@ -954,10 +1162,14 @@ func (c *Client) Fetch(ctx context.Context, endpoint string, body map[string]any
 				}
 			}
 		}
+		hint := resp.Header.Get("Retry-After")
+		if hint == "" && resp.StatusCode == http.StatusTooManyRequests {
+			hint = notionrecordmap.StringValue(notionrecordmap.AsMap(parsed["clientData"])["retryAfter"])
+		}
 		return nil, &HTTPError{
 			StatusCode:   resp.StatusCode,
-			Message:      truncateErrorMessage(message),
-			RetryAfterMS: RetryAfterToMS(resp.Header.Get("Retry-After"), time.Now()),
+			Message:      truncateErrorMessage(notionasset.StripURLQueries(message)),
+			RetryAfterMS: RetryAfterToMS(hint, time.Now()),
 		}
 	}
 	// Checked after the non-2xx branch on purpose: upstream error bodies are
@@ -1067,6 +1279,7 @@ type collectionInstance struct {
 	ViewID       string
 	SpaceID      string
 	View         map[string]any
+	QueryView    map[string]any
 }
 
 type collectionFetchResult struct {
@@ -1103,7 +1316,7 @@ func (c *Client) fetchCollections(ctx context.Context, instances []collectionIns
 					results[index] = collectionFetchResult{Instance: instance, Err: err}
 					continue
 				}
-				data, err := c.GetCollectionData(ctx, instance.CollectionID, instance.ViewID, instance.View, CollectionOptions{
+				data, err := c.getCollectionData(ctx, instance, CollectionOptions{
 					Limit:        opts.CollectionReducerLimit,
 					UserTimeZone: opts.UserTimeZone,
 					SpaceID:      instance.SpaceID,
@@ -1159,10 +1372,15 @@ func collectionViewSorts(view map[string]any, query2 map[string]any) []any {
 	return sorts
 }
 
-func collectionInstances(recordMap map[string]any, contentBlockIDs []string) []collectionInstance {
+func collectionInstances(recordMap map[string]any, contentBlockIDs []string, warnings *PageWarnings) []collectionInstance {
 	blocks := notionrecordmap.AsMap(recordMap["block"])
 	views := notionrecordmap.AsMap(recordMap["collection_view"])
 	out := []collectionInstance{}
+	denied := func() {
+		if warnings != nil && !slices.Contains(warnings.Collections, notionrecordmap.ErrDatabasePrivate) {
+			warnings.Collections = append(warnings.Collections, notionrecordmap.ErrDatabasePrivate)
+		}
+	}
 	seen := map[[3]string]bool{}
 	for _, id := range contentBlockIDs {
 		block := notionrecordmap.GetBlockValue(blocks[id])
@@ -1173,20 +1391,32 @@ func collectionInstances(recordMap map[string]any, contentBlockIDs []string) []c
 		if blockType != "collection_view" && blockType != "collection_view_page" {
 			continue
 		}
-		collectionID := notionrecordmap.GetBlockCollectionID(block, recordMap)
-		if collectionID == "" {
-			continue
+		fallback := notionrecordmap.GetBlockCollectionID(block, recordMap)
+		viewIDs := notionrecordmap.AsSlice(block["view_ids"])
+		if len(viewIDs) == 0 && notionrecordmap.DatabaseDenied(recordMap, fallback, "") {
+			denied()
 		}
-		for _, viewID := range notionrecordmap.AsSlice(block["view_ids"]) {
+		for _, viewID := range viewIDs {
 			if viewID := notionrecordmap.IDValue(viewID); viewID != "" {
-				spaceID := notionrecordmap.IDValue(block["space_id"])
+				raw := views[notionrecordmap.RecordKey(views, viewID)]
+				view := notionrecordmap.GetBlockValue(raw)
+				collectionID := notionrecordmap.ViewCollectionID(view, fallback)
+				if notionrecordmap.DatabaseDenied(recordMap, collectionID, viewID) {
+					denied()
+					continue
+				}
+				if collectionID == "" || notionrecordmap.StringValue(view["type"]) == "" {
+					continue
+				}
+				queryView, spaceID := notionrecordmap.QueryView(recordMap, collectionID, view, block)
 				if key := [3]string{collectionID, viewID, spaceID}; !seen[key] {
 					seen[key] = true
 					out = append(out, collectionInstance{
 						CollectionID: collectionID,
 						ViewID:       viewID,
 						SpaceID:      spaceID,
-						View:         notionrecordmap.GetBlockValue(views[viewID]),
+						View:         view,
+						QueryView:    queryView,
 					})
 				}
 			}
@@ -1197,7 +1427,9 @@ func collectionInstances(recordMap map[string]any, contentBlockIDs []string) []c
 
 func mergeMap(target map[string]any, source map[string]any) {
 	for key, value := range source {
-		target[key] = value
+		if !notionrecordmap.AccessDenied(target[key]) {
+			target[key] = value
+		}
 	}
 }
 
@@ -1249,7 +1481,7 @@ func (x *recordKeyIndex) key(id string) string {
 }
 
 func (x *recordKeyIndex) has(id string) bool {
-	return x.key(id) != ""
+	return notionrecordmap.Known(x.records[notionrecordmap.RecordKey(x.records, id)]) || x.key(id) != ""
 }
 
 func recordMapBlockKey(blocks map[string]any, id string) string {
@@ -1272,7 +1504,7 @@ func missingBlocksError(count int) *HTTPError {
 	return &HTTPError{
 		StatusCode: http.StatusBadGateway,
 		Code:       ErrorCodeMissingBlocks,
-		Message:    fmt.Sprintf("notion response omitted %d referenced block(s)", count),
+		Message:    fmt.Sprintf("notion response omitted %d referenced block(s). Set AllowMissingMentions for unavailable mentions or MaxMissingBlocks to accept a partial page", count),
 	}
 }
 
@@ -1332,7 +1564,7 @@ func richTextFileSources(properties map[string]any) []string {
 	for _, key := range keys {
 		for _, rawPart := range notionrecordmap.AsSlice(properties[key]) {
 			part := notionrecordmap.AsSlice(rawPart)
-			if len(part) == 0 {
+			if len(part) == 0 || notionrecordmap.Suggested(part) {
 				continue
 			}
 			if source := notionrecordmap.StringValue(part[0]); signableFileSource(source) {

@@ -5,6 +5,8 @@ import (
 	"html"
 	"net/url"
 	"strings"
+
+	"github.com/hwasub/unofficial-notion-go/internal/notionrecordmap"
 )
 
 func richText(value any) string {
@@ -12,6 +14,10 @@ func richText(value any) string {
 }
 
 func richTextWithResolver(value any, resolver mentionResolver) string {
+	return strings.TrimSpace(bodyRichText(value, resolver))
+}
+
+func bodyRichText(value any, resolver mentionResolver) string {
 	if value == nil {
 		return ""
 	}
@@ -20,24 +26,28 @@ func richTextWithResolver(value any, resolver mentionResolver) string {
 		return html.EscapeString(strings.TrimSpace(fmt.Sprint(value)))
 	}
 	if len(raw) == 1 {
-		return strings.TrimSpace(decoratedPart(raw[0], resolver))
+		return decoratedPart(raw[0], resolver)
 	}
 	var b strings.Builder
 	for _, part := range raw {
 		b.WriteString(decoratedPart(part, resolver))
 	}
-	return strings.TrimSpace(b.String())
+	return b.String()
 }
 
 func decoratedPart(part any, resolver mentionResolver) string {
 	arr, ok := part.([]any)
-	if !ok || len(arr) == 0 {
+	if !ok || len(arr) == 0 || notionrecordmap.Suggested(arr) {
 		return ""
 	}
 	text, _ := arr[0].(string)
 	escaped := escapeRichTextText(text)
 	if len(arr) > 1 {
-		return applyDecorations(escaped, text, arr[1], resolver)
+		marks, _ := arr[1].([]any)
+		if len(marks) > 0 && marks[0] == "u" {
+			marks = []any{marks}
+		}
+		return applyDecorations(escaped, text, marks, resolver)
 	}
 	return escaped
 }
@@ -47,27 +57,11 @@ func plainText(value any) string {
 }
 
 func untrimmedText(value any) string {
-	if value == nil {
-		return ""
-	}
-	raw, ok := value.([]any)
-	if !ok {
-		return fmt.Sprint(value)
-	}
-	var b strings.Builder
-	for _, part := range raw {
-		arr, ok := part.([]any)
-		if !ok || len(arr) == 0 {
-			continue
-		}
-		if text, ok := arr[0].(string); ok {
-			if len(raw) == 1 {
-				return text
-			}
-			b.WriteString(text)
-		}
-	}
-	return b.String()
+	return notionrecordmap.DisplayText(value)
+}
+
+func rawPropertyText(value any) string {
+	return strings.TrimSpace(notionrecordmap.UntrimmedText(value))
 }
 
 func escapeRichTextText(text string) string {
@@ -177,7 +171,7 @@ func applyDecorations(text string, rawText string, decorations any, resolver men
 					rendered = resolver("d", item[1], rawText)
 				}
 				if rendered == "" {
-					rendered = dateMentionHTML(formatDateMention(item[1], englishDateLayouts))
+					rendered = dateMentionHTML(inlineDate(item[1], englishDateLayouts))
 				}
 				if rendered != "" {
 					text = rendered
@@ -186,12 +180,12 @@ func applyDecorations(text string, rawText string, decorations any, resolver men
 		case "e":
 			equation := ""
 			if len(item) > 1 {
-				equation = strings.TrimSpace(fmt.Sprint(item[1]))
+				equation, _ = item[1].(string)
 			}
 			if equation == "" && strings.TrimSpace(rawText) != "" && strings.TrimSpace(rawText) != "‣" {
-				equation = strings.TrimSpace(rawText)
+				equation = rawText
 			}
-			equation = cleanEquationText(equation)
+
 			if equation != "" {
 				escapedEquation := html.EscapeString(equation)
 				text = `<span class="notion-equation notion-equation--inline" role="math" data-tex="` + escapedEquation + `">` + escapedEquation + `</span>`
@@ -328,7 +322,7 @@ func safeMentionImageURL(raw string, input *RenderInput, rm *recordMap) string {
 		return ""
 	}
 	if input != nil {
-		if local := safeURL(assetAliasURL(*input, raw)); local != "" {
+		if local := input.mappedAssetURL(assetAliasURL(*input, raw)); local != "" {
 			return local
 		}
 		if rm != nil {
@@ -345,12 +339,17 @@ func customEmojiHTML(id string, rawText string, rm recordMap, input RenderInput)
 	if id == "" {
 		return ""
 	}
-	src := strings.TrimSpace(rm.CustomEmojis[id])
-	if src == "" {
-		src = strings.TrimSpace(rm.CustomEmojis[NormalizeID(id)])
-	}
-	if src == "" {
+	src := rm.CustomEmojis[id]
+	if !rm.spendWork(len(src)) {
 		return ""
+	}
+	src = strings.TrimSpace(src)
+	if src == "" {
+		src = rm.CustomEmojis[NormalizeID(id)]
+		if !rm.spendWork(len(src)) {
+			return ""
+		}
+		src = strings.TrimSpace(src)
 	}
 	renderSrc := firstNonBlank(
 		resolvedAssetAliasURL(input, rm, "custom_emoji:"+id),
@@ -404,11 +403,11 @@ func notionMentionResolver(rm recordMap, input RenderInput) mentionResolver {
 		case "eoi":
 			id := stringValue(value)
 			blk, ok := rm.Block[NormalizeID(id)]
-			if !ok || blk.Type != "external_object_instance" {
+			if !ok || blk.Type != "external_object_instance" || !rm.spendWork(blk.objectBytes) {
 				return ""
 			}
 			label := firstNonBlank(externalObjectTitle(blk), "External object")
-			href := externalObjectURL(blk)
+			href := input.publicLink(externalObjectURL(blk))
 			if href == "" {
 				return `<span class="notion-mention">` + html.EscapeString(label) + `</span>`
 			}
@@ -419,11 +418,13 @@ func notionMentionResolver(rm recordMap, input RenderInput) mentionResolver {
 			if !ok {
 				return ""
 			}
-			label := firstNonBlank(plainText(pageTitleValue(rm, rm.Block[pageID])), mentionRawTextLabel(rawText), "Page")
+			page, _ := rm.readPage(pageID)
+			label := firstNonBlank(plainText(pageTitleValue(rm, page)), mentionRawTextLabel(rawText), "Page")
+			icon := pageIconHTML(rm, page, input)
 			if href := notionPageHrefForInput(input, pageID); href != "" {
-				return `<a class="notion-mention notion-mention--page"` + attr("href", href) + `>` + escapeText(label) + `</a>`
+				return `<a class="notion-mention notion-mention--page"` + attr("href", href) + `>` + icon + escapeText(label) + `</a>`
 			}
-			return `<span class="notion-mention">` + html.EscapeString(label) + `</span>`
+			return `<span class="notion-mention">` + icon + html.EscapeString(label) + `</span>`
 		case "lm":
 			return linkMentionHTMLValue(value, rawText, &input, &rm)
 		case "ce":
@@ -431,7 +432,7 @@ func notionMentionResolver(rm recordMap, input RenderInput) mentionResolver {
 		case "u":
 			return userMentionHTML(rm, value, rawText, input)
 		case "d":
-			return dateMentionHTML(formatDateMention(value, rm.dateLayouts(input)))
+			return dateMentionHTML(inlineDate(value, rm.dateLayouts(input)))
 		default:
 			return ""
 		}
@@ -458,7 +459,7 @@ func linkedTitleMentionResolver(rm recordMap, input RenderInput) mentionResolver
 		case "u":
 			return userMentionHTML(rm, value, rawText, input)
 		case "d":
-			return dateMentionHTML(formatDateMention(value, rm.dateLayouts(input)))
+			return dateMentionHTML(inlineDate(value, rm.dateLayouts(input)))
 		case "ce":
 			return customEmojiHTML(stringValue(value), rawText, rm, input)
 		default:
@@ -478,7 +479,11 @@ func personMentionHTML(name string, input RenderInput) string {
 }
 
 func (rm recordMap) userName(id any) string {
-	return strings.TrimSpace(rm.NotionUser[NormalizeID(stringValue(id))].Name)
+	name := rm.NotionUser[NormalizeID(stringValue(id))].Name
+	if !rm.spendWork(len(name)) {
+		return ""
+	}
+	return strings.TrimSpace(name)
 }
 
 func externalObjectMentionHTML(blk block, href string, rawText string) string {
@@ -557,7 +562,7 @@ func externalObjectProvider(blk block, href string) externalObjectProviderInfo {
 	return externalObjectProviderInfo{
 		Class:        class,
 		Label:        label,
-		Mark:         "EX",
+		Mark:         strings.ToUpper(class[:min(2, len(class))]),
 		DefaultTitle: "External object",
 	}
 }
@@ -685,12 +690,13 @@ func externalObjectAttributes(blk block) []any {
 func equationText(value any) string {
 	raw, ok := value.([]any)
 	if !ok {
-		return cleanEquationText(stringValue(value))
+		text, _ := value.(string)
+		return text
 	}
 	var fallback strings.Builder
 	for _, part := range raw {
 		arr, ok := part.([]any)
-		if !ok || len(arr) == 0 {
+		if !ok || len(arr) == 0 || notionrecordmap.Suggested(arr) {
 			continue
 		}
 		if text, ok := arr[0].(string); ok {
@@ -712,98 +718,12 @@ func equationText(value any) string {
 			if kind != "e" {
 				continue
 			}
-			if equation := stringValue(item[1]); equation != "" {
-				return cleanEquationText(equation)
+			if equation, _ := item[1].(string); equation != "" {
+				return equation
 			}
 		}
 	}
-	return cleanEquationText(fallback.String())
-}
-
-func cleanEquationText(value string) string {
-	value = strings.TrimSpace(value)
-	if value == "" || !strings.Contains(value, `\`) {
-		return stripEquationDelimiters(value)
-	}
-	value = stripEquationDelimiters(value)
-	if idx := strings.Index(value, `<1.1+(`); idx > 0 && strings.Contains(value[:idx], `\lvert`) && containsPlainMathUnicode(value[idx:]) {
-		return strings.TrimSpace(value[:idx] + `<1.`)
-	}
-	if idx := latexPlainTextTailIndex(value); idx > 0 {
-		return strings.TrimSpace(value[:idx])
-	}
-	return value
-}
-
-func stripEquationDelimiters(value string) string {
-	value = strings.TrimSpace(value)
-	if value == "" {
-		return ""
-	}
-	pairs := [][2]string{
-		{`\[`, `\]`},
-		{`\(`, `\)`},
-		{`$$`, `$$`},
-		{`$`, `$`},
-	}
-	for _, pair := range pairs {
-		if strings.HasPrefix(value, pair[0]) && strings.HasSuffix(value, pair[1]) && len(value) > len(pair[0])+len(pair[1]) {
-			return strings.TrimSpace(value[len(pair[0]) : len(value)-len(pair[1])])
-		}
-	}
-	if strings.HasPrefix(value, `[`) && strings.HasSuffix(value, `]`) && likelyDisplayEquationDelimiter(value) {
-		return strings.TrimSpace(value[1 : len(value)-1])
-	}
-	return value
-}
-
-func likelyDisplayEquationDelimiter(value string) bool {
-	inner := strings.TrimSpace(strings.TrimSuffix(strings.TrimPrefix(value, `[`), `]`))
-	if inner == "" {
-		return false
-	}
-	if strings.HasPrefix(value, `[ `) || strings.HasSuffix(value, ` ]`) {
-		return true
-	}
-	return strings.ContainsAny(inner, `\^_=`)
-}
-
-func latexPlainTextTailIndex(value string) int {
-	command := strings.IndexByte(value, '\\')
-	for _, sep := range []string{`}(`, `)(`} {
-		offset := 0
-		for {
-			idx := strings.Index(value[offset:], sep)
-			if idx < 0 {
-				break
-			}
-			idx += offset
-			suffix := value[idx+1:]
-			if command >= 0 && command < idx && containsPlainMathUnicodePrefix(suffix, 32) {
-				return idx + 1
-			}
-			offset = idx + len(sep)
-		}
-	}
-	return -1
-}
-
-func containsPlainMathUnicode(value string) bool {
-	return strings.ContainsAny(value, "ϕ∑∏∣≤≥≠−⋯")
-}
-
-func containsPlainMathUnicodePrefix(value string, limit int) bool {
-	if limit <= 0 {
-		return false
-	}
-	i := 0
-	for end := range value {
-		if i >= limit {
-			return containsPlainMathUnicode(value[:end])
-		}
-		i++
-	}
-	return containsPlainMathUnicode(value)
+	return fallback.String()
 }
 
 func notionMentionHTML(fallback string, rawText string) string {
@@ -870,11 +790,9 @@ func sanitizeClassToken(value string) string {
 	return strings.Trim(b.String(), "-_+")
 }
 
-// uploadSource returns the source of a media block for naming the file and
-// finding the caller's copy. Current uploads are stored as
-// "attachment:<id>:<name>", which blockSource drops because it is not a URL.
+// Preserve the exact upload key before blockSource escapes the URL.
 func uploadSource(blk block) string {
-	if source := plainText(blk.Properties["source"]); strings.HasPrefix(source, "attachment:") {
+	if source := rawPropertyText(blk.Properties["source"]); isNotionAssetURL(source) {
 		return source
 	}
 	return blockSource(blk)
@@ -882,8 +800,8 @@ func uploadSource(blk block) string {
 
 func blockSource(blk block) string {
 	for _, value := range []string{
-		plainText(blk.Properties["source"]),
-		plainText(blk.Properties["link"]),
+		rawPropertyText(blk.Properties["source"]),
+		rawPropertyText(blk.Properties["link"]),
 		stringValue(blk.Format["source"]),
 		stringValue(blk.Format["display_source"]),
 		stringValue(blk.Format["original_url"]),

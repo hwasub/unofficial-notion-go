@@ -175,3 +175,15 @@ func TestGetBlockCollectionIDFallsBackToTheViews(t *testing.T) {
 		}
 	}
 }
+
+func TestChildPageStopsBeforeProperties(t *testing.T) {
+	rm := map[string]any{"block": map[string]any{"root": map[string]any{"id": "root", "type": "page", "content": []any{"child"}}, "child": map[string]any{"id": "child", "type": "page", "properties": map[string]any{"title": []any{[]any{"‣", []any{[]any{"p", "private"}}}}}}}}
+	if got := WalkPage(rm, "root").All; len(got) != 2 {
+		t.Error(got)
+	}
+}
+func TestUngroupedContinuation(t *testing.T) {
+	if !HasMoreRows(map[string]any{"hasMore": true}) {
+		t.Error("missing continuation")
+	}
+}

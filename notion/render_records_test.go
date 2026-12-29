@@ -130,3 +130,19 @@ func TestRenderPageKeepsTodoLabelIDsUniqueAcrossTransclusions(t *testing.T) {
 	assertContains(t, html, `aria-labelledby="`+base+`-2"`)
 	assertContains(t, html, `id="`+base+`-2"`)
 }
+
+func TestRecordDecodeFallback(t *testing.T) {
+	const prefix = `{"block":{"root":{"type":"page","content":["first","bad","last"]},"first":{"type":"text","properties":{"title":[["Before"]]}},"bad":{"type":"text","content":[1]},"last":{"type":"text","properties":{"title":[["After"]]}}}}`
+	for _, raw := range []string{prefix, prefix + " trailing"} {
+		got, err := RenderPage(RenderInput{PageID: "root", RecordMap: []byte(raw)})
+		if raw != prefix {
+			if err == nil || got != "" {
+				t.Fatal("accepted trailing data")
+			}
+			continue
+		}
+		if err != nil || strings.Count(got, "Before") != 1 || strings.Count(got, "After") != 1 || !strings.Contains(got, "1 malformed") {
+			t.Fatalf("render with damaged child: %q, %v", got, err)
+		}
+	}
+}

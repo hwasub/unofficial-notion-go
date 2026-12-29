@@ -1,6 +1,7 @@
 package notion
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 )
@@ -191,5 +192,94 @@ func TestRenderPageHeadsTitleColumnWithItsName(t *testing.T) {
 		}
 		assertContains(t, html, `<span class="notion-property-head__label">`+want+`</span>`)
 		assertContains(t, html, `<strong>`+want+` Count</strong> 1`)
+	}
+}
+
+func TestDeniedDatabaseDoesNotShowCachedRows(t *testing.T) {
+	for _, which := range []string{"collection", "collection_view"} {
+		rm := databaseRecordMap(map[string]any{databaseBlockID: map[string]any{"id": databaseBlockID, "type": "collection_view_page", "collection_id": databaseCollectionID, "view_ids": []string{databaseTableViewID}}})
+		for _, record := range rm[which].(map[string]any) {
+			record.(map[string]any)["role"] = "none"
+		}
+		got := renderFinding(t, rm, databaseBlockID)
+		assertNotContains(t, got, "First book")
+		assertNotContains(t, got, "No rows")
+		assertContains(t, got, "not public")
+	}
+}
+func TestRootNeedsType(t *testing.T) {
+	_, err := RenderPage(RenderInput{PageID: "root", RecordMap: []byte(`{"block":{"root":{"value":{"type":"page"}}}}`)})
+	if err == nil || !strings.Contains(err.Error(), "has no type") {
+		t.Error(err)
+	}
+}
+
+func TestDeniedBlockWithContentIsNotRendered(t *testing.T) {
+	rm := findingText([]any{"Private body"})
+	rm["block"].(map[string]any)[findingTextID].(map[string]any)["role"] = "none"
+	assertNotContains(t, renderFinding(t, rm, databasePageID), "Private body")
+}
+
+func TestDeniedSupportingRecords(t *testing.T) {
+	raw := []byte(`{"block":{"root":{"type":"page"}},"notion_user":{"user":{"id":"user","name":"private","role":"none"}},"automation":{"button":{"role":"none","action_ids":["action"]}},"automation_action":{"action":{"role":"none","type":"open_page"}}}`)
+	rm, err := parseRecordMap(raw, DefaultMaxRecordMapBytes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rm.NotionUser)+len(rm.Automation)+len(rm.AutomationAction) != 0 {
+		t.Fatal("denied records available to renderer")
+	}
+}
+
+func TestNonObjectSchemaDoesNotDropPage(t *testing.T) {
+	rm := databaseRecordMap(map[string]any{
+		databasePageID:  map[string]any{"id": databasePageID, "type": "page", "content": []string{databaseBlockID, findingTextID}},
+		databaseBlockID: map[string]any{"id": databaseBlockID, "type": "collection_view", "collection_id": databaseCollectionID, "view_ids": []string{databaseTableViewID}},
+		findingTextID:   map[string]any{"id": findingTextID, "type": "text", "properties": map[string]any{"title": [][]string{{"After the database"}}}},
+	})
+	database := rm["collection"].(map[string]any)[databaseCollectionID].(map[string]any)
+	database["schema"] = map[string]any{}
+	want := renderFinding(t, rm, databasePageID)
+	assertContains(t, want, "After the database")
+	for _, bad := range []any{nil, []any{}, []any{"field"}, false, 42, "invalid"} {
+		database["schema"] = bad
+		got, err := RenderPage(RenderInput{PageID: databasePageID, RecordMap: marshalRecordMapObject(t, rm)})
+		if err != nil || got != want {
+			t.Errorf("schema %#v: %v, differs from empty schema=%t", bad, err, got != want)
+		}
+	}
+}
+
+func TestMalformedRoleClosesOnlyItsCollection(t *testing.T) {
+	for _, role := range []any{true, 5, json.Number("1e400"), []any{}, map[string]any{}, nil} {
+		rm := databaseRecordMap(map[string]any{
+			databasePageID:  map[string]any{"id": databasePageID, "type": "page", "content": []string{databaseBlockID, findingTextID}},
+			databaseBlockID: map[string]any{"id": databaseBlockID, "type": "collection_view", "collection_id": databaseCollectionID, "view_ids": []string{databaseTableViewID}},
+			findingTextID:   map[string]any{"id": findingTextID, "type": "text", "properties": map[string]any{"title": [][]string{{"Public neighbor"}}}},
+		})
+		rm["collection"].(map[string]any)[databaseCollectionID].(map[string]any)["role"] = role
+		got, err := RenderPage(RenderInput{PageID: databasePageID, RecordMap: marshalRecordMapObject(t, rm)})
+		if err != nil || !strings.Contains(got, "Public neighbor") || !strings.Contains(got, "not public") || strings.Contains(got, "First book") {
+			t.Errorf("role %#v: %v, neighbor shown=%t", role, err, strings.Contains(got, "Public neighbor"))
+		}
+	}
+}
+
+func TestInvalidCollectionMetadataKeepsRows(t *testing.T) {
+	rm := databaseRecordMap(map[string]any{
+		databasePageID:  map[string]any{"id": databasePageID, "type": "page", "content": []string{databaseBlockID}},
+		databaseBlockID: map[string]any{"id": databaseBlockID, "type": "collection_view", "collection_id": databaseCollectionID, "view_ids": []string{databaseTableViewID}},
+	})
+	coll := rm["collection"].(map[string]any)[databaseCollectionID].(map[string]any)
+	for field, value := range map[string]any{
+		"icon":   json.Number("1e400"),
+		"format": []any{nil, map[string]any{"property": json.Number("1e400")}},
+	} {
+		coll[field] = value
+		got, err := RenderPage(RenderInput{PageID: databasePageID, RecordMap: marshalRecordMapObject(t, rm)})
+		if err != nil || !strings.Contains(got, "First book") {
+			t.Errorf("damaged %s lost a row: %v", field, err)
+		}
+		delete(coll, field)
 	}
 }
