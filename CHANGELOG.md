@@ -1,5 +1,12 @@
 # Changelog
 
+### v0.2.14 (2026-12-29)
+
+- Correct the credits: some test cases and fixtures come from react-notion-x.
+- The code is the same as in v0.2.13.
+
+[Compare v0.2.13..v0.2.14](https://github.com/hwasub/unofficial-notion-go/compare/v0.2.13..v0.2.14)
+
 ### v0.2.13 (2026-12-29)
 
 **Upgrading from v0.2.12**
