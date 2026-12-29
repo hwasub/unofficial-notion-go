@@ -51,10 +51,10 @@ network, for example inside a container.
 ## `fullapp` — starter app
 
 Starts a local reader with a single URL field and a responsive page layout.
-It serves the renderer stylesheet from `notion.StyleCSS()`, embeds its own app
-chrome CSS and the sample interaction JS with `go:embed`, loads KaTeX CSS/JS
-from a pinned CDN URL for equation hydration, and stores downloaded Notion
-assets on disk before re-serving them under `/assets/`.
+The form loads only the app stylesheet. Rendered pages also load
+`notion.StyleCSS()` and the sample script. Only pages with equations load
+KaTeX from the pinned CDN URL. The app stores downloaded Notion assets on
+disk and serves them under `/assets/`.
 
 ```sh
 go run ./examples/fullapp
