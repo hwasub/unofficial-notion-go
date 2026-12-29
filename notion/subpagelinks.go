@@ -50,12 +50,12 @@ func BuildPagePaths(rawRecordMap json.RawMessage, pageID string) (paths map[stri
 	return paths, nil
 }
 
-// DirectSubpageLinks returns the child pages directly linked from the page
-// identified by pageID within rawRecordMap. It collects child pages, full-page
-// databases, aliases and inline mentions or links to direct children,
-// de-duplicating by normalized page ID and skipping the root itself. It returns
-// an error if the record map cannot be parsed or the root page is missing, and
-// refuses a record map that RenderPage refuses with its default limits.
+// DirectSubpageLinks walks the page body, including tabs and synced content,
+// and returns each linked page once in encounter order. It lists child pages,
+// full-page databases, alias targets and inline references to pages whose
+// parent is the root or unspecified. It skips the root, explicitly denied
+// targets and suggested insertions. An alias can name a page absent from the
+// record map. An invalid record map or missing root returns an error.
 func DirectSubpageLinks(rawRecordMap json.RawMessage, pageID string) (links []SubpageLink, err error) {
 	defer recoverRender(&err)
 	rm, err := parseRecordMap(rawRecordMap, DefaultMaxRecordMapBytes)
@@ -71,7 +71,7 @@ func DirectSubpageLinks(rawRecordMap json.RawMessage, pageID string) (links []Su
 	seen := map[string]struct{}{}
 	out := make([]SubpageLink, 0)
 	appendLink := func(linkID string, title string) {
-		if !IsNormalizedID(linkID) || linkID == rootID {
+		if !IsNormalizedID(linkID) || linkID == rootID || rm.deniedBlocks[linkID] {
 			return
 		}
 		if _, exists := seen[linkID]; exists {
@@ -120,6 +120,14 @@ func DirectSubpageLinks(rawRecordMap json.RawMessage, pageID string) (links []Su
 				}
 				appendLink(candidate.PageID, firstNonBlank(plainText(pageTitleValue(rm, target)), candidate.Title))
 			}
+			if blk.Type == "transclusion_reference" {
+				source := pointerID(blk.Format["transclusion_reference_pointer"])
+				if _, done := walked[source]; !done && source != "" {
+					walked[source] = struct{}{}
+					walk(rm.Block[source].Content, depth+1)
+				}
+				continue
+			}
 			if blk.Type == "tab" {
 				// Tabs render their content one level down; the tabs
 				// themselves are not a rendered level.
@@ -161,13 +169,10 @@ func richTextValueSubpageLinkCandidates(value any) []subpageLinkCandidate {
 	out := make([]subpageLinkCandidate, 0)
 	for _, part := range raw {
 		arr, ok := part.([]any)
-		if !ok || len(arr) < 2 {
+		if !ok || len(arr) < 2 || notionrecordmap.Suggested(arr) {
 			continue
 		}
 		label, _ := arr[0].(string)
-		if notionrecordmap.Suggested(arr) {
-			label = ""
-		}
 		out = append(out, decorationSubpageLinkCandidates(arr[1], label)...)
 	}
 	return out
