@@ -258,3 +258,26 @@ func TestLocalizerCanPositionEmptyGroupProperty(t *testing.T) {
 		t.Error(got)
 	}
 }
+
+func TestWarningCountsAndLocalization(t *testing.T) {
+	for _, tc := range []struct{ kind, key, singular, plural string }{
+		{RenderWarningFetchErrors, "notion.warn_fetch", "1 fetch warning", "2 fetch warnings"},
+		{RenderWarningAssetDownloadErrors, "notion.warn_asset_download", "1 asset download warning", "2 asset download warnings"},
+	} {
+		for i, want := range []string{tc.singular, tc.plural} {
+			w := RenderWarning{Kind: tc.kind, Count: i + 1}
+			if got := renderWarningText(w, RenderInput{}); got != want {
+				t.Errorf("got %q, want %q", got, want)
+			}
+			loc := RenderInput{T: func(key, fallback string) string {
+				if key != tc.key {
+					t.Errorf("got key %q, want %q", key, tc.key)
+				}
+				return "건의 경고"
+			}}
+			if got := renderWarningText(w, loc); got != []string{"1 건의 경고", "2 건의 경고"}[i] {
+				t.Errorf("localized warning = %q", got)
+			}
+		}
+	}
+}

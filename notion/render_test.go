@@ -366,7 +366,7 @@ func TestRenderPageRendersSanitizedSnapshotWarnings(t *testing.T) {
 	assertContains(t, html, `<div class="notion-render-warning" role="note">`)
 	assertContains(t, html, `<strong>Some Notion content could not be loaded.</strong>`)
 	assertContains(t, html, `<li>3 fetch warnings</li>`)
-	assertContains(t, html, `<li>1 asset download warnings</li>`)
+	assertContains(t, html, `<li>1 asset download warning</li>`)
 	assertContains(t, html, `<li>Block limit reached; some page content may be missing.</li>`)
 	assertContains(t, html, `<p dir="auto">Visible body</p>`)
 	if strings.Contains(html, "raw message") || strings.Contains(html, "<script>") {

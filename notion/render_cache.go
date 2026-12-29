@@ -37,7 +37,7 @@ type CacheStats struct {
 // renderCacheVersion is mixed into disk cache keys so renderer, sanitizer,
 // template-contract, and local JS/CSS contract changes can invalidate cached
 // Notion HTML without rewriting database rows.
-const renderCacheVersion = "v12"
+const renderCacheVersion = "v13"
 
 // Match the decoded function name, including JSON escapes and Unicode space.
 func usesClock(raw []byte) bool {

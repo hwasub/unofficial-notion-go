@@ -273,7 +273,7 @@ func TestPartialCollectionWarning(t *testing.T) {
 		},
 	}
 	html, err := (&app{}).renderSnapshot(t.Context(), s)
-	if err != nil || !strings.Contains(html, "asset download warnings") || !strings.Contains(html, "Collection data is incomplete") {
+	if err != nil || !strings.Contains(html, "<li>1 asset download warning</li>") || !strings.Contains(html, "Collection data is incomplete") {
 		t.Fatalf("rendered warning = %s, %v", html, err)
 	}
 }
