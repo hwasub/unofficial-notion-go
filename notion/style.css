@@ -230,6 +230,7 @@
 }
 
 .notion-body h1.notion-page-title {
+  unicode-bidi: plaintext;
   margin-top: var(--space-2);
   font-size: var(--notion-title-size, 40px);
   font-weight: 700;
@@ -321,7 +322,11 @@
 .notion-body ul,
 .notion-body ol {
   margin: 0;
-  padding-left: var(--space-6);
+  padding: 0;
+}
+
+.notion-body li[dir="auto"] {
+  margin-inline-start: var(--space-6);
 }
 
 .notion-body li > ul,
